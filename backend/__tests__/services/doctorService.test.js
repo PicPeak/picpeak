@@ -347,6 +347,7 @@ describe('adminSystemHealth doctor routes', () => {
           if (list.some((p) => perms.includes(p))) return next();
           return res.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' });
         },
+        requireSuperAdmin: () => (req, _res, next) => next(),
         userHasAnyPermission: jest.fn(async (_id, required) => required.some((p) => perms.includes(p))),
       }));
       jest.doMock('../../src/services/doctorService', () => ({

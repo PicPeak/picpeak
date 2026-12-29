@@ -389,4 +389,4 @@ class PhotoExportService {
   }
 }
 
-module.exports = { PhotoExportService };
+module.exports = { PhotoExportService, cameraName, cameraFilenameOrStored };

@@ -1137,6 +1137,18 @@
         "POST /:id/stripe-payments/:attemptId/acknowledge"
       ]
     },
+    "adminLayout.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "An admin's own menu and dashboard arrangement and the installation default: personal preference, not product usage.",
+      "route_signatures": [
+        "GET /",
+        "PATCH /",
+        "DELETE /",
+        "PATCH /default",
+        "DELETE /default"
+      ]
+    },
     "adminLedger.js": {
       "decision": "partial",
       "signals": [
@@ -1545,7 +1557,13 @@
         "GET /backup-coverage",
         "GET /failures",
         "POST /failures/email/:id/retry",
-        "DELETE /failures/email/:id"
+        "DELETE /failures/email/:id",
+        "GET /support-bundles",
+        "POST /support-bundles/estimate",
+        "POST /support-bundles",
+        "GET /support-bundles/:id/preview",
+        "GET /support-bundles/:id/download",
+        "DELETE /support-bundles/:id"
       ]
     },
     "adminTaxReport.js": {

@@ -266,52 +266,61 @@ describe('GET /:id/uploads/download', () => {
   it('survives a source that fails after the download was cancelled during its lookup', async () => {
     const id = await makeTransfer('request', 'cancel-mid-lookup');
     await receive(id, 'a.txt', 'a', '2026-10-01T10:00:00.000Z');
-    const { Readable } = require('stream');
+    const fsp = require('fs').promises;
+    const realOpen = fsp.open.bind(fsp);
     const { EventEmitter } = require('events');
     const res = Object.assign(new EventEmitter(), {
       destroyed: false, writableFinished: false, setHeader: jest.fn(),
       write: () => true, end: jest.fn(), destroy: jest.fn(),
     });
-    const late = new Readable({ read() {} });
-    jest.spyOn(storage, 'get').mockImplementation(async () => {
+    const late = {
+      stat: jest.fn(async () => ({ size: 1 })),
+      read: jest.fn(async () => { throw new Error('ENOENT: deleted meanwhile'); }),
+      close: jest.fn(async () => {}),
+    };
+    jest.spyOn(fsp, 'open').mockImplementation(async (file, ...args) => {
+      if (!String(file).includes('transfers')) return realOpen(file, ...args);
       res.emit('close'); // cancelled while the source was being opened
-      process.nextTick(() => late.destroy(new Error('ENOENT: deleted meanwhile')));
       return late;
     });
 
     await transferService.streamUploadsArchive({ id, title: 'cancel-mid-lookup' }, res);
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(late.destroyed).toBe(true);
+    expect(late.close).toHaveBeenCalled();
   });
 
   it('opens nothing for a response that was closed before streaming began', async () => {
     const id = await makeTransfer('request', 'closed-early');
     await receive(id, 'a.txt', 'a', '2026-10-01T10:00:00.000Z');
-    const get = jest.spyOn(storage, 'get');
+    const fsp = require('fs').promises;
+    const open = jest.spyOn(fsp, 'open');
     const res = { destroyed: true, setHeader: jest.fn(), on: jest.fn() };
 
     expect(await transferService.streamUploadsArchive({ id, title: 'closed-early' }, res)).toBe(0);
-    expect(get).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     expect(res.setHeader).not.toHaveBeenCalled();
   });
 
-  // A source that fails while it is still queued has no archiver listener
-  // yet: unhandled, that error ends the process.
+  // A source that fails while streaming must end the download cleanly, not the process.
   it('ends the download, not the process, when a queued source fails', async () => {
     const id = await makeTransfer('request', 'source-fails');
     await receive(id, 'a.txt', 'a'.repeat(1024), '2026-10-01T10:00:00.000Z');
     await receive(id, 'b.txt', 'b', '2026-10-02T10:00:00.000Z');
-    const { Readable } = require('stream');
+    const fsp = require('fs').promises;
+    const realOpen = fsp.open.bind(fsp);
     const opened = [];
-    const realGet = storage.get.bind(storage);
     let calls = 0;
-    jest.spyOn(storage, 'get').mockImplementation(async (key) => {
+    jest.spyOn(fsp, 'open').mockImplementation(async (file, ...args) => {
+      if (!String(file).includes('transfers')) return realOpen(file, ...args);
       calls += 1;
-      if (calls === 1) return realGet(key);
-      const failing = new Readable({ read() {} });
+      if (calls === 1) return realOpen(file, ...args);
+      const failing = {
+        stat: jest.fn(async () => ({ size: 1 })),
+        read: jest.fn(async () => { throw Object.assign(new Error('ECONNRESET: source dropped'), { code: 'ECONNRESET' }); }),
+        close: jest.fn(async () => {}),
+      };
       opened.push(failing);
-      process.nextTick(() => failing.destroy(Object.assign(new Error('ECONNRESET: source dropped'), { code: 'ECONNRESET' })));
       return failing;
     });
 
@@ -322,8 +331,8 @@ describe('GET /:id/uploads/download', () => {
 
     expect(outcome.response || outcome.error).toBeTruthy();
     expect(opened).toHaveLength(1);
-    // An 'error' nobody listens for is an uncaught exception, which would have
-    // ended this test run; reaching the next request is the proof.
+    expect(opened[0].close).toHaveBeenCalled();
+    // An unhandled error would have ended this test run; reaching the next request is the proof.
     jest.restoreAllMocks();
     expect((await download(id).buffer(true).parse(binary)).status).toBe(200);
   });
@@ -400,14 +409,22 @@ describe('streamTransferArchive releases its reads (issue 2130)', () => {
     const id = await makeTransfer('send', 'bundle-cancel');
     await addExtra(id, 'a.txt', 'a');
     await addExtra(id, 'b.txt', 'b');
-    const { Readable } = require('stream');
+    const fsp = require('fs').promises;
+    const realOpen = fsp.open.bind(fsp);
     const { EventEmitter } = require('events');
     const res = Object.assign(new EventEmitter(), {
       destroyed: false, writableFinished: false, setHeader: jest.fn(),
       write: () => true, end: jest.fn(), destroy: jest.fn(),
     });
-    const late = new Readable({ read() {} });
-    const get = jest.spyOn(storage, 'get').mockImplementation(async () => {
+    const late = {
+      stat: jest.fn(async () => ({ size: 1 })),
+      read: jest.fn(async () => ({ bytesRead: 0 })),
+      close: jest.fn(async () => {}),
+    };
+    let transferOpens = 0;
+    jest.spyOn(fsp, 'open').mockImplementation(async (file, ...args) => {
+      if (!String(file).includes('transfers')) return realOpen(file, ...args);
+      transferOpens += 1;
       res.emit('close'); // the recipient left while the read was opening
       return late;
     });
@@ -415,7 +432,7 @@ describe('streamTransferArchive releases its reads (issue 2130)', () => {
     await transferService.streamTransferArchive({ id, title: 'bundle-cancel' }, res);
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(late.destroyed).toBe(true);
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(late.close).toHaveBeenCalled();
+    expect(transferOpens).toBe(1);
   });
 });

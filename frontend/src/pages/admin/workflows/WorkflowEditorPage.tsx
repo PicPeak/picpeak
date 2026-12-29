@@ -3,8 +3,8 @@
  *
  * Drag nodes from the palette, connect handle→handle (branch/gate/loop expose
  * yes/no · confirm/deny · loop/exit handles, labelled on the node), click a
- * node to edit it in the structured side panel, and Save (writes a new
- * version; in-flight runs keep theirs). The graph maps 1:1 onto
+ * node to edit it in the structured side panel, and save with the save bar
+ * (writes a new version; in-flight runs keep theirs). The graph maps 1:1 onto
  * workflow_nodes/workflow_edges. Honours the admin light/dark theme.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,12 +18,16 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import dagre from '@dagrejs/dagre';
-import { ArrowLeft, Save, Trash2, Wand2, Code } from 'lucide-react';
-import { Button, Loading } from '../../../components/common';
+import { ArrowLeft, Trash2, Wand2, Code } from 'lucide-react';
+import { Button, Loading, useConfirm } from '../../../components/common';
+import { ReadOnlyNotice } from '../../../components/admin/ReadOnlyNotice';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { api } from '../../../config/api';
 import { useAdminDarkMode } from '../../../contexts/AdminDarkModeContext';
 import { useMutationWithToast } from '../../../hooks';
-import { workflowsService, type WorkflowEdge, type WorkflowNode, type WorkflowNodeType } from '../../../services/workflows.service';
+import { usePermission } from '../../../hooks/usePermission';
+import { useSaveDraft } from '../../../hooks/useSaveDraft';
+import { workflowsService, type WorkflowDetail, type WorkflowEdge, type WorkflowNode, type WorkflowNodeType } from '../../../services/workflows.service';
 import { NodeConfigPanel } from './NodeConfigPanel';
 
 const PALETTE: WorkflowNodeType[] = ['trigger', 'condition', 'branch', 'loop', 'wait', 'action', 'gate', 'webhook'];
@@ -144,12 +148,30 @@ function fromPayload(nodes: WorkflowNode[], edges: WorkflowEdge[], triggerType: 
   };
 }
 
+/** The toolbar fields. The graph lives in React Flow's own state. */
+interface FlowFields {
+  name: string;
+  triggerType: string;
+  triggerConfig: Record<string, any>;
+  enabled: boolean;
+}
+const toFields = (w: WorkflowDetail): FlowFields => ({
+  name: w.name,
+  triggerType: w.trigger_type,
+  triggerConfig: (w.trigger_config as Record<string, any>) || {},
+  enabled: w.enabled === true || w.enabled === 1,
+});
+const storedName = (name: string) => name.trim() || 'Untitled';
+const NO_FIELDS: FlowFields = { name: '', triggerType: 'invoice.sent', triggerConfig: {}, enabled: false };
+
 export const WorkflowEditorPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { isDark } = useAdminDarkMode();
   const { id } = useParams<{ id: string }>();
   const workflowId = Number(id);
+  const confirm = useConfirm();
+  const canEdit = usePermission('workflows.manage');
 
   const { data: workflow, isLoading } = useQuery({
     queryKey: ['workflow', workflowId],
@@ -166,10 +188,15 @@ export const WorkflowEditorPage: React.FC = () => {
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const [name, setName] = useState('');
-  const [triggerType, setTriggerType] = useState('invoice.sent');
-  const [triggerConfig, setTriggerConfig] = useState<Record<string, any>>({});
-  const [enabled, setEnabled] = useState(false);
+  const server = useMemo(() => (workflow ? toFields(workflow) : null), [workflow]);
+  const fields = useSaveDraft<FlowFields>(server, workflowId);
+  const { name, triggerType, triggerConfig, enabled } = fields.draft ?? NO_FIELDS;
+  const setFields = fields.setDraft;
+  // The graph as last loaded or saved, in payload form: what the canvas is
+  // compared with and what Discard puts back.
+  const [savedGraph, setSavedGraph] = useState<{ id: number; json: string } | null>(null);
+  const graphJson = JSON.stringify(toPayload(nodes, edges));
+  const graphDirty = savedGraph?.id === workflowId && savedGraph.json !== graphJson;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [counter, setCounter] = useState(1);
   const rfRef = useRef<any>(null);
@@ -182,6 +209,7 @@ export const WorkflowEditorPage: React.FC = () => {
   // --- Advanced text mode: the whole flow as JSON (share / LLM round-trip) ---
   const [textMode, setTextMode] = useState(false);
   const [text, setText] = useState('');
+  const [openedText, setOpenedText] = useState('');
   const [textErr, setTextErr] = useState<string | null>(null);
 
   const serializeFlow = () => JSON.stringify({
@@ -192,7 +220,20 @@ export const WorkflowEditorPage: React.FC = () => {
     ...toPayload(nodes, edges),
   }, null, 2);
 
-  const openText = () => { setText(serializeFlow()); setTextErr(null); setTextMode(true); };
+  const openText = () => { const flow = serializeFlow(); setText(flow); setOpenedText(flow); setTextErr(null); setTextMode(true); };
+
+  const textDirty = textMode && text !== openedText;
+  const isDirty = fields.isDirty || graphDirty || textDirty;
+
+  const leaveText = async () => {
+    if (textDirty && !(await confirm({
+      title: t('settings.saveBar.leaveTitle', 'Discard unsaved changes?'),
+      message: t('workflows.editor.textDiscard', 'Your changes to the text have not been loaded into the editor. Going back to the canvas discards them.'),
+      confirmLabel: t('common.discard', 'Discard'),
+      variant: 'warning',
+    }))) return;
+    setTextMode(false);
+  };
 
   const applyText = () => {
     let p: any;
@@ -200,10 +241,12 @@ export const WorkflowEditorPage: React.FC = () => {
     if (!Array.isArray(p.nodes) || !Array.isArray(p.edges)) { setTextErr(t('workflows.editor.textNeedsArrays', 'Needs "nodes" and "edges" arrays') as string); return; }
     if (p.nodes.filter((n: any) => n.type === 'trigger').length !== 1) { setTextErr(t('workflows.editor.textNeedsTrigger', 'Needs exactly one trigger node') as string); return; }
     const tt = p.trigger_type || triggerType;
-    if (p.name != null) setName(p.name);
-    if (p.trigger_type) setTriggerType(p.trigger_type);
-    if (p.trigger_config && typeof p.trigger_config === 'object') setTriggerConfig(p.trigger_config);
-    if (p.enabled != null) setEnabled(!!p.enabled);
+    setFields({
+      ...(p.name != null ? { name: p.name } : {}),
+      ...(p.trigger_type ? { triggerType: p.trigger_type } : {}),
+      ...(p.trigger_config && typeof p.trigger_config === 'object' ? { triggerConfig: p.trigger_config } : {}),
+      ...(p.enabled != null ? { enabled: !!p.enabled } : {}),
+    });
     const graph = fromPayload(p.nodes, p.edges, tt);
     setNodes(graph.nodes);
     setEdges(graph.edges);
@@ -214,16 +257,21 @@ export const WorkflowEditorPage: React.FC = () => {
 
   const copyText = () => { navigator.clipboard?.writeText(text); toast.success(t('common.copied', 'Copied') as string); };
 
-  useEffect(() => {
-    if (!workflow) return;
-    setName(workflow.name);
-    setTriggerType(workflow.trigger_type);
-    setTriggerConfig((workflow.trigger_config as Record<string, any>) || {});
-    setEnabled(workflow.enabled === true || workflow.enabled === 1);
-    const graph = fromPayload(workflow.nodes, workflow.edges, workflow.trigger_type);
+  const showGraph = useCallback((ns: WorkflowNode[], es: WorkflowEdge[], trigger: string) => {
+    const graph = fromPayload(ns, es, trigger);
     setNodes(graph.nodes);
     setEdges(graph.edges);
-  }, [workflow, setNodes, setEdges]);
+    return JSON.stringify(toPayload(graph.nodes, graph.edges));
+  }, [setNodes, setEdges]);
+
+  // The graph is one piece: a refetch replaces it whole, and only when it
+  // holds no edits (another workflow always starts over).
+  const graphDirtyRef = useRef(graphDirty);
+  graphDirtyRef.current = graphDirty;
+  useEffect(() => {
+    if (!workflow || graphDirtyRef.current) return;
+    setSavedGraph({ id: workflowId, json: showGraph(workflow.nodes, workflow.edges, workflow.trigger_type) });
+  }, [workflow, workflowId, showGraph]);
 
   // Keep the trigger node's label in sync when the trigger is changed in the toolbar.
   useEffect(() => {
@@ -257,17 +305,31 @@ export const WorkflowEditorPage: React.FC = () => {
   };
 
   const saveMutation = useMutationWithToast({
-    mutationFn: () => workflowsService.update(workflowId, {
-      name: name.trim() || 'Untitled',
-      trigger_type: triggerType,
-      trigger_config: triggerConfig,
-      enabled,
-      ...toPayload(nodes, edges),
+    mutationFn: ({ flow, graph }: { flow: FlowFields; graph: string }) => workflowsService.update(workflowId, {
+      name: storedName(flow.name),
+      trigger_type: flow.triggerType,
+      trigger_config: flow.triggerConfig,
+      enabled: flow.enabled,
+      ...(JSON.parse(graph) as ReturnType<typeof toPayload>),
     }),
+    onSuccess: (_res, { flow, graph }) => {
+      fields.markSaved(flow, { ...flow, name: storedName(flow.name) });
+      setSavedGraph({ id: workflowId, json: graph });
+    },
     successMessage: t('workflows.editor.saved', 'Workflow saved') as string,
     invalidateKeys: [['workflow', workflowId], ['workflows']],
     errorMessage: t('workflows.editor.saveFailed', 'Could not save') as string,
   });
+
+  const discard = () => {
+    fields.discard();
+    if (savedGraph) {
+      const saved = JSON.parse(savedGraph.json) as ReturnType<typeof toPayload>;
+      showGraph(saved.nodes, saved.edges, server?.triggerType ?? triggerType);
+    }
+    setSelectedId(null);
+    setTextMode(false);
+  };
 
   if (isLoading) return <div className="p-10"><Loading /></div>;
 
@@ -277,14 +339,15 @@ export const WorkflowEditorPage: React.FC = () => {
         <Button variant="ghost" size="sm" onClick={() => navigate('/admin/automation/workflows')} aria-label={t('common.back', 'Back') as string}>
           <ArrowLeft className="w-4 h-4" />
         </Button>
+        <fieldset disabled={!canEdit} className="contents">
         <input
-          value={name} onChange={(e) => setName(e.target.value)}
+          value={name} onChange={(e) => setFields({ name: e.target.value })}
           className="px-2 py-1 rounded border border-line-strong bg-shell text-heading"
           placeholder={t('workflows.editor.namePlaceholder', 'Workflow name') as string}
         />
         <label className="text-sm text-soft">{t('workflows.editor.when', 'When')}</label>
         <select
-          value={triggerType} onChange={(e) => setTriggerType(e.target.value)}
+          value={triggerType} onChange={(e) => setFields({ triggerType: e.target.value })}
           className="px-2 py-1 rounded border border-line-strong bg-shell text-heading text-sm"
         >
           {TRIGGERS.map((tr) => <option key={tr} value={tr}>{tr}</option>)}
@@ -295,26 +358,26 @@ export const WorkflowEditorPage: React.FC = () => {
             <input
               type="number" min={0} max={365}
               value={triggerConfig.daysBefore ?? 2}
-              onChange={(e) => setTriggerConfig((c) => ({ ...c, daysBefore: Number(e.target.value) }))}
+              onChange={(e) => setFields((f) => ({ triggerConfig: { ...f.triggerConfig, daysBefore: Number(e.target.value) } }))}
               className="w-16 px-2 py-1 rounded border border-line-strong bg-shell text-heading text-sm"
             />
           </label>
         )}
         <label className="text-sm text-body flex items-center gap-1.5">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          <input type="checkbox" checked={enabled} onChange={(e) => setFields({ enabled: e.target.checked })} />
           {t('workflows.enabled', 'Enabled')}
         </label>
+        </fieldset>
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" onClick={() => (textMode ? setTextMode(false) : openText())} leftIcon={<Code className="w-4 h-4" />}>
+          <Button variant="outline" onClick={() => { if (textMode) void leaveText(); else openText(); }} leftIcon={<Code className="w-4 h-4" />}>
             {textMode ? t('workflows.editor.canvasView', 'Canvas') : t('workflows.editor.textView', 'Text')}
-          </Button>
-          <Button variant="primary" isLoading={saveMutation.isPending} onClick={() => saveMutation.mutate()} leftIcon={<Save className="w-4 h-4" />}>
-            {t('common.saveChanges', 'Save changes')}
           </Button>
         </div>
       </div>
 
-      {!textMode && (
+      {!canEdit && <ReadOnlyNotice>{t('workflows.editor.readOnly', 'You can see this workflow but not change it.')}</ReadOnlyNotice>}
+
+      {!textMode && canEdit && (
       <div className="flex flex-wrap items-center gap-2">
         {PALETTE.map((type) => (
           <button
@@ -339,14 +402,14 @@ export const WorkflowEditorPage: React.FC = () => {
             {t('workflows.editor.textHint', 'The whole flow as JSON — copy it to share or hand to an LLM, or paste a flow and load it into the editor. Click “Clean up layout” after importing.')}
           </p>
           <textarea
-            value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
+            value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} readOnly={!canEdit}
             className="w-full font-mono text-xs p-2 rounded border border-line-strong bg-subtle text-heading"
             style={{ height: '62vh' }}
           />
           {textErr && <p className="text-xs text-danger-text">{textErr}</p>}
           <div className="flex gap-2">
             <Button variant="outline" onClick={copyText}>{t('common.copy', 'Copy')}</Button>
-            <Button variant="primary" onClick={applyText}>{t('workflows.editor.loadText', 'Load into editor')}</Button>
+            {canEdit && <Button variant="primary" onClick={applyText}>{t('workflows.editor.loadText', 'Load into editor')}</Button>}
           </div>
         </div>
       ) : (
@@ -356,10 +419,12 @@ export const WorkflowEditorPage: React.FC = () => {
             colorMode={isDark ? 'dark' : 'light'}
             nodes={nodes} edges={edges} nodeTypes={nodeTypes}
             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
+            nodesDraggable={canEdit} nodesConnectable={canEdit} deleteKeyCode={canEdit ? 'Backspace' : null}
             onNodeClick={(_, n) => setSelectedId(n.id)} onInit={(inst) => { rfRef.current = inst; }} fitView
           >
             <Background />
-            <Controls />
+            {/* Its padlock would unlock dragging again. */}
+            <Controls showInteractive={canEdit} />
             <MiniMap pannable zoomable />
           </ReactFlow>
         </div>
@@ -370,19 +435,40 @@ export const WorkflowEditorPage: React.FC = () => {
               <div className="text-sm font-medium text-heading">
                 {(selectedNode.data as any).nodeType} · {selectedNode.id}
               </div>
-              <Button variant="ghost" size="sm" onClick={deleteSelected} aria-label={t('common.delete', 'Delete') as string}>
-                <Trash2 className="w-4 h-4 text-danger-text" />
-              </Button>
+              {canEdit && (
+                <Button variant="ghost" size="sm" onClick={deleteSelected} aria-label={t('common.delete', 'Delete') as string}>
+                  <Trash2 className="w-4 h-4 text-danger-text" />
+                </Button>
+              )}
             </div>
+            <fieldset disabled={!canEdit} className="min-w-0">
             <NodeConfigPanel
               nodeType={(selectedNode.data as any).nodeType}
               config={(selectedNode.data as any).config || {}}
               onChange={(cfg) => updateNodeConfig(selectedNode.id, cfg)}
               webhooks={webhooks}
             />
+            </fieldset>
           </div>
         )}
       </div>
+      )}
+
+      {canEdit && (
+        <SettingsSaveBar
+          isDirty={isDirty}
+          isSaving={saveMutation.isPending}
+          // Save stores what the editor holds, which is not the text yet.
+          canSave={!textDirty}
+          unsavedHint={textDirty
+            ? t('workflows.editor.textPending', 'Load the text into the editor before saving')
+            : undefined}
+          onSave={() => saveMutation.mutate({
+            flow: { name, triggerType, triggerConfig, enabled },
+            graph: graphJson,
+          })}
+          onDiscard={discard}
+        />
       )}
     </div>
   );

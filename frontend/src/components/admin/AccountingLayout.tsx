@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Landmark, Calculator, Inbox, Wallet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useFeatureFlags, type FeatureKey } from '../../contexts/FeatureFlagsContext';
+import { useSectionLanding } from './adminLayout/useSectionLanding';
 
 export interface AccountingNavItem {
   key: string;
@@ -89,14 +90,11 @@ export const AccountingLayout: React.FC = () => {
 };
 
 /**
- * Index redirect for /admin/accounting — send to the first enabled
- * sub-feature (Incoming invoices preferred, then Tax export). When none
- * are on, render nothing; AccountingLayout shows its empty state.
+ * Index redirect for /admin/accounting — send to the topmost page of this
+ * admin's menu. When none are on, render nothing; AccountingLayout shows its
+ * empty state.
  */
 export const AccountingIndex: React.FC = () => {
-  const { flags } = useFeatureFlags();
-  if (flags.incomingInvoices) return <Navigate to="/admin/accounting/inbox" replace />;
-  if (flags.expenses) return <Navigate to="/admin/accounting/expenses" replace />;
-  if (flags.taxReport) return <Navigate to="/admin/accounting/tax-report" replace />;
-  return null;
+  const landing = useSectionLanding('accounting', useAccountingNavItems());
+  return landing ? <Navigate to={landing} replace /> : null;
 };

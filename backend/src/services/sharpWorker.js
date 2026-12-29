@@ -209,6 +209,23 @@ async function run(job) {
   }
   const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
   fs.writeFileSync(job.output, data, { flag: 'wx', mode: 0o600 });
+  if (job.includeThumbHash) {
+    let thumbRaw = null;
+    let thumbHashError = null;
+    try {
+      const { MAX_SIDE } = require('../utils/thumbHashMath');
+      const { data: thData, info: thInfo } = await sharp(data)
+        .resize(MAX_SIDE, MAX_SIDE, { fit: 'inside', withoutEnlargement: true })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      fs.writeFileSync(`${job.output}.thumb`, thData, { flag: 'wx', mode: 0o600 });
+      thumbRaw = { width: thInfo.width, height: thInfo.height };
+    } catch (err) {
+      thumbHashError = err?.message || String(err);
+    }
+    return { info: serializable(info), thumbRaw, ...(thumbHashError ? { thumbHashError } : {}) };
+  }
   return { info: serializable(info) };
 }
 

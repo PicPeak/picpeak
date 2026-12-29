@@ -110,6 +110,9 @@ const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   || key === 'website_builder_flag_seeded_at'
   || key === 'website_legacy_landing_migrated'
   || key === 'website_draft_legacy_import'
+  // The default side menu and dashboard: PUT /admin/ui-layout/default is the
+  // only writer and checks its shape.
+  || key === 'admin_ui_default_layout'
   // The photo editor's studio settings and RAW auto-develop switch: PUT
   // /admin/photo-edit-presets/settings, behind the photoEditor flag, is the
   // only writer and validates them (issue 2619).
@@ -2066,6 +2069,26 @@ async function prepareGeneralSettings(settings, ctx) {
       return { error: 'event_default_delivery_days must be an integer between 1 and 365' };
     }
     settings.event_default_delivery_days = days;
+  }
+  if (Object.prototype.hasOwnProperty.call(settings, 'event_default_notify_marks_changed')) {
+    settings.event_default_notify_marks_changed = isTrueInput(settings.event_default_notify_marks_changed);
+  }
+  {
+    const {
+      NOTIFY_MARKS_DELAY_SETTING_KEY,
+      MIN_NOTIFY_MARKS_DELAY_SECONDS,
+      MAX_NOTIFY_MARKS_DELAY_SECONDS,
+      parseMarksDelaySetting,
+    } = require('../services/feedbackDefaults');
+    if (Object.prototype.hasOwnProperty.call(settings, NOTIFY_MARKS_DELAY_SETTING_KEY)) {
+      const parsedDelay = parseMarksDelaySetting(settings[NOTIFY_MARKS_DELAY_SETTING_KEY]);
+      if (parsedDelay === undefined) {
+        return {
+          error: `${NOTIFY_MARKS_DELAY_SETTING_KEY} must be an integer between ${MIN_NOTIFY_MARKS_DELAY_SECONDS} and ${MAX_NOTIFY_MARKS_DELAY_SECONDS}`
+        };
+      }
+      settings[NOTIFY_MARKS_DELAY_SETTING_KEY] = parsedDelay;
+    }
   }
 
   // The single-page landing page, on a build without the website builder

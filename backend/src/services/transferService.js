@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
 const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
+const { isLocalStorage, resolveLocalStorageFile, createZipStream } = require('../utils/bulkZip');
 
 const { db } = require('../database/db');
 const { joinLivePhotos, livePhotos, wherePhotoLive, wherePhotoProcessed } = require('../utils/photoVisibility');
@@ -820,7 +821,7 @@ async function loadTransferPhotos(transferId) {
   return rows;
 }
 
-function openTransferArchive(res, { archiveName, transferId, errorContext }) {
+function setTransferZipHeaders(res, archiveName) {
   // A ZIP we built ourselves, so the type is known rather than echoed — but it
   // still carries the same nosniff/sandbox guarantees as every other transfer
   // download, and an RFC 6266 disposition so a title with umlauts survives.
@@ -828,6 +829,10 @@ function openTransferArchive(res, { archiveName, transferId, errorContext }) {
   res.setHeader('Content-Disposition', buildContentDisposition(archiveName));
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', 'default-src \'none\'; sandbox');
+}
+
+function openTransferArchive(res, { archiveName, transferId, errorContext }) {
+  setTransferZipHeaders(res, archiveName);
 
   // Reads go through the archive stream guard: two open at a time instead of
   // one S3 body per file parked behind archiver, and a disconnect releases
@@ -877,13 +882,33 @@ async function streamTransferArchive(transfer, res) {
   if (res.destroyed) return 0;
 
   const archiveName = `${sanitizeForZipEntry(transfer.title || 'transfer') || 'transfer'}.zip`;
-  const { archive, guard, isStopped } = openTransferArchive(res, {
-    archiveName,
-    transferId: transfer.id,
-    errorContext: 'transferService: archive error',
-  });
-
   const storage = getStorage();
+  const useFastZip = isLocalStorage(storage);
+  let zipStream = null;
+  let archive = null;
+  let guard = null;
+  let isStopped;
+
+  if (useFastZip) {
+    setTransferZipHeaders(res, archiveName);
+    zipStream = createZipStream(res, {
+      options: { level: 5 },
+      onError: (err) => {
+        logger.error('transferService: archive error', { transferId: transfer.id, error: err.message });
+        try { res.destroy(err); } catch (_) { /* noop */ }
+      },
+    });
+  }
+  if (zipStream) {
+    isStopped = () => zipStream.isStopped();
+  } else {
+    ({ archive, guard, isStopped } = openTransferArchive(res, {
+      archiveName,
+      transferId: transfer.id,
+      errorContext: 'transferService: archive error',
+    }));
+  }
+
   const useOriginal = await getUseOriginalFilenames();
   const entryNames = getZipEntryNames(photos.map(photoEdits.namedAsDelivered), useOriginal);
   // The studio's zone for a video's instant (issue 2705), read once.
@@ -891,86 +916,111 @@ async function streamTransferArchive(transfer, res) {
   const multiEvent = new Set(photos.map((p) => p.event_id)).size > 1;
 
   let appended = 0;
-  for (let i = 0; i < photos.length; i += 1) {
-    if (isStopped()) break;
-    // One whose edit cannot be rendered is skipped, never shipped as its original.
-    const photo = await photoEdits.deliveredForArchive(photos[i]);
-    if (isStopped()) break;
-    if (!photo) continue;
-    const event = {
-      id: photo.event_id,
-      slug: photo.event_slug,
-      source_mode: photo.event_source_mode,
-      external_path: photo.event_external_path,
-    };
-    let name = entryNames[i] || `photo-${photo.id}.jpg`;
-    // Only foldered when the transfer actually spans multiple events, so a
-    // single-event transfer stays flat.
-    if (multiEvent) {
-      const folder = sanitizeForZipEntry(photo.event_name || photo.event_slug || `event-${photo.event_id}`);
-      name = `${folder}/${name}`;
-    }
-    try {
-      const storageKey = resolvePhotoStorageKey(event, photo);
-      if (storageKey && storage.kind() === 'local') {
-        const srcStat = await storage.stat(storageKey);
-        if (!srcStat) throw new Error(`Photo missing in storage: ${storageKey}`);
-      } else if (!storageKey && !fs.existsSync(resolvePhotoFilePath(event, photo))) {
-        throw new Error('Photo file missing on disk');
+  try {
+    for (let i = 0; i < photos.length; i += 1) {
+      if (isStopped()) break;
+      if (zipStream && !await zipStream.room()) break;
+      // One whose edit cannot be rendered is skipped, never shipped as its original.
+      const photo = await photoEdits.deliveredForArchive(photos[i]);
+      if (isStopped()) break;
+      if (!photo) continue;
+      const event = {
+        id: photo.event_id,
+        slug: photo.event_slug,
+        source_mode: photo.event_source_mode,
+        external_path: photo.event_external_path,
+      };
+      let name = entryNames[i] || `photo-${photo.id}.jpg`;
+      // Only foldered when the transfer actually spans multiple events, so a
+      // single-event transfer stays flat.
+      if (multiEvent) {
+        const folder = sanitizeForZipEntry(photo.event_name || photo.event_slug || `event-${photo.event_id}`);
+        name = `${folder}/${name}`;
       }
-
-      if (storageKey) {
-        if (!await guard.acquire()) break;
-        const stream = await storage.get(storageKey);
-        // Listen first: the download may have ended during the await, and a
-        // lazy read destroyed unread can still fail to open.
-        stream.on('error', () => {});
-        if (isStopped()) {
-          stream.destroy();
-          break;
+      try {
+        const storageKey = resolvePhotoStorageKey(event, photo);
+        const localPath = storageKey
+          ? resolveLocalStorageFile(storage, storageKey)
+          : resolvePhotoFilePath(event, photo);
+        if (storageKey && storage.kind() === 'local') {
+          const srcStat = await storage.stat(storageKey);
+          if (!srcStat) throw new Error(`Photo missing in storage: ${storageKey}`);
+        } else if (!storageKey && !fs.existsSync(localPath)) {
+          throw new Error('Photo file missing on disk');
         }
-        archive.append(guard.track(stream), { name, date: await zipEntryDateFor(photo, timeZone) });
-      } else {
-        archive.file(resolvePhotoFilePath(event, photo), { name, date: await zipEntryDateFor(photo, timeZone) });
-      }
-      appended += 1;
-    } catch (err) {
-      logger.warn('transferService: skipping photo in transfer archive', {
-        transferId: transfer.id, photoId: photo.id, error: err.message,
-      });
-    }
-  }
 
-  // Admin-uploaded deliverable files. Foldered under files/ only when the
-  // transfer also spans multiple events, to match the photo foldering above.
-  const extraFiles = await loadTransferExtraFiles(transfer.id);
-  const usedNames = new Set();
-  for (const extra of extraFiles) {
-    if (isStopped()) break;
-    let base = sanitizeForZipEntry(extra.original_filename) || `file-${extra.id}`;
-    if (usedNames.has(base)) base = `${extra.id}-${base}`; // keep same-named uploads apart
-    usedNames.add(base);
-    const name = multiEvent ? `files/${base}` : base;
-    try {
-      const srcStat = storage.kind() === 'local' ? await storage.stat(extra.stored_path) : true;
-      if (!srcStat) throw new Error(`Extra file missing in storage: ${extra.stored_path}`);
-      if (!await guard.acquire()) break;
-      const stream = await storage.get(extra.stored_path);
-      stream.on('error', () => {});
-      if (isStopped()) {
-        stream.destroy();
-        break;
+        if (zipStream) {
+          if (!localPath) throw new Error('Photo file missing on disk');
+          if (isStopped()) break;
+          zipStream.addFile(name, localPath, await zipEntryDateFor(photo, timeZone));
+        } else if (storageKey) {
+          if (!await guard.acquire()) break;
+          const stream = await storage.get(storageKey);
+          // Listen first: the download may have ended during the await, and a
+          // lazy read destroyed unread can still fail to open.
+          stream.on('error', () => {});
+          if (isStopped()) {
+            stream.destroy();
+            break;
+          }
+          archive.append(guard.track(stream), { name, date: await zipEntryDateFor(photo, timeZone) });
+        } else {
+          archive.file(localPath, { name, date: await zipEntryDateFor(photo, timeZone) });
+        }
+        appended += 1;
+      } catch (err) {
+        logger.warn('transferService: skipping photo in transfer archive', {
+          transferId: transfer.id, photoId: photo.id, error: err.message,
+        });
       }
-      archive.append(guard.track(stream), { name });
-      appended += 1;
-    } catch (err) {
-      logger.warn('transferService: skipping extra file in transfer archive', {
-        transferId: transfer.id, extraId: extra.id, error: err.message,
-      });
     }
-  }
 
-  if (isStopped()) return appended;
+    // Admin-uploaded deliverable files. Foldered under files/ only when the
+    // transfer also spans multiple events, to match the photo foldering above.
+    const extraFiles = await loadTransferExtraFiles(transfer.id);
+    const usedNames = new Set();
+    for (const extra of extraFiles) {
+      if (isStopped()) break;
+      if (zipStream && !await zipStream.room()) break;
+      let base = sanitizeForZipEntry(extra.original_filename) || `file-${extra.id}`;
+      if (usedNames.has(base)) base = `${extra.id}-${base}`; // keep same-named uploads apart
+      usedNames.add(base);
+      const name = multiEvent ? `files/${base}` : base;
+      try {
+        const srcStat = storage.kind() === 'local' ? await storage.stat(extra.stored_path) : true;
+        if (!srcStat) throw new Error(`Extra file missing in storage: ${extra.stored_path}`);
+        if (zipStream) {
+          const localPath = resolveLocalStorageFile(storage, extra.stored_path);
+          if (!localPath) throw new Error(`Extra file path unavailable: ${extra.stored_path}`);
+          if (isStopped()) break;
+          zipStream.addFile(name, localPath);
+        } else {
+          if (!await guard.acquire()) break;
+          const stream = await storage.get(extra.stored_path);
+          stream.on('error', () => {});
+          if (isStopped()) {
+            stream.destroy();
+            break;
+          }
+          archive.append(guard.track(stream), { name });
+        }
+        appended += 1;
+      } catch (err) {
+        logger.warn('transferService: skipping extra file in transfer archive', {
+          transferId: transfer.id, extraId: extra.id, error: err.message,
+        });
+      }
+    }
+
+    if (isStopped()) return appended;
+    if (zipStream) {
+      await zipStream.finalize();
+      return appended;
+    }
+  } catch (err) {
+    if (zipStream) zipStream.abort();
+    throw err;
+  }
   // finalize() settles on the archive's end or error, and an aborted archive
   // may emit neither; the response closing ends the wait too.
   const finalized = archive.finalize();
@@ -1032,57 +1082,104 @@ async function streamUploadsArchive(transfer, res) {
   if (res.destroyed) return 0;
 
   const archiveName = `${sanitizeForZipEntry(transfer.title || 'uploads') || 'uploads'}.zip`;
-  const { archive, guard, isStopped } = openTransferArchive(res, {
-    archiveName,
-    transferId: transfer.id,
-    errorContext: 'transferService: uploads archive error',
-  });
-
   const storage = getStorage();
-  const usedNames = new Set();
-  let appended = 0;
-  for (const upload of uploads) {
-    // As it will exist once unpacked: Windows drops trailing dots and spaces
-    // ("report.pdf." lands on "report.pdf"), and no file system takes a name
-    // over the byte limit, duplicate or not.
-    let cleaned = sanitizeForZipEntry(upload.original_filename).replace(/[. ]+$/, '');
-    // Device names to Windows whatever the extension: such an entry cannot be
-    // unpacked there.
-    if (WINDOWS_RESERVED_NAME.test(cleaned)) cleaned = `_${cleaned}`;
-    const base = prefixedZipName('', cleaned || `file-${upload.id}`);
-    // Upper- then lower-cased, which folds the letters a plain lowercase
-    // keeps apart ("σ" and final "ς", "ß" and "ss") the way a
-    // case-insensitive file system does.
-    const seenAs = (candidate) => candidate.normalize('NFC').toUpperCase().toLowerCase();
-    let name = base;
-    for (let attempt = 1; usedNames.has(seenAs(name)); attempt += 1) {
-      name = prefixedZipName(attempt === 1 ? `${upload.id}-` : `${upload.id}-${attempt}-`, base);
-    }
-    usedNames.add(seenAs(name));
-    if (!await guard.acquire()) break;
-    try {
-      const srcStat = storage.kind() === 'local' ? await storage.stat(upload.stored_path) : true;
-      if (!srcStat) throw new Error(`Upload missing in storage: ${upload.stored_path}`);
-      const source = await storage.get(upload.stored_path);
-      // The download may have ended during either await. The guard destroys
-      // a source handed to it after that without listening to it, and a lazy
-      // read that then fails to open (the file was deleted meanwhile) would
-      // be an error nobody handles. So: listen first, then stop here.
-      source.on('error', () => {});
-      if (isStopped()) {
-        source.destroy();
-        break;
-      }
-      archive.append(guard.track(source), { name });
-      appended += 1;
-    } catch (err) {
-      logger.warn('transferService: skipping upload in uploads archive', {
-        transferId: transfer.id, uploadId: upload.id, error: err.message,
-      });
-    }
+  const useFastZip = isLocalStorage(storage);
+  let zipStream = null;
+  let archive = null;
+  let guard = null;
+  let isStopped;
+
+  if (useFastZip) {
+    setTransferZipHeaders(res, archiveName);
+    zipStream = createZipStream(res, {
+      options: { level: 5 },
+      onError: (err) => {
+        logger.error('transferService: uploads archive error', { transferId: transfer.id, error: err.message });
+        try { res.destroy(err); } catch (_) { /* noop */ }
+      },
+    });
+  }
+  if (zipStream) {
+    isStopped = () => zipStream.isStopped();
+  } else {
+    ({ archive, guard, isStopped } = openTransferArchive(res, {
+      archiveName,
+      transferId: transfer.id,
+      errorContext: 'transferService: uploads archive error',
+    }));
   }
 
-  if (isStopped()) return appended;
+  const usedNames = new Set();
+  let appended = 0;
+  try {
+    for (const upload of uploads) {
+      // As it will exist once unpacked: Windows drops trailing dots and spaces
+      // ("report.pdf." lands on "report.pdf"), and no file system takes a name
+      // over the byte limit, duplicate or not.
+      let cleaned = sanitizeForZipEntry(upload.original_filename).replace(/[. ]+$/, '');
+      // Device names to Windows whatever the extension: such an entry cannot be
+      // unpacked there.
+      if (WINDOWS_RESERVED_NAME.test(cleaned)) cleaned = `_${cleaned}`;
+      const base = prefixedZipName('', cleaned || `file-${upload.id}`);
+      // Upper- then lower-cased, which folds the letters a plain lowercase
+      // keeps apart ("σ" and final "ς", "ß" and "ss") the way a
+      // case-insensitive file system does.
+      const seenAs = (candidate) => candidate.normalize('NFC').toUpperCase().toLowerCase();
+      let name = base;
+      for (let attempt = 1; usedNames.has(seenAs(name)); attempt += 1) {
+        name = prefixedZipName(attempt === 1 ? `${upload.id}-` : `${upload.id}-${attempt}-`, base);
+      }
+      usedNames.add(seenAs(name));
+      if (zipStream) {
+        if (isStopped()) break;
+        if (!await zipStream.room()) break;
+        try {
+          const srcStat = await storage.stat(upload.stored_path);
+          if (!srcStat) throw new Error(`Upload missing in storage: ${upload.stored_path}`);
+          const localPath = resolveLocalStorageFile(storage, upload.stored_path);
+          if (!localPath) throw new Error(`Upload path unavailable: ${upload.stored_path}`);
+          if (isStopped()) break;
+          zipStream.addFile(name, localPath);
+          appended += 1;
+        } catch (err) {
+          logger.warn('transferService: skipping upload in uploads archive', {
+            transferId: transfer.id, uploadId: upload.id, error: err.message,
+          });
+        }
+        continue;
+      }
+      if (!await guard.acquire()) break;
+      try {
+        const srcStat = storage.kind() === 'local' ? await storage.stat(upload.stored_path) : true;
+        if (!srcStat) throw new Error(`Upload missing in storage: ${upload.stored_path}`);
+        const source = await storage.get(upload.stored_path);
+        // The download may have ended during either await. The guard destroys
+        // a source handed to it after that without listening to it, and a lazy
+        // read that then fails to open (the file was deleted meanwhile) would
+        // be an error nobody handles. So: listen first, then stop here.
+        source.on('error', () => {});
+        if (isStopped()) {
+          source.destroy();
+          break;
+        }
+        archive.append(guard.track(source), { name });
+        appended += 1;
+      } catch (err) {
+        logger.warn('transferService: skipping upload in uploads archive', {
+          transferId: transfer.id, uploadId: upload.id, error: err.message,
+        });
+      }
+    }
+
+    if (isStopped()) return appended;
+    if (zipStream) {
+      await zipStream.finalize();
+      return appended;
+    }
+  } catch (err) {
+    if (zipStream) zipStream.abort();
+    throw err;
+  }
   // finalize() settles on the archive's end or error, and an aborted archive
   // may emit neither; the response closing ends the wait too.
   const finalized = archive.finalize();

@@ -1033,6 +1033,76 @@
         "backend_port_exposure": "Izpostavljenost vrat zaledja",
         "runtime_and_resources": "Izvajalno okolje in viri"
       }
+    },
+    "supportBundle": {
+      "title": "Zasebnostno varen paket za podporo",
+      "description": "Ustvarite začasni, samodejno anonimizirani diagnostični arhiv ZIP za poročila o napakah ali zahteve za podporo.",
+      "privacyNotice": "Paketi so shranjeni lokalno na vašem strežniku in se nikoli ne naložijo ali pošljejo samodejno. Zbirajo se samo dovoljeni povzetki izvajalnega okolja, konfiguracije, stanja storitev, migracij in nedavnih dnevnikov — nikoli fotografije, izpisi baze podatkov ali skrivnosti okolja. Samodejno prekrivanje ne more 100 % zagotoviti odstranitve prostega besedila v prilagojenih napakah, zato vsebino vedno preglejte pred deljenjem. Arhivi samodejno potečejo po 24 urah.",
+      "timeWindowLabel": "Časovno obdobje dnevnikov",
+      "timeWindowLogsOnly": "Velja le, kadar so vključeni dnevniki aplikacije.",
+      "componentsLabel": "Vključene komponente",
+      "window": {
+        "1h": "1 h",
+        "6h": "6 h",
+        "24h": "24 h",
+        "72h": "3 d (72 h)",
+        "7d": "7 d"
+      },
+      "component": {
+        "runtime": "Izvajalno okolje",
+        "config": "Prečiščena konfiguracija",
+        "health": "Stanje in čakalne vrste",
+        "migrations": "Migracije",
+        "logs": "Dnevniki aplikacije"
+      },
+      "componentHelp": {
+        "runtime": "Različici PicPeak in Node, OS/arhitektura",
+        "config": "Zastavice funkcij in varne operativne nastavitve",
+        "health": "Preverjanja odvisnosti in števci čakalnih vrst",
+        "migrations": "Zgodovina uveljavljenih migracij baze",
+        "logs": "Nedavni anonimizirani dnevniki aplikacije"
+      },
+      "selectAtLeastOne": "Izberite vsaj eno komponento.",
+      "generatingNotice": "Paket za podporo se trenutno ustvarja…",
+      "estimating": "Ocenjevanje velikosti…",
+      "estimateUnavailable": "Ocena velikosti ni na voljo.",
+      "estimatedSize": "Ocenjena velikost ZIP: ~{{size}}",
+      "createButton": "Ustvari paket za podporo",
+      "createdToast": "Ustvarjanje paketa za podporo se je začelo.",
+      "createFailed": "Ustvarjanja paketa za podporo ni bilo mogoče začeti.",
+      "deletedToast": "Paket za podporo izbrisan.",
+      "deleteFailed": "Paketa za podporo ni bilo mogoče izbrisati.",
+      "deleteConfirmTitle": "Izbrisati paket za podporo?",
+      "deleteConfirmMessage": "S tem trajno izbrišete začasni arhiv ({{id}}) z diska.",
+      "cannotDeletePending": "Pred brisanjem počakajte, da se ustvarjanje zaključi.",
+      "historyTitle": "Nedavni paketi",
+      "listError": "Paketov za podporo ni bilo mogoče naložiti.",
+      "noBundles": "Še ni ustvarjenih paketov za podporo.",
+      "genericFailed": "Ustvarjanje paketa za podporo ni uspelo.",
+      "inspectAndDownload": "Preglej in prenesi",
+      "redactionCount": "{{count}} prekrivanj",
+      "createdAt": "Ustvarjeno {{when}}",
+      "expiresAt": "Poteče {{when}}",
+      "status": {
+        "ready": "Pripravljeno",
+        "pending": "Ustvarjanje",
+        "failed": "Neuspešno"
+      },
+      "modal": {
+        "title": "Pregled paketa za podporo",
+        "loading": "Nalaganje predogleda paketa…",
+        "loadError": "Predogleda paketa ni bilo mogoče naložiti.",
+        "downloadFailed": "Paketa za podporo ni bilo mogoče prenesti.",
+        "truncatedWarning": "Ena ali več datotek presega 64 KB in so v tem predogledu skrajšane. Pred javnim deljenjem arhiv lokalno razpakirajte in preglejte v celoti.",
+        "filesLabel": "Datoteke paketa",
+        "generatedAt": "Ustvarjeno",
+        "fileCount": "Datoteke",
+        "redactions": "Uporabljena prekrivanja",
+        "truncated": "Predogled skrajšan na prvih 64 KB",
+        "emptyFile": "(prazna datoteka)",
+        "confirmCheckbox": "Pregledal sem anonimizirane datoteke in potrjujem, da v njih ni občutljivih podatkov studia ali strank.",
+        "download": "Prenesi ZIP"
+      }
     }
   },
   "common": {
@@ -1447,7 +1517,10 @@
       "gateHint": "Skrbniku pošlje povezavo za potrditev/zavrnitev in nadaljuje po povezavi »potrdi« ali »zavrni«.",
       "groups": "Skupine strank",
       "groupsNoPermission": "Za prikaz skupin strank potrebujete dovoljenje customers.view.",
-      "groupsHint": "Preveri se ob izvedbi tega koraka. Zagon mora imeti stranko: sprožilci za stranko, ponudbo, pogodbo in račun jo imajo; pri sprožilcih galerije in dogodka je rezultat vedno »ne«."
+      "groupsHint": "Preveri se ob izvedbi tega koraka. Zagon mora imeti stranko: sprožilci za stranko, ponudbo, pogodbo in račun jo imajo; pri sprožilcih galerije in dogodka je rezultat vedno »ne«.",
+      "readOnly": "Ta potek dela lahko vidite, ne morete pa ga spreminjati.",
+      "textPending": "Pred shranjevanjem naložite besedilo v urejevalnik",
+      "textDiscard": "Spremembe besedila niso bile naložene v urejevalnik. Ob vrnitvi na platno bodo zavržene."
     }
   },
   "archives": {
@@ -2619,7 +2692,8 @@
       "passwordOwnerOnly": "Samo lastnik galerije lahko spremeni geslo ali ga izklopi.",
       "recipientsOwnerOnly": "Samo lastnik galerije lahko spremeni, kdo prejme e-pošto galerije.",
       "tags": "Oznake",
-      "languages": "Jeziki"
+      "languages": "Jeziki",
+      "readOnly": "Te nastavitve si lahko ogledate, ne morete pa jih spremeniti."
     },
     "folders": {
       "sectionTitle": "Mape",
@@ -3094,7 +3168,11 @@
       "defaultWalkthroughEnabled": "Ob prvem obisku privzeto prikaži predstavitev",
       "defaultWalkthroughEnabledHelp": "Nove galerije se začnejo z vklopljeno predstavitvijo. Obstoječe galerije obdržijo svojo nastavitev.",
       "defaultAllowSharing": "V novih galerijah prikaži gumb Deli",
-      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev."
+      "defaultAllowSharingHelp": "Nove galerije se začnejo z vklopljenim gumbom Deli. Obstoječe galerije obdržijo svojo nastavitev.",
+      "defaultNotifyMarksChanged": "Obvesti studio po e-pošti, ko gost spremeni oznake",
+      "defaultNotifyMarksChangedHelp": "Pošlje združen povzetek po e-pošti, ko gost všečka fotografije, jih doda med priljubljene ali jim dodeli barvne oznake, brez zahteve po «Zaključi izbor».",
+      "defaultNotifyMarksDelayMinutes": "Zamik obvestila (minute)",
+      "defaultNotifyMarksDelayHelp": "Čas čakanja po zadnji spremembi pred pošiljanjem povzetka (1–60 minut, privzeto: 2)."
     },
     "imageSecurity": {
       "title": "Zaščita slik",
@@ -3310,7 +3388,7 @@
       "filterHelp": "Pot s pikami → pričakovana vrednost. Ujemati se morajo vsi ključi (AND). Za »katerokoli od« uporabite polje.",
       "filterError": "Filter mora biti veljaven JSON",
       "templatePlaceholder": "Nova galerija: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Nadomesti privzeto ovojnico JSON kot telo zahteve. Zamenjava ${dot.path} uporablja samo podatke iz tovora — brez logike in izrazov.",
+      "templateHelp": "Nadomesti privzeto ovojnico JSON kot telo zahteve. Samo zamenjava ${dot.path} iz vsebine — predloge JSON samodejno ubežijo nize, ali pa uporabite ${json:dot.path}.",
       "copyButton": "Kopiraj",
       "dismiss": "Zapri",
       "copied": "Kopirano",
@@ -3367,7 +3445,31 @@
           "success": "uspešno",
           "failed": "neuspešno"
         }
-      }
+      },
+      "presetLabel": "Prednastavitev",
+      "presetCustom": "Po meri",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Vnaprej izpolni besedilno obvestilo za ntfy.sh ali vaš lastni strežnik ntfy. Zamenjajte ime teme v URL-ju.",
+      "presetTelegramHint": "Vnaprej izpolni JSON-vsebino za Telegram Bot API. Zamenjajte <TOKEN> v URL-ju in YOUR_CHAT_ID v predlogi.",
+      "presetWhatsappHint": "Vnaprej izpolni JSON-vsebino za webhook-most WhatsApp (npr. n8n, Make ali Evolution API). Za neposredna sporočila strankam prek Meta Cloud API nastavite Nastavitve → WhatsApp.",
+      "presetSlackHint": "Vnaprej izpolni JSON-vsebino za Slack Incoming Webhook. Zgoraj prilepite URL svojega Slack webhooka.",
+      "presetDiscordHint": "Vnaprej izpolni JSON-vsebino za Discord webhook. Zgoraj prilepite URL webhooka svojega kanala Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/vasa-picpeak-tema",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Izključi kontaktne podatke stranke in žeton za deljenje",
+      "excludePiiHelp": "Odstrani ime, e-pošto, telefon stranke ter povezavo/žeton za deljenje galerije iz vsebine, obdrži pa ID-je galerije, imena, imena datotek in skrbniške povezave.",
+      "privacyBadge": "Brez PII",
+      "editingNotice": "Urejanje »{{name}}«",
+      "saveChanges": "Shrani spremembe",
+      "updatedToast": "Webhook posodobljen",
+      "edit": "Uredi"
     },
     "eventTypes": {
       "title": "Vrste dogodkov"
@@ -3570,7 +3672,6 @@
       "showLogoHint": "Uporabi isti logotip blagovne znamke, nastavljen zgoraj.",
       "showCompanyName": "Prikaži ime podjetja v glavi stranke",
       "showCompanyNameHint": "Skrijte, če logotip že vsebuje ime podjetja.",
-      "save": "Shrani nastavitve glave",
       "saved": "Blagovna znamka nadzorne plošče stranke je shranjena",
       "error": "Nastavitev ni bilo mogoče shraniti"
     },
@@ -5597,7 +5698,6 @@
       "smtpPass": "Geslo SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Shrani nabiralnik za stranke",
       "savedToast": "Nabiralnik za stranke shranjen.",
       "requiredFields": "Gostitelj, vrata in uporabniško ime so obvezni.",
       "testOk": "Povezano z {{folder}} — {{messages}} sporočil, {{unseen}} neprebranih.",
@@ -6438,7 +6538,11 @@
       "requireGuestForDownloadDesc": "Gostje pred vsakim prenosom vnesejo svoje ime. Ogledi in prenosi so nato prikazani po gostih pod Gostje.",
       "guestPrivacyText": "Obvestilo o zasebnosti v pozivu za ime",
       "guestPrivacyTextPlaceholder": "npr. Vaše ime uporabljamo samo zato, da vidimo, kdo je prenesel katere fotografije. Kadar koli lahko zahtevate izbris.",
-      "guestPrivacyTextHint": "Neobvezno. Prikaže se gostom, ko jih vprašamo za ime."
+      "guestPrivacyTextHint": "Neobvezno. Prikaže se gostom, ko jih vprašamo za ime.",
+      "notifyMarksChanged": "Obvesti studio po e-pošti, ko gost spremeni oznake",
+      "notifyMarksChangedDesc": "Pošlje združen povzetek po e-pošti, ko gost všečka fotografije, jih doda med priljubljene ali jim dodeli barvne oznake, brez zahteve po «Zaključi izbor».",
+      "notifyMarksDelayMinutes": "Zamik obvestila (minute)",
+      "notifyMarksDelayHint": "Čas čakanja po zadnji spremembi gosta pred pošiljanjem povzetka (1–60 minut, privzeto: 2)."
     },
     "moderated": "Povratne informacije moderirane",
     "deleted": "Povratne informacije izbrisane",
@@ -7734,6 +7838,8 @@
       "featuresSection": "Funkcije stranke",
       "featuresHint": "Prepisi po stranki za zavihke v površini stranke. Globalna stikala v Nastavitve → Površina stranke so glavno stikalo — ko je globalno IZKLOPLJENO, nihče ne vidi zavihka, ne glede na nastavitev tukaj. Privzeto so VKLOPLJENA, zato izklopite stikalo, da skrijete zavihek za to specifično stranko.",
       "passwordSection": "Dejanja računa",
+      "statusSection": "Stanje računa",
+      "unsavedDiscarded": "Neshranjene spremembe na tej strani bodo zavržene.",
       "passwordHint": "Pošlje 7-dnevno enkratno povezavo za ponastavitev na e-pošto stranke. Trenutno geslo stranke deluje, dokler ne klikne povezave in nastavi novega.",
       "passwordReset": {
         "button": "Pošlji e-pošto za ponastavitev gesla",
@@ -7752,7 +7858,8 @@
       "noRebills": "Za to stranko še ni ponovno zaračunanih ali prehodnih računov dobaviteljev.",
       "companyName": "Ime podjetja",
       "marketingSection": "Soglasje za e-novice",
-      "groupsSection": "Skupine"
+      "groupsSection": "Skupine",
+      "readOnly": "To stranko lahko vidite, njenih podatkov pa ne morete spreminjati."
     },
     "billing": {
       "section": "Pogostost obračunavanja",
@@ -8515,8 +8622,6 @@
   },
   "ledger": {
     "intro": "Uporablja se samo za pripravo izvoza za fiduciarja — PicPeak ne vodi dvostavnega knjigovodstva. Privzeti kontni načrt in kode DDV sledijo švicarskemu/lihtenštajnskemu okviru KMU-Kontenrahmen; prilagodite jih nastavitvam svojega fiduciarja.",
-    "settingsSaved": "Preslikave shranjene.",
-    "saveDefaults": "Shrani preslikave",
     "accountType": {
       "asset": "Sredstvo",
       "liability": "Obveznost",
@@ -8936,6 +9041,8 @@
       "contractTemplate": "Predloga pogodbe",
       "contractTemplateDefault": "— Privzeta predloga pogodbe —",
       "contractTemplateUnavailable": "{{name}} (ni več na voljo)",
+      "readOnly": "To predlogo lahko vidite, ne morete pa je spreminjati.",
+      "readOnlyArchived": "Ta predloga je arhivirana. Ni je več mogoče spreminjati.",
       "previewPdf": "Predogled PDF",
       "previewLoading": "Ustvarjanje predogleda…",
       "previewEmptyHint": "Dodajte vsaj eno postavko za predogled",
@@ -9386,8 +9493,6 @@
       "installmentDefaults": "Privzeti sprožilci obrokov",
       "contracts": "Pogodbe",
       "quotesTos": "Korak Pogoji uporabe / AGB",
-      "dashboardOverview": "Pregled CRM na nadzorni plošči",
-      "dashboardOverviewHint": "Skrij ploščice pregleda CRM na skrbniški nadzorni plošči. Privzeto so prikazane vse; odstranite kljukico, da jih skrijete.",
       "documents": "Dokumenti stranke",
       "documentsHint": "Dokumenti, izmenjani s strankami v njihovem portalu. Dokumenti, ki jih naložijo stranke, jim niso na voljo, dokler jih ne pregledate."
     },
@@ -9521,18 +9626,6 @@
     "crm_contracts_number_format": {
       "label": "Oblika številke pogodbe",
       "help": "Podprti žetoni: {YEAR}, {MONTH}, {SEQ:04d}. Primer: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Ploščice prihodkov (30 / 90 / 365 dni)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Ploščica odprtih plačil"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Tok ponudb (po stanju)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Tok računov (po stanju)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Pošlji mi e-pošto vsakič, ko nekdo podpiše (ne šele, ko podpišejo vsi)"
@@ -9996,7 +10089,6 @@
       "inactive": "Neaktivno",
       "delete": "Izbriši",
       "deleteConfirm": "Izbrišem ta sklop?",
-      "save": "Shrani",
       "noTranslation": "Prevoda še ni",
       "createdToast": "Sklop ustvarjen.",
       "createError": "Ustvarjanje ni uspelo",
@@ -10031,7 +10123,10 @@
         "nda_mutual": "Zaupnost (vzajemna)",
         "closing_jurisdiction_ch": "Končne določbe (švicarsko pravo)",
         "closing_jurisdiction_de": "Končne določbe (nemško pravo)"
-      }
+      },
+      "readOnly": "Te bloke lahko vidite, ne morete pa jih spreminjati.",
+      "incomplete": "Blok potrebuje ime in angleško besedilo",
+      "deletedElsewhere": "Ta blok je bil izbrisan drugje. Ob shranjevanju bo znova ustvarjen kot nov blok; če spremembe zavržete, se besedilo izgubi."
     },
     "templates": {
       "title": "Predloge pogodb",
@@ -11340,5 +11435,49 @@
     },
     "featureTitle": "Licence za uporabo slik",
     "featureDescription": "Omogočite poslovnim strankam, da iz galerij zahtevajo prilagojene licence za uporabo slik, pripravite ponudbe, zamrznite pogoje in ponudite PDF-potrdila."
+  },
+  "adminLayout": {
+    "customize": "Prilagodi",
+    "title": "Prilagodi meni in nadzorno ploščo",
+    "subtitle": "Na vrh postavite, kar najpogosteje uporabljate, in skrijte, česar ne potrebujete.",
+    "scope": "Katera razporeditev",
+    "scopeOwn": "Moja razporeditev",
+    "scopeOwnHint": "Vidite jo samo vi.",
+    "scopeDefault": "Privzeto za vse",
+    "scopeDefaultHint": "Za vsakega skrbnika brez lastne razporeditve.",
+    "ownWins": "Imate lastno razporeditev, zato se spremembe tukaj ne pokažejo v vašem meniju ali na vaši nadzorni plošči.",
+    "menuTab": "Meni",
+    "reset": "Ponastavi na privzeto",
+    "resetOwnConfirm": "Vaš meni in nadzorna plošča se vrneta na privzeto. Vaša lastna razporeditev se izbriše.",
+    "resetDefaultConfirm": "Privzeti meni in nadzorna plošča se vrneta v izvorno stanje PicPeak. Skrbniki z lastno razporeditvijo jo obdržijo.",
+    "resetDone": "Razporeditev ponastavljena",
+    "saved": "Razporeditev shranjena",
+    "saveFailed": "Razporeditve ni bilo mogoče shraniti",
+    "mainMenu": "Glavni meni",
+    "mainMenuHint": "Povlecite za razvrščanje, z očesom skrijte. Skrita stran se še vedno odpre iz iskanja in prek povezav.",
+    "sections": "Strani v posameznem razdelku",
+    "sectionsHint": "Razdelek se odpre na najvišji strani. Pripnite stran, da jo imate tudi v glavnem meniju.",
+    "sectionEmpty": "Ni prikazano: vse strani so skrite",
+    "alwaysShown": "Vedno prikazano",
+    "show": "Prikaži",
+    "hide": "Skrij",
+    "showItem": "Prikaži »{{name}}«",
+    "pin": "Pripni v glavni meni",
+    "unpin": "Odstrani iz glavnega menija",
+    "pinItem": "Pripni »{{name}}« v glavni meni",
+    "library": "Dodaj elemente",
+    "libraryEmpty": "Vse, kar lahko uporabljate, je na vaši nadzorni plošči. Odstranjeni elementi se hranijo tukaj.",
+    "addItem": "Dodaj »{{name}}« na nadzorno ploščo",
+    "remove": "Odstrani z nadzorne plošče",
+    "removeItem": "Odstrani »{{name}}« z nadzorne plošče",
+    "conditional": "Prikazano le, ko kaj čaka",
+    "dashboardEmpty": "Na vaši nadzorni plošči trenutno ni ničesar",
+    "dashboardEmptyHint": "Izberite, kaj želite videti tukaj.",
+    "dnd": {
+      "picked": "»{{name}}« izbran, položaj {{position}} od {{total}}.",
+      "over": "»{{name}}« nad položajem {{position}} od {{total}}.",
+      "dropped": "»{{name}}« spuščen na položaj {{position}} od {{total}}.",
+      "cancelled": "Premik preklican, »{{name}}« je spet na svojem mestu."
+    }
   }
 }

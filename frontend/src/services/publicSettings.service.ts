@@ -68,12 +68,6 @@ export interface PublicSettings {
   /** The instance time zone a date-only gallery expiry ends its day in;
    *  expiry dates are shown as their day there (useLocalizedDate.formatExpiry). */
   expiry_time_zone?: string | null;
-  /** Dashboard CRM-overview tile visibility. All default true; only
-   *  explicit false hides the matching tile. */
-  crm_overview_show_revenue?: boolean;
-  crm_overview_show_outstanding?: boolean;
-  crm_overview_show_quotes?: boolean;
-  crm_overview_show_invoices?: boolean;
   enable_recaptcha: boolean;
   recaptcha_site_key: string | null;
   maintenance_mode: boolean;
@@ -116,6 +110,8 @@ export interface PublicSettings {
   event_default_allow_decisions?: boolean;
   event_default_allow_favorite_lists?: boolean;
   event_default_keybind_mode?: 'colors' | 'lightroom';
+  event_default_notify_marks_changed?: boolean;
+  event_default_notify_marks_delay_seconds?: number;
   // Download limit default (issue 1560). null = unlimited.
   event_default_download_limit?: number | null;
   event_default_photo_sort?: string;

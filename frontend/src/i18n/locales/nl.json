@@ -76,6 +76,76 @@
         "backend_port_exposure": "Backend-poortblootstelling",
         "runtime_and_resources": "Runtime & bronnen"
       }
+    },
+    "supportBundle": {
+      "title": "Privacyveilig supportpakket",
+      "description": "Genereer een tijdelijk, automatisch geanonimiseerd diagnose-ZIP-bestand voor bugrapporten of supportaanvragen.",
+      "privacyNotice": "Pakketten worden lokaal op uw server opgeslagen en worden nooit automatisch geüpload of verzonden. Alleen toegestane runtime-, configuratie-, status-, migratie- en recente logoverzichten worden verzameld — nooit foto’s, databasedumps of ruwe omgevingsgeheimen. Automatische anonimisering kan geen 100% garantie bieden voor vrije tekst in aangepaste foutmeldingen; controleer de inhoud daarom altijd voor het delen. Archieven vervallen automatisch na 24 uur.",
+      "timeWindowLabel": "Log-tijdvenster",
+      "timeWindowLogsOnly": "Geldt alleen wanneer applicatielogs zijn inbegrepen.",
+      "componentsLabel": "Inbegrepen onderdelen",
+      "window": {
+        "1h": "1u",
+        "6h": "6u",
+        "24h": "24u",
+        "72h": "3d (72u)",
+        "7d": "7d"
+      },
+      "component": {
+        "runtime": "Runtime",
+        "config": "Opgeschoonde config",
+        "health": "Status & wachtrijen",
+        "migrations": "Migraties",
+        "logs": "Applicatielogs"
+      },
+      "componentHelp": {
+        "runtime": "PicPeak- en Node-versies, OS/architectuur",
+        "config": "Feature flags & veilige operationele instellingen",
+        "health": "Afhankelijkheidscontroles & wachtrijtellers",
+        "migrations": "Toegepaste databaseschema-historie",
+        "logs": "Recente geanonimiseerde applicatielogs"
+      },
+      "selectAtLeastOne": "Selecteer minimaal één onderdeel.",
+      "generatingNotice": "Er wordt momenteel een supportpakket gegenereerd…",
+      "estimating": "Grootte schatten…",
+      "estimateUnavailable": "Grootteschatting niet beschikbaar.",
+      "estimatedSize": "Geschatte ZIP-grootte: ~{{size}}",
+      "createButton": "Supportpakket maken",
+      "createdToast": "Genereren van supportpakket gestart.",
+      "createFailed": "Kon het genereren van het supportpakket niet starten.",
+      "deletedToast": "Supportpakket verwijderd.",
+      "deleteFailed": "Kon het supportpakket niet verwijderen.",
+      "deleteConfirmTitle": "Supportpakket verwijderen?",
+      "deleteConfirmMessage": "Hiermee wordt het tijdelijke archief ({{id}}) permanent van de schijf verwijderd.",
+      "cannotDeletePending": "Wacht tot het genereren is voltooid voordat u verwijdert.",
+      "historyTitle": "Recente pakketten",
+      "listError": "Kon supportpakketten niet laden.",
+      "noBundles": "Nog geen supportpakketten aangemaakt.",
+      "genericFailed": "Genereren van supportpakket mislukt.",
+      "inspectAndDownload": "Inspecteren & downloaden",
+      "redactionCount": "{{count}} redacties",
+      "createdAt": "Aangemaakt {{when}}",
+      "expiresAt": "Vervalt {{when}}",
+      "status": {
+        "ready": "Gereed",
+        "pending": "Bezig met genereren",
+        "failed": "Mislukt"
+      },
+      "modal": {
+        "title": "Supportpakket inspecteren",
+        "loading": "Voorbeeld van pakket laden…",
+        "loadError": "Kon voorbeeld van pakket niet laden.",
+        "downloadFailed": "Kon supportpakket niet downloaden.",
+        "truncatedWarning": "Een of meer bestanden zijn groter dan 64 KB en worden in dit voorbeeld afgekapt. Pak het volledige archief lokaal uit en controleer het voordat u het openbaar deelt.",
+        "filesLabel": "Pakketbestanden",
+        "generatedAt": "Gegenereerd",
+        "fileCount": "Bestanden",
+        "redactions": "Toegepaste redacties",
+        "truncated": "Voorbeeld afgekapt tot de eerste 64 KB",
+        "emptyFile": "(leeg bestand)",
+        "confirmCheckbox": "Ik heb de geanonimiseerde bestanden gecontroleerd en bevestig dat er geen gevoelige studio- of klantgegevens meer in staan.",
+        "download": "ZIP downloaden"
+      }
     }
   },
   "userManagement": {
@@ -1273,7 +1343,8 @@
       "passwordOwnerOnly": "Alleen de eigenaar van de galerij kan het wachtwoord wijzigen of uitschakelen.",
       "recipientsOwnerOnly": "Alleen de eigenaar van de galerij kan wijzigen wie de galerij-e-mail ontvangt.",
       "tags": "Tags",
-      "languages": "Talen"
+      "languages": "Talen",
+      "readOnly": "U kunt deze instellingen bekijken, maar niet wijzigen."
     },
     "folders": {
       "sectionTitle": "Mappen",
@@ -1687,7 +1758,11 @@
       "defaultWalkthroughEnabled": "Rondleiding bij het eerste bezoek standaard tonen",
       "defaultWalkthroughEnabledHelp": "Nieuwe galerijen starten met de rondleiding ingeschakeld. Bestaande galerijen houden hun eigen instelling.",
       "defaultAllowSharing": "Deelknop tonen in nieuwe galerijen",
-      "defaultAllowSharingHelp": "Nieuwe galerijen starten met de deelknop ingeschakeld. Bestaande galerijen houden hun eigen instelling."
+      "defaultAllowSharingHelp": "Nieuwe galerijen starten met de deelknop ingeschakeld. Bestaande galerijen houden hun eigen instelling.",
+      "defaultNotifyMarksChanged": "Studio e-mailen wanneer gastmarkeringen wijzigen",
+      "defaultNotifyMarksChangedHelp": "Verstuurt een gebundelde samenvattingsmail wanneer een gast foto's liket, als favoriet markeert of kleurlabels geeft, zonder 'Selectie afronden' te vereisen.",
+      "defaultNotifyMarksDelayMinutes": "Meldingsvertraging (minuten)",
+      "defaultNotifyMarksDelayHelp": "Wacht zo lang na de laatste wijziging voordat het overzicht wordt verzonden (1–60 minuten, standaard: 2)."
     },
     "imageSecurity": {
       "title": "Afbeeldingsbeveiliging",
@@ -1857,7 +1932,32 @@
       "template": "Sjabloon (optioneel)",
       "create": "Webhook aanmaken",
       "existing": "Bestaande webhooks",
-      "empty": "Nog geen webhooks. Maak er een aan hierboven om evenementmeldingen te ontvangen."
+      "empty": "Nog geen webhooks. Maak er een aan hierboven om evenementmeldingen te ontvangen.",
+      "templateHelp": "Vervangt de standaard JSON-envelop als request-body. Alleen ${dot.path}-substitutie uit de payload — JSON-sjablonen escapen strings automatisch, of gebruik ${json:dot.path}.",
+      "presetLabel": "Voorinstelling",
+      "presetCustom": "Aangepast",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Vult een platte-tekstmelding in voor ntfy.sh of je eigen ntfy-server. Vervang de topic-naam in de URL.",
+      "presetTelegramHint": "Vult een JSON-payload voor de Telegram Bot API in. Vervang <TOKEN> in de URL en YOUR_CHAT_ID in het sjabloon.",
+      "presetWhatsappHint": "Vult een JSON-payload in voor een WhatsApp-webhookbridge (bijv. n8n, Make of Evolution API). Configureer Instellingen → WhatsApp voor directe klantberichten via de Meta Cloud API.",
+      "presetSlackHint": "Vult een JSON-payload in voor een Slack Incoming Webhook. Plak hierboven je Slack-webhook-URL.",
+      "presetDiscordHint": "Vult een JSON-payload in voor een Discord-webhook. Plak hierboven je Discord-kanaal-webhook-URL.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/jouw-picpeak-topic",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Klantcontactgegevens en deeltoken uitsluiten",
+      "excludePiiHelp": "Verwijdert klantnaam, e-mailadres, telefoonnummer en de deellink/-token van de galerij uit payloads, terwijl galerij-ID's, namen, bestandsnamen en beheerlinks behouden blijven.",
+      "privacyBadge": "Geen PII",
+      "editingNotice": "\"{{name}}\" bewerken",
+      "saveChanges": "Wijzigingen opslaan",
+      "updatedToast": "Webhook bijgewerkt",
+      "edit": "Bewerken"
     },
     "eventTypes": {
       "title": "Evenementtypes"
@@ -1977,7 +2077,6 @@
       "showLogoHint": "Gebruikt hetzelfde brandinglogo dat hierboven is geconfigureerd.",
       "showCompanyName": "Bedrijfsnaam in klantheader tonen",
       "showCompanyNameHint": "Verberg dit als je logo de bedrijfsnaam al bevat.",
-      "save": "Kopregelinstellingen opslaan",
       "saved": "Branding van klantdashboard opgeslagen",
       "error": "Instellingen konden niet worden opgeslagen"
     },
@@ -3787,7 +3886,11 @@
       "requireGuestForDownloadDesc": "Gasten vullen hun naam in vóór elke download. Weergaven en downloads verschijnen dan per gast onder Gasten.",
       "guestPrivacyText": "Privacyverklaring in de naamvraag",
       "guestPrivacyTextPlaceholder": "bijv. We gebruiken uw naam alleen om te zien wie welke foto's heeft gedownload. U kunt ons altijd vragen deze te verwijderen.",
-      "guestPrivacyTextHint": "Optioneel. Wordt aan gasten getoond wanneer om hun naam wordt gevraagd."
+      "guestPrivacyTextHint": "Optioneel. Wordt aan gasten getoond wanneer om hun naam wordt gevraagd.",
+      "notifyMarksChanged": "Studio e-mailen wanneer gastmarkeringen wijzigen",
+      "notifyMarksChangedDesc": "Verstuurt een gebundelde samenvattingsmail wanneer een gast foto's liket, als favoriet markeert of kleurlabels geeft, zonder 'Selectie afronden' te vereisen.",
+      "notifyMarksDelayMinutes": "Meldingsvertraging (minuten)",
+      "notifyMarksDelayHint": "Wacht zo lang na de laatste wijziging van de gast voordat het overzicht wordt verzonden (1–60 minuten, standaard: 2)."
     },
     "moderated": "Feedback gemodereerd",
     "deleted": "Feedback verwijderd",
@@ -4479,6 +4582,8 @@
       "featuresSection": "Klantfuncties",
       "featuresHint": "Per-klant overrides voor de tabbladen van de klantenomgeving. De globale schakelaars in Instellingen → Functies zijn de hoofdschakelaar — als globaal UIT staat, ziet niemand het tabblad, ongeacht wat je hier instelt. Standaard staat alles AAN; zet een schakelaar UIT om een tabblad voor deze specifieke klant te verbergen.",
       "passwordSection": "Accountacties",
+      "statusSection": "Accountstatus",
+      "unsavedDiscarded": "Je niet-opgeslagen wijzigingen op deze pagina gaan verloren.",
       "passwordHint": "Stuurt een eenmalig te gebruiken resetlink (7 dagen geldig) naar het e-mailadres van de klant. Het huidige wachtwoord blijft werken totdat de klant de link gebruikt en een nieuw wachtwoord instelt.",
       "passwordReset": {
         "button": "Wachtwoord-resetmail versturen",
@@ -4486,7 +4591,8 @@
         "error": "Wachtwoordreset kon niet worden verzonden",
         "inactive": "Reactiveer de klant voordat je een reset verstuurt."
       },
-      "manageEvents": "Galerijen beheren"
+      "manageEvents": "Galerijen beheren",
+      "readOnly": "Je kunt deze klant bekijken, maar de gegevens niet wijzigen."
     },
     "reactivate": {
       "button": "Heractiveren",
@@ -4822,7 +4928,10 @@
         "nda_mutual": "Geheimhouding (wederzijds)",
         "closing_jurisdiction_ch": "Slotbepalingen (Zwitsers recht)",
         "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
-      }
+      },
+      "readOnly": "Je kunt deze blokken bekijken, maar niet wijzigen.",
+      "incomplete": "Een blok heeft een naam en een Engelse tekst nodig",
+      "deletedElsewhere": "Dit blok is elders verwijderd. Bij opslaan wordt het opnieuw aangemaakt als nieuw blok; bij verwerpen gaat je tekst verloren."
     }
   },
   "transfers": {
@@ -5021,6 +5130,50 @@
     },
     "featureTitle": "Beeldgebruikslicenties",
     "featureDescription": "Laat zakelijke klanten aangepaste beeldgebruikslicenties aanvragen vanuit galerijen, maak offertes, leg voorwaarden vast en bied PDF-bevestigingen aan."
+  },
+  "adminLayout": {
+    "customize": "Aanpassen",
+    "title": "Menu en dashboard aanpassen",
+    "subtitle": "Zet bovenaan wat je het meest gebruikt en verberg wat je niet nodig hebt.",
+    "scope": "Welke indeling",
+    "scopeOwn": "Mijn indeling",
+    "scopeOwnHint": "Alleen jij ziet deze.",
+    "scopeDefault": "Standaard voor iedereen",
+    "scopeDefaultHint": "Voor elke beheerder zonder eigen indeling.",
+    "ownWins": "Je hebt een eigen indeling, dus wijzigingen hier zie je niet in je eigen menu of dashboard.",
+    "menuTab": "Menu",
+    "reset": "Standaard herstellen",
+    "resetOwnConfirm": "Je menu en dashboard gaan terug naar de standaard. Je eigen indeling wordt verwijderd.",
+    "resetDefaultConfirm": "Het standaardmenu en -dashboard gaan terug naar hoe PicPeak ze levert. Beheerders met een eigen indeling houden die.",
+    "resetDone": "Indeling hersteld",
+    "saved": "Indeling opgeslagen",
+    "saveFailed": "Kan de indeling niet opslaan",
+    "mainMenu": "Hoofdmenu",
+    "mainMenuHint": "Sleep om te sorteren, gebruik het oog om te verbergen. Een verborgen pagina opent nog steeds via zoeken en links.",
+    "sections": "Pagina’s per onderdeel",
+    "sectionsHint": "Een onderdeel opent op de bovenste pagina. Zet een pagina vast om die ook in het hoofdmenu te hebben.",
+    "sectionEmpty": "Niet zichtbaar: alle pagina’s zijn verborgen",
+    "alwaysShown": "Altijd zichtbaar",
+    "show": "Tonen",
+    "hide": "Verbergen",
+    "showItem": "‘{{name}}’ tonen",
+    "pin": "Vastzetten in het hoofdmenu",
+    "unpin": "Uit het hoofdmenu verwijderen",
+    "pinItem": "‘{{name}}’ vastzetten in het hoofdmenu",
+    "library": "Items toevoegen",
+    "libraryEmpty": "Alles wat je kunt gebruiken staat op je dashboard. Items die je verwijdert, blijven hier bewaard.",
+    "addItem": "‘{{name}}’ toevoegen aan het dashboard",
+    "remove": "Van het dashboard verwijderen",
+    "removeItem": "‘{{name}}’ van het dashboard verwijderen",
+    "conditional": "Alleen zichtbaar als er iets wacht",
+    "dashboardEmpty": "Er staat nu niets op je dashboard",
+    "dashboardEmptyHint": "Kies wat je hier wilt zien.",
+    "dnd": {
+      "picked": "‘{{name}}’ opgepakt, positie {{position}} van {{total}}.",
+      "over": "‘{{name}}’ boven positie {{position}} van {{total}}.",
+      "dropped": "‘{{name}}’ neergezet op positie {{position}} van {{total}}.",
+      "cancelled": "Verplaatsen geannuleerd, ‘{{name}}’ staat weer op zijn plek."
+    }
   },
   "quoteResponse": {
     "addons": {

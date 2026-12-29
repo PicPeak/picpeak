@@ -1107,6 +1107,76 @@
         "backend_port_exposure": "Backend-Port-Freigabe",
         "runtime_and_resources": "Laufzeit & Ressourcen"
       }
+    },
+    "supportBundle": {
+      "title": "Datenschutzfreundliches Support-Paket",
+      "description": "Erstellen Sie ein temporäres, automatisch bereinigtes Diagnose-ZIP für Fehlerberichte oder Support-Anfragen.",
+      "privacyNotice": "Pakete werden lokal auf Ihrem Server gespeichert und niemals automatisch hochgeladen oder versendet. Es werden nur freigegebene Laufzeit-, Konfigurations-, Status-, Migrations- und aktuelle Protokolldaten erfasst – niemals Fotos, Datenbank-Dumps oder rohe Umgebungsvariablen. Eine automatische Bereinigung kann Freitext in benutzerdefinierten Fehlermeldungen nicht zu 100 % garantieren; prüfen Sie den Inhalt daher immer vor der Weitergabe. Archive verfallen automatisch nach 24 Stunden.",
+      "timeWindowLabel": "Protokoll-Zeitraum",
+      "timeWindowLogsOnly": "Gilt nur, wenn Anwendungsprotokolle enthalten sind.",
+      "componentsLabel": "Enthaltene Komponenten",
+      "window": {
+        "1h": "1 Std.",
+        "6h": "6 Std.",
+        "24h": "24 Std.",
+        "72h": "3 Tage (72 Std.)",
+        "7d": "7 Tage"
+      },
+      "component": {
+        "runtime": "Laufzeit",
+        "config": "Bereinigte Konfiguration",
+        "health": "Status & Warteschlangen",
+        "migrations": "Migrationen",
+        "logs": "Anwendungsprotokolle"
+      },
+      "componentHelp": {
+        "runtime": "PicPeak- & Node-Versionen, OS/Architektur",
+        "config": "Feature-Flags & sichere Betriebseinstellungen",
+        "health": "Abhängigkeitsprüfungen & Warteschlangenzähler",
+        "migrations": "Angewandte Datenbankschema-Historie",
+        "logs": "Aktuelle bereinigte Anwendungsprotokolle"
+      },
+      "selectAtLeastOne": "Wählen Sie mindestens eine Komponente aus.",
+      "generatingNotice": "Ein Support-Paket wird gerade erstellt…",
+      "estimating": "Größe wird geschätzt…",
+      "estimateUnavailable": "Größenschätzung nicht verfügbar.",
+      "estimatedSize": "Geschätzte ZIP-Größe: ca. {{size}}",
+      "createButton": "Support-Paket erstellen",
+      "createdToast": "Erstellung des Support-Pakets gestartet.",
+      "createFailed": "Erstellung des Support-Pakets konnte nicht gestartet werden.",
+      "deletedToast": "Support-Paket gelöscht.",
+      "deleteFailed": "Support-Paket konnte nicht gelöscht werden.",
+      "deleteConfirmTitle": "Support-Paket löschen?",
+      "deleteConfirmMessage": "Dadurch wird das temporäre Archiv ({{id}}) dauerhaft vom Datenträger gelöscht.",
+      "cannotDeletePending": "Warten Sie, bis die Erstellung abgeschlossen ist, bevor Sie löschen.",
+      "historyTitle": "Aktuelle Pakete",
+      "listError": "Support-Pakete konnten nicht geladen werden.",
+      "noBundles": "Noch keine Support-Pakete erstellt.",
+      "genericFailed": "Erstellung des Support-Pakets fehlgeschlagen.",
+      "inspectAndDownload": "Prüfen & herunterladen",
+      "redactionCount": "{{count}} Schwärzungen",
+      "createdAt": "Erstellt {{when}}",
+      "expiresAt": "Läuft ab {{when}}",
+      "status": {
+        "ready": "Bereit",
+        "pending": "Wird erstellt",
+        "failed": "Fehlgeschlagen"
+      },
+      "modal": {
+        "title": "Support-Paket prüfen",
+        "loading": "Paketvorschau wird geladen…",
+        "loadError": "Paketvorschau konnte nicht geladen werden.",
+        "downloadFailed": "Support-Paket konnte nicht heruntergeladen werden.",
+        "truncatedWarning": "Eine oder mehrere Dateien überschreiten 64 KB und werden in dieser Vorschau gekürzt angezeigt. Entpacken und prüfen Sie das vollständige Archiv lokal vor einer öffentlichen Weitergabe.",
+        "filesLabel": "Paketdateien",
+        "generatedAt": "Erstellt",
+        "fileCount": "Dateien",
+        "redactions": "Angewandte Schwärzungen",
+        "truncated": "Vorschau auf die ersten 64 KB gekürzt",
+        "emptyFile": "(leere Datei)",
+        "confirmCheckbox": "Ich habe die bereinigten Dateien geprüft und bestätigt, dass keine sensiblen Studio- oder Kundendaten enthalten sind.",
+        "download": "ZIP herunterladen"
+      }
     }
   },
   "common": {
@@ -1634,7 +1704,10 @@
       "groupsHint": "Wird geprüft, wenn dieser Schritt läuft. Braucht einen Kunden im Ablauf: Kunden-, Angebots-, Vertrags- und Rechnungs-Auslöser haben einen; bei Galerie- und Event-Auslösern ist das Ergebnis immer „nein“.",
       "whatsappTemplate": "WhatsApp-Vorlage",
       "whatsappTemplateNone": "— Vorlage wählen —",
-      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen."
+      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen.",
+      "readOnly": "Sie können diesen Workflow sehen, aber nicht ändern.",
+      "textPending": "Laden Sie den Text vor dem Speichern in den Editor",
+      "textDiscard": "Ihre Änderungen am Text wurden nicht in den Editor geladen. Beim Wechsel zur Zeichenfläche gehen sie verloren."
     },
     "confirmDeleteNamed": "„{{name}}“ löschen? Laufende Durchläufe werden beendet und der Ablauf kann nicht wiederhergestellt werden.",
     "deleteAction": "Workflow löschen",
@@ -4315,6 +4388,10 @@
       "defaultKeybindMode": "Standard-Tastenkürzel in der Großansicht",
       "keybindColors": "Nur Farben – 1 Grün, 2 Gelb, 3 Rot",
       "keybindLightroom": "Lightroom – 1–5 Sterne, 6–9 Farben",
+      "defaultNotifyMarksChanged": "Studio per E-Mail benachrichtigen, wenn sich Gäste-Markierungen ändern",
+      "defaultNotifyMarksChangedHelp": "Sendet eine gebündelte Zusammenfassung per E-Mail, wenn ein Gast Fotos mit „Gefällt mir“, Favoriten oder Farbmarkierungen versieht, ohne „Auswahl abschließen“ zu verlangen.",
+      "defaultNotifyMarksDelayMinutes": "Verzögerung (Minuten)",
+      "defaultNotifyMarksDelayHelp": "So lange nach der letzten Änderung warten, bevor gesendet wird (1–60 Minuten, Standard: 2).",
       "defaultDownloadLimit": "Standard-Download-Limit",
       "defaultDownloadLimitHelp": "Vorbelegung für neue Events: wie viele Fotos ein Kunde herunterladen kann. 0 = unbegrenzt.",
       "defaultFolderStructure": "Ordnerstruktur in neuen Galerien übernehmen",
@@ -4630,7 +4707,31 @@
       "filterHelp": "Dot-Pfad → erwarteter Wert. Alle Schlüssel müssen übereinstimmen (AND). Array für \"eines aus\".",
       "filterError": "Filter muss gültiges JSON sein",
       "templatePlaceholder": "Neue Galerie: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Ersetzt den Standard-JSON-Umschlag als Request-Body. Nur ${dot.path}-Substitution aus der Payload — keine Logik, keine Ausdrücke.",
+      "templateHelp": "Ersetzt den Standard-JSON-Umschlag als Request-Body. Nur ${dot.path}-Substitution aus der Payload — JSON-Vorlagen maskieren Zeichenketten automatisch, oder verwenden Sie ${json:dot.path}.",
+      "presetLabel": "Vorlage",
+      "presetCustom": "Benutzerdefiniert",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Füllt einen Klartext-Benachrichtigungstext für ntfy.sh oder Ihren selbst gehosteten ntfy-Server vor. Ersetzen Sie den Topic-Namen in der URL.",
+      "presetTelegramHint": "Füllt ein JSON-Payload für die Telegram Bot API vor. Ersetzen Sie <TOKEN> in der URL und YOUR_CHAT_ID in der Vorlage.",
+      "presetWhatsappHint": "Füllt ein JSON-Payload für eine WhatsApp-Webhook-Bridge vor (z. B. n8n, Make oder Evolution API). Für direkte Kundennachrichten über die Meta Cloud API konfigurieren Sie Einstellungen → WhatsApp.",
+      "presetSlackHint": "Füllt ein JSON-Payload für einen Slack Incoming Webhook vor. Fügen Sie oben Ihre Slack-Webhook-URL ein.",
+      "presetDiscordHint": "Füllt ein JSON-Payload für einen Discord-Webhook vor. Fügen Sie oben Ihre Discord-Kanal-Webhook-URL ein.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/ihr-picpeak-topic",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Kundenkontaktdaten & Freigabe-Token ausschließen",
+      "excludePiiHelp": "Entfernt Kundenname, E-Mail, Telefonnummer sowie Galerie-Freigabelink/-Token aus Payloads; Galerie-IDs, Namen, Dateinamen und Admin-Links bleiben erhalten.",
+      "privacyBadge": "Ohne PII",
+      "editingNotice": "Bearbeitung von „{{name}}“",
+      "saveChanges": "Änderungen speichern",
+      "updatedToast": "Webhook aktualisiert",
+      "edit": "Bearbeiten",
       "copyButton": "Kopieren",
       "dismiss": "Schließen",
       "copied": "Kopiert",
@@ -4916,7 +5017,6 @@
       "showLogoHint": "Verwendet das oben konfigurierte Branding-Logo.",
       "showCompanyName": "Firmennamen in der Kundenkopfzeile anzeigen",
       "showCompanyNameHint": "Ausblenden, wenn Ihr Logo den Firmennamen bereits enthält.",
-      "save": "Kopfzeilen-Einstellungen speichern",
       "saved": "Branding des Kundendashboards gespeichert",
       "error": "Einstellungen konnten nicht gespeichert werden"
     },
@@ -7623,7 +7723,6 @@
       "smtpPass": "SMTP-Passwort",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Kunden-Postfach speichern",
       "savedToast": "Kunden-Postfach gespeichert.",
       "requiredFields": "Host, Port und Benutzername sind erforderlich.",
       "testOk": "Verbunden mit {{folder}} — {{messages}} Nachrichten, {{unseen}} ungelesen.",
@@ -7907,7 +8006,11 @@
       "requireGuestForDownloadDesc": "Gäste geben vor jedem Download ihren Namen ein. Aufrufe und Downloads erscheinen dann pro Gast unter Gäste.",
       "guestPrivacyText": "Datenschutzhinweis in der Gastabfrage",
       "guestPrivacyTextPlaceholder": "z. B. Wir nutzen Ihren Namen nur, um zu sehen, wer welche Fotos heruntergeladen hat. Sie können die Löschung jederzeit verlangen.",
-      "guestPrivacyTextHint": "Optional. Wird Gästen angezeigt, wenn sie nach ihrem Namen gefragt werden."
+      "guestPrivacyTextHint": "Optional. Wird Gästen angezeigt, wenn sie nach ihrem Namen gefragt werden.",
+      "notifyMarksChanged": "Studio per E-Mail benachrichtigen, wenn sich Gäste-Markierungen ändern",
+      "notifyMarksChangedDesc": "Sendet eine gebündelte Zusammenfassung per E-Mail, wenn ein Gast Fotos mit „Gefällt mir“, Favoriten oder Farbmarkierungen versieht, ohne „Auswahl abschließen“ zu verlangen.",
+      "notifyMarksDelayMinutes": "Verzögerung (Minuten)",
+      "notifyMarksDelayHint": "So lange nach der letzten Änderung des Gastes warten, bevor die Zusammenfassung gesendet wird (1–60 Minuten, Standard: 2)."
     },
     "moderated": "Feedback moderiert",
     "deleted": "Feedback gelöscht",
@@ -9442,6 +9545,8 @@
       "featuresSection": "Kundenfunktionen",
       "featuresHint": "Pro-Kunde-Überschreibungen für die Kundenoberflächen-Tabs. Die globalen Schalter in Einstellungen → Kundenoberfläche sind der Master-Schalter — wenn global AUS, sieht niemand den Tab, unabhängig von der Einstellung hier. Standard ist AN, schalte einen Eintrag AUS, um diesen Tab für diesen Kunden auszublenden.",
       "passwordSection": "Kontoaktionen",
+      "statusSection": "Kontostatus",
+      "unsavedDiscarded": "Ihre ungespeicherten Änderungen auf dieser Seite gehen verloren.",
       "passwordHint": "Sendet einen einmalig nutzbaren Reset-Link (7 Tage gültig) an die E-Mail-Adresse des Kunden. Das aktuelle Passwort bleibt gültig, bis der Kunde den Link öffnet und ein neues setzt.",
       "passwordReset": {
         "button": "Passwort-Reset-E-Mail senden",
@@ -9461,7 +9566,8 @@
       "companyName": "Firmenname",
       "marketingSection": "Newsletter-Einwilligung",
       "groupsSection": "Gruppen",
-      "whatsappSection": "WhatsApp-Nachrichten"
+      "whatsappSection": "WhatsApp-Nachrichten",
+      "readOnly": "Sie können diesen Kunden sehen, aber die Angaben nicht ändern."
     },
     "billing": {
       "section": "Abrechnungsrhythmus",
@@ -10512,8 +10618,6 @@
   },
   "ledger": {
     "intro": "Dient nur dem Treuhänder-Export — picpeak führt keine doppelte Buchhaltung. Der vorbelegte Kontenplan + die MWST-Codes folgen dem Schweizer/LI KMU-Kontenrahmen; passen Sie sie an das Setup Ihres Treuhänders an.",
-    "settingsSaved": "Zuordnungen gespeichert.",
-    "saveDefaults": "Zuordnungen speichern",
     "accountType": {
       "asset": "Aktiven",
       "liability": "Passiven",
@@ -11263,6 +11367,8 @@
       "contractTemplate": "Vertragsvorlage",
       "contractTemplateDefault": "— Die Standard-Vertragsvorlage —",
       "contractTemplateUnavailable": "{{name}} (nicht mehr verfügbar)",
+      "readOnly": "Sie können diese Vorlage sehen, aber nicht ändern.",
+      "readOnlyArchived": "Diese Vorlage ist archiviert. Sie kann nicht mehr geändert werden.",
       "previewPdf": "PDF-Vorschau",
       "previewLoading": "Vorschau wird erstellt…",
       "previewEmptyHint": "Fügen Sie mindestens eine Position hinzu, um eine Vorschau anzuzeigen",
@@ -11840,8 +11946,6 @@
       "installmentDefaults": "Standard-Trigger für Teilzahlungen",
       "contracts": "Verträge",
       "quotesTos": "AGB-Schritt",
-      "dashboardOverview": "CRM-Übersicht im Dashboard",
-      "dashboardOverviewHint": "CRM-Übersichtskacheln im Admin-Dashboard ausblenden. Alle Kacheln werden standardmäßig angezeigt; zum Ausblenden abwählen.",
       "documents": "Kundendokumente",
       "documentsHint": "Dokumente, die Sie im Kundenportal mit Kunden austauschen. Uploads von Kunden bleiben für sie gesperrt, bis sie geprüft wurden.",
       "portalInvitations": "Kundenportal-Einladungen",
@@ -11977,18 +12081,6 @@
     "crm_contracts_number_format": {
       "label": "Vertragsnummern-Format",
       "help": "Unterstützte Platzhalter: {YEAR}, {MONTH}, {SEQ:04d}. Beispiel: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Umsatz-Kacheln (30 / 90 / 365 Tage)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Kachel offene Zahlungen"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Angebots-Pipeline (nach Status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Rechnungs-Pipeline (nach Status)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Mich bei jeder einzelnen Unterschrift benachrichtigen (nicht erst, wenn alle unterzeichnet haben)"
@@ -12474,7 +12566,6 @@
       "inactive": "Inaktiv",
       "delete": "Löschen",
       "deleteConfirm": "Diesen Baustein löschen?",
-      "save": "Speichern",
       "noTranslation": "Noch keine Übersetzung",
       "createdToast": "Baustein erstellt.",
       "createError": "Erstellen fehlgeschlagen",
@@ -12509,7 +12600,10 @@
         "nda_mutual": "Vertraulichkeit (beidseitig)",
         "closing_jurisdiction_ch": "Schlussbestimmungen (Schweizer Recht)",
         "closing_jurisdiction_de": "Schlussbestimmungen (Deutsches Recht)"
-      }
+      },
+      "readOnly": "Sie können diese Bausteine sehen, aber nicht ändern.",
+      "incomplete": "Ein Baustein braucht einen Namen und einen englischen Text",
+      "deletedElsewhere": "Dieser Baustein wurde an anderer Stelle gelöscht. Beim Speichern wird er als neuer Baustein angelegt; beim Verwerfen geht Ihr Text verloren."
     },
     "templates": {
       "title": "Vertragsvorlagen",
@@ -14317,7 +14411,8 @@
       "rhythmMarginMonths": "Spielraum beim Buchungsrhythmus (Monate)",
       "graceDays": "Nachfrist (Tage)",
       "saved": "Regeln gespeichert",
-      "activityMinBookings": "Aktiv: Mindestanzahl bezahlter Buchungen"
+      "activityMinBookings": "Aktiv: Mindestanzahl bezahlter Buchungen",
+      "milestonesInvalid": "Jubiläen als ganze Jahre von 1 bis 100 eingeben"
     },
     "customer": {
       "title": "Geschenke",
@@ -15628,5 +15723,49 @@
     },
     "featureTitle": "Bildnutzungslizenzen",
     "featureDescription": "Ermöglichen Sie Geschäftskunden, individuelle Bildnutzungslizenzen direkt aus Galerien anzufragen, erstellen Sie Angebote, frieren Sie Lizenzbedingungen ein und stellen Sie PDF-Bestätigungen bereit."
+  },
+  "adminLayout": {
+    "customize": "Anpassen",
+    "title": "Menü und Dashboard anpassen",
+    "subtitle": "Legen Sie nach oben, was Sie am häufigsten brauchen, und blenden Sie den Rest aus.",
+    "scope": "Welche Anordnung",
+    "scopeOwn": "Meine Anordnung",
+    "scopeOwnHint": "Nur Sie sehen sie.",
+    "scopeDefault": "Standard für alle",
+    "scopeDefaultHint": "Für alle Admins ohne eigene Anordnung.",
+    "ownWins": "Sie haben eine eigene Anordnung. Änderungen hier erscheinen deshalb nicht in Ihrem Menü oder Dashboard.",
+    "menuTab": "Menü",
+    "reset": "Auf Standard zurücksetzen",
+    "resetOwnConfirm": "Ihr Menü und Dashboard werden auf den Standard zurückgesetzt. Ihre eigene Anordnung wird gelöscht.",
+    "resetDefaultConfirm": "Standardmenü und Standard-Dashboard werden auf den Auslieferungszustand von PicPeak zurückgesetzt. Admins mit eigener Anordnung behalten ihre.",
+    "resetDone": "Anordnung zurückgesetzt",
+    "saved": "Anordnung gespeichert",
+    "saveFailed": "Anordnung konnte nicht gespeichert werden",
+    "mainMenu": "Hauptmenü",
+    "mainMenuHint": "Zum Sortieren ziehen, mit dem Auge ausblenden. Ausgeblendete Seiten öffnen sich weiterhin über die Suche und über Links.",
+    "sections": "Seiten je Bereich",
+    "sectionsHint": "Ein Bereich öffnet sich mit seiner obersten Seite. Angeheftete Seiten stehen zusätzlich im Hauptmenü.",
+    "sectionEmpty": "Nicht sichtbar: Alle Seiten sind ausgeblendet",
+    "alwaysShown": "Immer sichtbar",
+    "show": "Einblenden",
+    "hide": "Ausblenden",
+    "showItem": "„{{name}}“ anzeigen",
+    "pin": "Ans Hauptmenü anheften",
+    "unpin": "Aus dem Hauptmenü entfernen",
+    "pinItem": "„{{name}}“ ans Hauptmenü anheften",
+    "library": "Elemente hinzufügen",
+    "libraryEmpty": "Alles, was Sie nutzen können, ist auf Ihrem Dashboard. Entfernte Elemente finden Sie hier wieder.",
+    "addItem": "„{{name}}“ zum Dashboard hinzufügen",
+    "remove": "Vom Dashboard entfernen",
+    "removeItem": "„{{name}}“ vom Dashboard entfernen",
+    "conditional": "Nur sichtbar, wenn etwas ansteht",
+    "dashboardEmpty": "Ihr Dashboard ist gerade leer",
+    "dashboardEmptyHint": "Wählen Sie, was Sie hier sehen möchten.",
+    "dnd": {
+      "picked": "„{{name}}“ aufgenommen, Position {{position}} von {{total}}.",
+      "over": "„{{name}}“ über Position {{position}} von {{total}}.",
+      "dropped": "„{{name}}“ an Position {{position}} von {{total}} abgelegt.",
+      "cancelled": "Verschieben abgebrochen, „{{name}}“ ist wieder an seinem Platz."
+    }
   }
 }

@@ -84,15 +84,6 @@ const SETTING_KEYS = [
   'crm_contracts_alert_unknown_tokens_per_hour',
   // The legal notice frozen into every contract at send (#1446), { en, de }.
   'crm_contracts_legal_notice',
-  // Dashboard CRM-overview tile visibility (per-tile). Default ON;
-  // explicit false hides the tile. Stored as one boolean per tile so
-  // admins can mix-and-match — e.g. someone who only bills hourly
-  // hides the quotes pipeline + the per-status invoice breakdown
-  // but keeps the revenue / outstanding tiles.
-  'crm_overview_show_revenue',
-  'crm_overview_show_outstanding',
-  'crm_overview_show_quotes',
-  'crm_overview_show_invoices',
   // Customer documents in the portal (#1444, migrations 225 + 240).
   'customer_documents_max_upload_size_mb',
   'customer_documents_quota_mb',
@@ -112,9 +103,7 @@ export const CrmSettingsPage: React.FC = () => {
   const { flags } = useFeatureFlags();
   // Show each section only when the corresponding master flag is on —
   // configuring Skonto on quotes is pointless when quotes itself is
-  // disabled. The dashboard-overview tile section depends on quotes
-  // OR bills (the per-tile checkboxes inside govern quote-pipeline +
-  // invoice-pipeline + revenue tiles, all of which are CRM-money).
+  // disabled.
   const showQuotes = !!flags.quotes;
   const showInvoices = !!flags.bills;
   // When the workflow engine is live, reminder TIMING is owned by the Invoice
@@ -122,10 +111,9 @@ export const CrmSettingsPage: React.FC = () => {
   // it's off, the legacy reminder ladder still runs, so keep its controls.
   const workflowsLive = !!flags.workflows;
   const showContracts = !!flags.contracts;
-  const showDashboardOverview = !!(flags.quotes || flags.bills);
   const showDocuments = !!flags.documents;
   const showPortalInvitations = !!flags.customerPortal;
-  const anySection = showQuotes || showInvoices || showContracts || showDashboardOverview || showDocuments || showPortalInvitations;
+  const anySection = showQuotes || showInvoices || showContracts || showDocuments || showPortalInvitations;
   // The subtitle names what this tab configures on this install: a
   // documents-only install has no quotes or invoices to fine-tune.
   const subtitleAreas = [
@@ -724,27 +712,6 @@ export const CrmSettingsPage: React.FC = () => {
           {checkboxDefaultOn('crm_portal_invitation_reminder_email', 'Send the reminder by email')}
           {flags.whatsapp && checkbox('crm_portal_invitation_reminder_whatsapp', 'Also send it by WhatsApp (only to customers who agreed to WhatsApp messages and have a phone number)')}
         </div>
-      </Card>
-      )}
-
-      {showDashboardOverview && (
-      /* Dashboard CRM overview — per-tile visibility. All settings
-         default ON; the checkbox shows checked when the value is
-         unset, matching the contracts card's pattern. The dashboard
-         component reads these via /public/settings and hides the
-         matching tile when the value is explicit false. */
-      <Card>
-        <h3 className="font-semibold text-heading mb-1">
-          {t('crmSettings.section.dashboardOverview', 'Dashboard CRM overview')}
-        </h3>
-        <p className="text-xs text-muted mb-3">
-          {t('crmSettings.section.dashboardOverviewHint',
-            'Hide CRM overview tiles on the admin dashboard. All tiles render by default; uncheck to hide.')}
-        </p>
-        {checkboxDefaultOn('crm_overview_show_revenue', 'Revenue tiles (30 / 90 / 365 days)')}
-        {checkboxDefaultOn('crm_overview_show_outstanding', 'Outstanding payments tile')}
-        {checkboxDefaultOn('crm_overview_show_quotes', 'Quotes pipeline (per-status)')}
-        {checkboxDefaultOn('crm_overview_show_invoices', 'Invoices pipeline (per-status)')}
       </Card>
       )}
 

@@ -867,6 +867,7 @@ app.use('/api/admin', require('./src/routes/adminShortUrls'));
 app.use('/api/admin', require('./src/routes/adminFolders'));
 app.use('/api/admin', require('./src/routes/adminDelivery'));
 app.use('/api/admin/feature-flags', require('./src/routes/adminFeatureFlags'));
+app.use('/api/admin/ui-layout', require('./src/routes/adminLayout'));
 app.use('/api/admin/whatsapp', require('./src/routes/adminWhatsapp'));
 app.use('/api/admin/database-backup', require('./src/routes/adminDatabaseBackup'));
 app.use('/api/admin/feedback', require('./src/routes/adminFeedback'));
@@ -1338,6 +1339,7 @@ async function startServerInternal() {
     require('./src/services/contract/signingSignals').startSigningSignals();
     require('./src/services/printSales/worker').start();
     require('./src/services/albumDrafts/worker').start();
+    require('./src/services/marksDigestWorker').start();
     // Custom-resolution download archives (#858) are disposable renditions —
     // sweep them once their TTL passes so .download-cache doesn't grow forever.
     // Best-effort, as before the scheduler refactor: a transient DB error on
@@ -1345,6 +1347,8 @@ async function startServerInternal() {
     await require('./src/services/downloadJobService').recoverOrphanedJobs()
       .catch((err) => logger.error('Download job recovery failed', { error: err.message }));
     startDownloadJobCleanup();
+    // Privacy-safe support bundles (#1409): expire and remove temporary ZIPs after TTL.
+    require('./src/services/supportBundleService').startCleanupScheduler();
     // Stale feedback_rate_limits rows (#1585): the per-request delete in
     // consumeFeedbackLimit() only ever clears the event/action-type pair it
     // just handled, so a gallery that goes quiet leaves its rows behind —

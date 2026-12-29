@@ -27,6 +27,7 @@ const fsp = require('fs').promises;
 const crypto = require('crypto');
 const { Transform } = require('stream');
 const archiver = require('archiver');
+const { buildZipFile, isLocalStorage, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const photoEdits = require('./photoEdits');
@@ -569,12 +570,14 @@ class DownloadJobService {
       let reportedCount = 0;
       let reportedRevision = progress.revision;
       let reporting = false;
+      let livePackagedCount = 0;
       const report = async (force = false) => {
         if (reporting || progress.signal.aborted) return;
+        const count = Math.max(packaged.length, livePackagedCount);
         if (!force && (progress.revision === reportedRevision
-            || (packaged.length - reportedCount < 10 && Date.now() - reportAt < PROGRESS_INTERVAL_MS))) return;
+            || (count - reportedCount < 10 && Date.now() - reportAt < PROGRESS_INTERVAL_MS))) return;
         reporting = true;
-        const revision = progress.revision, count = packaged.length;
+        const revision = progress.revision;
         try {
           // One conditional write checks cancellation AND reports progress;
           // at most once per ten entries or thirty seconds, not twice/photo.
@@ -587,9 +590,86 @@ class DownloadJobService {
       heartbeat = setInterval(() => { report().catch((error) => progress.abort(error)); }, PROGRESS_INTERVAL_MS);
       heartbeat.unref();
 
-      await progress.wait(new Promise((resolve, reject) => {
+      let manifest = null;
+      // Decide engine upfront before rendering any edits: only use the
+      // upfront-entry fast-zip writer for untransformed, unpriced local
+      // originals so rendered/watermarked/preview buffers are never held
+      // simultaneously in heap RAM (archiver streams those one-by-one).
+      const usedFastZip = Boolean(
+        isLocalStorage(storage)
+        && !previewOnly
+        && !box
+        && !(watermarkSettings && watermarkSettings.enabled)
+        && !isGalleryPriced(event),
+      );
+      if (usedFastZip) {
+        const zipEntries = [];
+        const fastFinalNames = new Map();
+        for (let i = 0; i < rows.length; i += 1) {
+          progress.signal.throwIfAborted();
+          let photo = rows[i];
+          const name = entryNames[i] || `photo-${photo.id}.jpg`;
+          let entryPath = null;
+          try {
+            photo = await progress.wait(photoEdits.deliveredPhoto(photo));
+            progress.touch();
+            const key = resolvePhotoStorageKey(event, photo);
+            if (key) {
+              const localPath = resolveLocalStorageFile(storage, key);
+              if (!localPath || !await progress.wait(storage.stat(key))) {
+                throw new Error('Photo missing in storage');
+              }
+              entryPath = localPath;
+            } else {
+              const localPath = resolvePhotoFilePath(event, photo);
+              await progress.wait(fsp.access(localPath));
+              entryPath = localPath;
+            }
+          } catch (error) {
+            progress.signal.throwIfAborted();
+            logger.warn('Skipping photo in download job', { jobId: id, photoId: photo.id, error: error.message });
+            progress.touch();
+            await report();
+            continue;
+          }
+          const entryName = uniquifyZipNames([name], fastFinalNames)[0];
+          const entryDate = await zipEntryDateFor(photo, timeZone);
+          zipEntries.push({ name: entryName, path: entryPath, dateMs: toDateMs(entryDate), photoId: photo.id });
+          progress.touch();
+        }
+
+        if (zipEntries.length > 0) {
+          progress.signal.throwIfAborted();
+          const result = await progress.wait(buildZipFile(tmpPath, zipEntries, {
+            store: true,
+            skipMissing: true,
+            signal: progress.signal,
+            onProgress: ({ entryIndex }) => {
+              livePackagedCount = entryIndex + 1;
+              progress.touch();
+              report().catch((err) => progress.abort(err));
+            },
+          }));
+          if (result.entryCount > 0) {
+            for (const entry of result.entries) {
+              packaged.push({ photoId: entry.photoId, name: entry.name });
+            }
+            const candidate = result.entries.map((entry) => ({
+              photoId: entry.photoId,
+              start: entry.offset,
+              end: entry.endOffset,
+            }));
+            const { readEntryManifest } = require('./downloadJobDelivery');
+            if (readEntryManifest({ entry_manifest: JSON.stringify(candidate) }, packaged.map((entry) => entry.photoId), result.totalBytes)) {
+              manifest = candidate;
+            }
+          }
+        }
+      }
+
+      if (!usedFastZip) await progress.wait(new Promise((resolve, reject) => {
         const output = fs.createWriteStream(tmpPath);
-        const archive = archiver('zip', { zlib: { level: 0 } });
+        const archive = archiver('zip', { store: true });
         let failure;
         let completeEntry;
         const fail = (error) => {
@@ -680,7 +760,7 @@ class DownloadJobService {
       }));
       if (!packaged.length) throw new Error('No photos could be packaged');
       const stat = await progress.wait(fsp.stat(tmpPath));
-      const manifest = await progress.wait(buildEntryManifest(tmpPath, packaged, stat.size));
+      if (!manifest) manifest = await progress.wait(buildEntryManifest(tmpPath, packaged, stat.size));
       await report(true);
       progress.signal.throwIfAborted();
       const row = await progress.wait(db('download_jobs').where({ id, status: 'building' }).first());

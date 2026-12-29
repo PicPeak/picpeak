@@ -63,6 +63,12 @@ export const EventsTab: React.FC<EventsTabProps> = ({
     lastSyncedKeywords.current = keywordList;
   }, [keywordList, keywordText]);
 
+  const delayMinutesProp = Math.max(1, Math.min(60, Math.round(eventSettings.event_default_notify_marks_delay_seconds / 60)));
+  const [delayMinutesText, setDelayMinutesText] = React.useState(String(delayMinutesProp));
+  React.useEffect(() => {
+    setDelayMinutesText(String(delayMinutesProp));
+  }, [delayMinutesProp]);
+
   return (
     <div className="space-y-6">
       <Card padding="md">
@@ -301,6 +307,73 @@ export const EventsTab: React.FC<EventsTabProps> = ({
                   {t('settings.events.keybindLightroom', 'Lightroom — 1-5 stars, 6-9 colors')}
                 </option>
               </select>
+            </div>
+
+            <div className="pt-2 border-t border-line space-y-2">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  disabled={!eventSettings.event_default_feedback_enabled}
+                  checked={eventSettings.event_default_notify_marks_changed}
+                  onChange={(e) => setEventSettings(prev => ({
+                    ...prev,
+                    event_default_notify_marks_changed: e.target.checked,
+                  }))}
+                  className="mt-1 w-4 h-4 text-accent rounded focus:ring-accent"
+                />
+                <div>
+                  <span className="text-sm text-body">
+                    {t('settings.events.defaultNotifyMarksChanged', 'Email studio when guest marks change')}
+                  </span>
+                  <p className="text-xs text-muted mt-0.5">
+                    {t('settings.events.defaultNotifyMarksChangedHelp', 'Sends a debounced summary email when a guest likes, favorites, or color-labels photos without requiring Finish selection.')}
+                  </p>
+                </div>
+              </label>
+
+              {eventSettings.event_default_notify_marks_changed && (
+                <div className="ml-7">
+                  <label
+                    className="block text-xs font-medium text-body mb-1"
+                    htmlFor="event_default_notify_marks_delay_minutes"
+                  >
+                    {t('settings.events.defaultNotifyMarksDelayMinutes', 'Notification delay (minutes)')}
+                  </label>
+                  <input
+                    id="event_default_notify_marks_delay_minutes"
+                    type="number"
+                    min={1}
+                    max={60}
+                    step={1}
+                    disabled={!eventSettings.event_default_feedback_enabled}
+                    value={delayMinutesText}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setDelayMinutesText(raw);
+                      const parsed = parseInt(raw, 10);
+                      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 60) {
+                        setEventSettings(prev => ({
+                          ...prev,
+                          event_default_notify_marks_delay_seconds: parsed * 60,
+                        }));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseInt(delayMinutesText, 10);
+                      const clamped = Number.isInteger(parsed) ? Math.min(60, Math.max(1, parsed)) : 2;
+                      setDelayMinutesText(String(clamped));
+                      setEventSettings(prev => ({
+                        ...prev,
+                        event_default_notify_marks_delay_seconds: clamped * 60,
+                      }));
+                    }}
+                    className="w-24 px-2 py-1 text-sm border border-line-strong rounded bg-panel text-heading"
+                  />
+                  <p className="text-xs text-muted mt-1">
+                    {t('settings.events.defaultNotifyMarksDelayHelp', 'Wait this long after the last mark change before sending (1–60 minutes, default 2).')}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

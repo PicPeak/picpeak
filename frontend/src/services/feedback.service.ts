@@ -103,6 +103,10 @@ export interface FeedbackSettings {
   require_guest_for_download?: boolean;
   /** Short plain-text note in the guest prompt, e.g. why the name is asked. */
   guest_privacy_text?: string | null;
+  /** Send debounced summary email to studio when guest marks change (issue 2893). */
+  notify_marks_changed?: boolean;
+  /** Debounce delay in seconds (60-3600, default 120) before sending marks-changed email. */
+  notify_marks_delay_seconds?: number;
 }
 
 export interface PhotoFeedback {

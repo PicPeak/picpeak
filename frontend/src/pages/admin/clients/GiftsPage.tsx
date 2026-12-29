@@ -5,7 +5,7 @@
  * the rules behind the lists. Nothing here happens on its own: an admin
  * confirms or declines every gift.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -15,11 +15,14 @@ import { Gift, History, Plus } from 'lucide-react';
 import {
   Badge, Button, Card, EmptyState, ErrorState, Input, Loading, Modal, Notice,
 } from '../../../components/common';
+import { ReadOnlyNotice } from '../../../components/admin/ReadOnlyNotice';
 import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import {
   AddStockModal, CorrectStockModal, DeclineGiftModal, GiveGiftModal,
 } from '../../../components/admin/GiftDialogs';
 import { useMutationWithToast } from '../../../hooks';
+import { useSaveDraft } from '../../../hooks/useSaveDraft';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 import { usePermissions } from '../../../contexts/PermissionsContext';
 import {
@@ -133,17 +136,17 @@ const RULE_FIELDS: Array<{ key: Exclude<keyof GiftRules, 'milestoneYears'>; min:
   { key: 'graceDays', min: 0 },
 ];
 
+/** The rules as the form holds them: the milestones are one text field. */
+type RulesDraft = Omit<GiftRules, 'milestoneYears'> & { milestones: string };
+const toRulesDraft = ({ milestoneYears, ...rest }: GiftRules): RulesDraft => ({ ...rest, milestones: milestoneYears.join(', ') });
+
 const RulesCard: React.FC<{ rules: GiftRules; canManage: boolean }> = ({ rules, canManage }) => {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState(rules);
-  const [milestones, setMilestones] = useState(rules.milestoneYears.join(', '));
+  const server = useMemo(() => toRulesDraft(rules), [rules]);
+  const { draft: current, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft(server);
+  const draft = current ?? server;
 
-  useEffect(() => {
-    setDraft(rules);
-    setMilestones(rules.milestoneYears.join(', '));
-  }, [rules]);
-
-  const parsedMilestones = milestones.split(/[,\s]+/).filter(Boolean).map(Number);
+  const parsedMilestones = draft.milestones.split(/[,\s]+/).filter(Boolean).map(Number);
   const milestonesValid = parsedMilestones.length > 0
     && parsedMilestones.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
 
@@ -157,10 +160,11 @@ const RulesCard: React.FC<{ rules: GiftRules; canManage: boolean }> = ({ rules, 
 
   const save = useMutationWithToast({
     // Only what changed, so a default nobody touched stays a default.
-    mutationFn: () => giftsService.updateRules({
-      ...Object.fromEntries(RULE_FIELDS.filter(({ key }) => draft[key] !== rules[key]).map(({ key }) => [key, draft[key]])),
-      ...(parsedMilestones.join() === rules.milestoneYears.join() ? {} : { milestoneYears: parsedMilestones }),
+    mutationFn: ({ milestones, ...sent }: Partial<RulesDraft>) => giftsService.updateRules({
+      ...sent,
+      ...(milestones === undefined ? {} : { milestoneYears: parsedMilestones }),
     }),
+    onSuccess: (saved, sent) => markSaved(sent, toRulesDraft(saved)),
     successMessage: t('gifts.rules.saved', 'Rules saved'),
     invalidateKeys: [['admin-gift-rules'], ['admin-gift-suggestions']],
   });
@@ -171,6 +175,7 @@ const RulesCard: React.FC<{ rules: GiftRules; canManage: boolean }> = ({ rules, 
       <p className="text-sm text-soft mb-4">
         {t('gifts.rules.hint', 'Milestones count calendar years, with the first year as year 1. A customer also stays active if their last payment fits their usual gap between bookings.')}
       </p>
+      {!canManage && <div className="mb-4"><ReadOnlyNotice /></div>}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label htmlFor="gift-rule-milestones" className="block text-sm font-medium text-heading mb-1">
@@ -178,9 +183,9 @@ const RulesCard: React.FC<{ rules: GiftRules; canManage: boolean }> = ({ rules, 
           </label>
           <Input
             id="gift-rule-milestones"
-            value={milestones}
+            value={draft.milestones}
             disabled={!canManage}
-            onChange={(e) => setMilestones(e.target.value)}
+            onChange={(e) => setDraft({ milestones: e.target.value })}
           />
         </div>
         {RULE_FIELDS.map(({ key, min }) => (
@@ -192,15 +197,21 @@ const RulesCard: React.FC<{ rules: GiftRules; canManage: boolean }> = ({ rules, 
               min={min}
               disabled={!canManage}
               value={draft[key]}
-              onChange={(e) => setDraft({ ...draft, [key]: Math.max(min, Math.floor(Number(e.target.value) || 0)) })}
+              onChange={(e) => setDraft({ [key]: Math.max(min, Math.floor(Number(e.target.value) || 0)) })}
             />
           </div>
         ))}
       </div>
       {canManage && (
-        <div className="mt-4">
-          <Button onClick={() => save.mutate()} disabled={!milestonesValid || save.isPending}>{t('common.save', 'Save')}</Button>
-        </div>
+        <SettingsSaveBar
+          isDirty={isDirty}
+          isSaving={save.isPending}
+          canSave={milestonesValid}
+          unsavedHint={milestonesValid ? undefined
+            : t('gifts.rules.milestonesInvalid', 'Enter the milestones as whole years from 1 to 100') as string}
+          onSave={() => save.mutate(edited)}
+          onDiscard={discard}
+        />
       )}
     </Card>
   );

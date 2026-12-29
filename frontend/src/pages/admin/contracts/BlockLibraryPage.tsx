@@ -13,7 +13,8 @@
  *     Inactive blocks render `opacity-50`.
  *   - Right: edit panel with language tabs (EN/DE/RU/PT/NL/FR) at the
  *     top, then Section + Name + Description + Body fields. Active
- *     toggle + Save + Delete actions. New-block mode renders the same
+ *     toggle + Delete act at once; the fields save with the save bar.
+ *     New-block mode renders the same
  *     form with empty values and an enabled Section dropdown.
  *
  * Schema: contract_blocks carries body_text + body_text_<locale> for
@@ -25,22 +26,27 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { ScrollText, Plus, Trash2, Save } from 'lucide-react';
-import { Button, Card, Loading, useConfirm } from '../../../components/common';
+import { ScrollText, Plus, Trash2 } from 'lucide-react';
+import { Button, Card, Loading, Notice, useConfirm } from '../../../components/common';
 import { SUPPORTED_LANGUAGES } from '../../../components/common/LanguageSelector';
 import { displayContractBlockName } from '../../../utils/contractBlockLabel';
 import { useMutationWithToast } from '../../../hooks';
+import { usePermission } from '../../../hooks/usePermission';
+import { useSaveDraft } from '../../../hooks/useSaveDraft';
+import { useLeaveGuard } from '../../../contexts/UnsavedChangesContext';
 import {
   contractsService,
   type ContractBlock,
   type ContractBlockSection,
   CONTRACT_SECTIONS,
 } from '../../../services/contracts.service';
+import { ReadOnlyNotice } from '../../../components/admin/ReadOnlyNotice';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
 
 // Locale → block column mapping. Keys mirror SUPPORTED_LANGUAGES.code;
-// values are the ContractBlock field names. Used to resolve which body
-// to show / save when the language tab changes.
+// values are the ContractBlock field names, which the create / update API
+// takes under the same names.
 const BODY_FIELD_BY_LOCALE: Record<string, keyof ContractBlock> = {
   en: 'bodyText',
   de: 'bodyTextDe',
@@ -51,29 +57,47 @@ const BODY_FIELD_BY_LOCALE: Record<string, keyof ContractBlock> = {
   pl: 'bodyTextPl',
 };
 
-/** Payload-key version of the same map — what the create/update API
- *  expects on POST/PUT. EN uses `bodyText`, others use `bodyText<Lang>`. */
-const PAYLOAD_KEY_BY_LOCALE: Record<string, string> = {
-  en: 'bodyText',
-  de: 'bodyTextDe',
-  ru: 'bodyTextRu',
-  pt: 'bodyTextPt',
-  nl: 'bodyTextNl',
-  fr: 'bodyTextFr',
-  pl: 'bodyTextPl',
+/** The languages a block has a column for; a text in any other is not stored. */
+const BLOCK_LANGUAGES = SUPPORTED_LANGUAGES.filter((lang) => lang.code in BODY_FIELD_BY_LOCALE);
+
+/** Which block the right panel shows: a stored one, or a new one being
+ *  composed. Null = nothing picked yet. */
+type Selection = { mode: 'edit'; id: number } | { mode: 'new' } | null;
+
+/** The form behind the save bar; the bodies are keyed by locale (`body:en`). */
+type BlockForm = Record<string, string> & { section: string; name: string; description: string };
+const bodyKey = (locale: string) => `body:${locale}`;
+
+const toForm = (block: ContractBlock | null): BlockForm => ({
+  section: block?.section ?? 'basics',
+  name: block?.name ?? '',
+  description: block?.description ?? '',
+  ...Object.fromEntries(Object.entries(BODY_FIELD_BY_LOCALE)
+    .map(([locale, field]) => [bodyKey(locale), (block?.[field] as string | null | undefined) ?? ''])),
+});
+const NEW_BLOCK = toForm(null);
+
+/** The given fields as the create / update API expects them. An emptied
+ *  translation is sent as null, which clears it; EN is required. */
+const toPayload = (form: Partial<BlockForm>) => {
+  const payload: Record<string, string | null> = {};
+  if (form.section !== undefined) payload.section = form.section;
+  if (form.name !== undefined) payload.name = form.name.trim();
+  if (form.description !== undefined) payload.description = form.description.trim() || null;
+  for (const [locale, field] of Object.entries(BODY_FIELD_BY_LOCALE)) {
+    const body = form[bodyKey(locale)];
+    if (body !== undefined) payload[field] = body.trim() || locale === 'en' ? body : null;
+  }
+  return payload;
 };
 
-/** Selection state — either editing an existing block or composing
- *  a new one. Null = empty right panel (initial state). */
-type Selection =
-  | { mode: 'edit'; block: ContractBlock }
-  | { mode: 'new' }
-  | null;
+const BLOCKS_KEY = ['contracts', 'blocks'];
 
 export const BlockLibraryPage: React.FC = () => {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
+  const canEdit = usePermission('contracts.manage');
   const [selection, setSelection] = useState<Selection>(null);
   const [editingLang, setEditingLang] = useState<string>('en');
   // The block library is the admin's authoring surface — inactive
@@ -83,82 +107,92 @@ export const BlockLibraryPage: React.FC = () => {
   // cleaner view, but defaults to false so nothing disappears.
   const [hideInactive, setHideInactive] = useState(false);
 
-  // Local form state mirrors the active selection. Reset whenever the
-  // selection changes (via the useEffect below) so editing one block,
-  // switching to another, doesn't leak unsaved changes.
-  const [section, setSection] = useState<ContractBlockSection>('basics');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [bodies, setBodies] = useState<Record<string, string>>({});
-
   const { data, isLoading } = useQuery({
-    queryKey: ['contracts', 'blocks', { hideInactive }],
-    // Always fetch every block; client-side filter is purely for
-    // visual hide. Keeps the cache consistent across toggle flips
-    // and means the new-block flow can land in any section without
-    // re-fetching.
+    queryKey: BLOCKS_KEY,
+    // Always fetch every block; hiding inactive ones is a client-side
+    // filter.
     queryFn: () => contractsService.listBlocks({ includeInactive: true }),
   });
-  const blocks = data?.blocks || [];
+  const blocks = useMemo(() => data?.blocks ?? [], [data]);
+
+  const block = selection?.mode === 'edit' ? blocks.find((b) => b.id === selection.id) ?? null : null;
+
+  const selectionKey = selection?.mode === 'edit' ? selection.id : selection?.mode ?? null;
+  const server = useMemo(
+    () => (selection?.mode === 'new' ? NEW_BLOCK : block && toForm(block)),
+    [selection, block],
+  );
+  const { draft: form, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft<BlockForm>(server, selectionKey);
+  useEffect(() => { setEditingLang('en'); }, [selectionKey]);
+
+  // Deleted elsewhere while it was being edited: the draft is all that is left
+  // of it, so it stays on screen until it is saved (as a new block) or discarded.
+  const orphaned = selection?.mode === 'edit' && !block && isDirty;
 
   // Auto-select the first block on initial load so the right panel
-  // isn't empty by default — matches the email templates UX.
+  // isn't empty by default — matches the email templates UX. Also when the
+  // selected one is gone.
   useEffect(() => {
-    if (selection === null && blocks.length > 0) {
-      setSelection({ mode: 'edit', block: blocks[0] });
+    if (blocks.length > 0 && !orphaned && (selection === null || (selection.mode === 'edit' && !block))) {
+      setSelection({ mode: 'edit', id: blocks[0].id });
     }
-  }, [blocks, selection]);
+  }, [blocks, selection, block, orphaned]);
 
-  // Sync local form state to the selection. On mode='new', clear
-  // everything. On mode='edit', copy fields from the block.
-  useEffect(() => {
-    if (selection?.mode === 'edit') {
-      const b = selection.block;
-      setSection(b.section);
-      setName(b.name);
-      setDescription(b.description || '');
-      setBodies({
-        en: b.bodyText || '',
-        de: b.bodyTextDe || '',
-        ru: b.bodyTextRu || '',
-        pt: b.bodyTextPt || '',
-        nl: b.bodyTextNl || '',
-        fr: b.bodyTextFr || '',
-        pl: b.bodyTextPl || '',
-      });
-    } else if (selection?.mode === 'new') {
-      setSection('basics');
-      setName('');
-      setDescription('');
-      setBodies({ en: '', de: '', ru: '', pt: '', nl: '', fr: '', pl: '' });
-    }
-    setEditingLang('en');
-  }, [selection]);
+  // The form belongs to one block, so moving to another asks first.
+  const { confirmLeave } = useLeaveGuard();
+  const pick = async (next: Selection) => {
+    if (isDirty && !(await confirmLeave())) return;
+    setSelection(next);
+  };
+
+  /** Shows the stored block at once; the refetch follows. */
+  const storeBlock = (stored: ContractBlock) => {
+    queryClient.setQueryData<{ blocks: ContractBlock[] }>(BLOCKS_KEY, (old) => old && ({
+      ...old,
+      blocks: old.blocks.some((b) => b.id === stored.id)
+        ? old.blocks.map((b) => (b.id === stored.id ? stored : b))
+        : [...old.blocks, stored],
+    }));
+    queryClient.invalidateQueries({ queryKey: BLOCKS_KEY });
+  };
 
   const createMutation = useMutation({
     mutationFn: (payload: any) => contractsService.createBlock(payload),
     onSuccess: (res) => {
       toast.success(t('contracts.blocks.createdToast', 'Block created.') as string);
-      queryClient.invalidateQueries({ queryKey: ['contracts', 'blocks'] });
-      if (res.block) setSelection({ mode: 'edit', block: res.block });
+      storeBlock(res.block);
+      setSelection({ mode: 'edit', id: res.block.id });
     },
     onError: (err: any) => toast.error(err?.response?.data?.error || t('contracts.blocks.createError', 'Create failed') as string),
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: number; payload: any }) => contractsService.updateBlock(id, payload),
-    onSuccess: (res) => {
+    mutationFn: ({ id, sent }: { id: number; sent: Partial<BlockForm> }) => contractsService.updateBlock(id, toPayload(sent)),
+    onSuccess: (res, { id, sent }) => {
       toast.success(t('contracts.blocks.updatedToast', 'Block updated.') as string);
-      queryClient.invalidateQueries({ queryKey: ['contracts', 'blocks'] });
-      if (res.block) setSelection({ mode: 'edit', block: res.block });
+      // Not when another block is on screen by now.
+      if (id === block?.id) markSaved(sent, toForm(res.block));
+      storeBlock(res.block);
     },
-    onError: (err: any) => toast.error(err?.response?.data?.error || t('contracts.blocks.updateError', 'Update failed') as string),
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.error || t('contracts.blocks.updateError', 'Update failed') as string);
+      // Deleted meanwhile: the reloaded list says so (see `orphaned`).
+      if (err?.response?.status === 404) queryClient.invalidateQueries({ queryKey: BLOCKS_KEY });
+    },
+  });
+
+  // Acts at once, like Delete; unsaved edits in the fields stay unsaved edits.
+  const toggleActiveMutation = useMutationWithToast({
+    mutationFn: (b: ContractBlock) => contractsService.updateBlock(b.id, { isActive: !b.isActive }),
+    successMessage: t('contracts.blocks.updatedToast', 'Block updated.') as string,
+    errorMessage: t('contracts.blocks.updateError', 'Update failed') as string,
+    onSuccess: (res) => storeBlock(res.block),
   });
 
   const deleteMutation = useMutationWithToast({
     mutationFn: (id: number) => contractsService.deleteBlock(id),
     successMessage: t('contracts.blocks.deletedToast', 'Block deleted.') as string,
-    invalidateKeys: [['contracts', 'blocks']],
+    invalidateKeys: [BLOCKS_KEY],
     errorMessage: t('contracts.blocks.deleteError', 'Delete failed') as string,
     onSuccess: () => setSelection(null),
   });
@@ -184,55 +218,18 @@ export const BlockLibraryPage: React.FC = () => {
   // locales have body text, three are blank). Mirrors the email
   // templates' translationCount badge.
   const translationCount = (b: ContractBlock) =>
-    SUPPORTED_LANGUAGES.filter((lang) => {
+    BLOCK_LANGUAGES.filter((lang) => {
       const field = BODY_FIELD_BY_LOCALE[lang.code];
       return field && !!(b[field] as string | null | undefined)?.toString().trim();
     }).length;
 
-  const buildPayload = () => {
-    const payload: Record<string, any> = {
-      section,
-      name: name.trim(),
-      description: description.trim() || null,
-      isActive: selection?.mode === 'edit' ? selection.block.isActive : true,
-    };
-    for (const lang of SUPPORTED_LANGUAGES) {
-      const key = PAYLOAD_KEY_BY_LOCALE[lang.code];
-      const val = (bodies[lang.code] || '').trim();
-      // EN is required; other locales are sent only when non-empty
-      // so clearing a textarea reliably nulls the column.
-      if (lang.code === 'en') {
-        payload[key] = bodies.en;
-      } else {
-        payload[key] = val ? bodies[lang.code] : null;
-      }
-    }
-    return payload;
-  };
-
-  const canSave = !!name.trim() && !!(bodies.en || '').trim();
-  const isPending = createMutation.isPending || updateMutation.isPending;
-
   const handleSave = () => {
-    if (!canSave) return;
-    const payload = buildPayload();
-    if (selection?.mode === 'edit') {
-      updateMutation.mutate({ id: selection.block.id, payload });
-    } else if (selection?.mode === 'new') {
-      createMutation.mutate(payload);
-    }
+    if (!form) return;
+    if (block) updateMutation.mutate({ id: block.id, sent: edited });
+    else createMutation.mutate(toPayload(form));
   };
 
-  const handleToggleActive = () => {
-    if (selection?.mode !== 'edit') return;
-    updateMutation.mutate({
-      id: selection.block.id,
-      payload: { isActive: !selection.block.isActive },
-    });
-  };
-
-  const currentBody = bodies[editingLang] || '';
-  const setCurrentBody = (v: string) => setBodies((prev) => ({ ...prev, [editingLang]: v }));
+  const complete = !!form?.name.trim() && !!form[bodyKey('en')]?.trim();
 
   return (
     // No `container py-6` wrapper — this page is rendered inside the
@@ -253,6 +250,12 @@ export const BlockLibraryPage: React.FC = () => {
           </>
         )}
       />
+
+      {!canEdit && (
+        <div className="mb-4">
+          <ReadOnlyNotice>{t('contracts.blocks.readOnly', 'You can see these blocks but not change them.')}</ReadOnlyNotice>
+        </div>
+      )}
 
       {/* Disclaimer banner — kept; the seeded blocks come with a legal
           disclaimer per the maintainer's "legal/financial defaults are
@@ -297,14 +300,16 @@ export const BlockLibraryPage: React.FC = () => {
               <h3 className="text-lg font-semibold text-heading">
                 {t('contracts.blocks.sidebarHeading', 'Blocks')}
               </h3>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setSelection({ mode: 'new' })}
-                leftIcon={<Plus className="w-4 h-4" />}
-              >
-                {t('contracts.blocks.new', 'New block')}
-              </Button>
+              {canEdit && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => { void pick({ mode: 'new' }); }}
+                  leftIcon={<Plus className="w-4 h-4" />}
+                >
+                  {t('contracts.blocks.new', 'New block')}
+                </Button>
+              )}
             </div>
             <div className="space-y-5">
               {CONTRACT_SECTIONS.map((sec) => {
@@ -317,12 +322,12 @@ export const BlockLibraryPage: React.FC = () => {
                     </h4>
                     <div className="space-y-2">
                       {items.map((b) => {
-                        const isSelected = selection?.mode === 'edit' && selection.block.id === b.id;
+                        const isSelected = block?.id === b.id;
                         const count = translationCount(b);
                         return (
                           <button
                             key={b.id}
-                            onClick={() => setSelection({ mode: 'edit', block: b })}
+                            onClick={() => { if (!isSelected) void pick({ mode: 'edit', id: b.id }); }}
                             className={`w-full text-left p-3 rounded-lg transition-colors ${
                               isSelected
                                 ? 'tile-selected'
@@ -353,7 +358,7 @@ export const BlockLibraryPage: React.FC = () => {
                                   </span>
                                 )}
                                 <span className="text-xs px-2 py-0.5 rounded-full bg-fill text-body">
-                                  {count}/{SUPPORTED_LANGUAGES.length}
+                                  {count}/{BLOCK_LANGUAGES.length}
                                 </span>
                               </div>
                             </div>
@@ -382,7 +387,7 @@ export const BlockLibraryPage: React.FC = () => {
 
           {/* Right panel — edit / create form. */}
           <div className="lg:col-span-3">
-            {selection === null ? (
+            {!form || (selection?.mode === 'edit' && !block && !orphaned) ? (
               <Card padding="md">
                 <p className="text-center text-muted py-8">
                   {t('contracts.blocks.selectPrompt', 'Select a block on the left or create a new one to start editing.')}
@@ -390,26 +395,32 @@ export const BlockLibraryPage: React.FC = () => {
               </Card>
             ) : (
               <Card padding="md">
+                {orphaned && (
+                  <Notice tone="warning" className="mb-4">
+                    {t('contracts.blocks.deletedElsewhere', 'This block was deleted elsewhere. Saving creates it again as a new block; Discard drops your text.')}
+                  </Notice>
+                )}
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                   <h3 className="text-lg font-semibold text-heading">
-                    {selection.mode === 'new'
+                    {!block
                       ? t('contracts.blocks.dialog.createTitle', 'New block')
                       : t('contracts.blocks.dialog.editTitle', 'Edit block')}
                   </h3>
                   <div className="flex gap-2 items-center flex-wrap">
-                    {selection.mode === 'edit' && (
+                    {block && canEdit && (
                       <label className="flex items-center gap-2 text-sm text-muted mr-2">
                         <input
                           type="checkbox"
-                          checked={selection.block.isActive}
-                          onChange={handleToggleActive}
+                          checked={block.isActive}
+                          disabled={toggleActiveMutation.isPending}
+                          onChange={() => toggleActiveMutation.mutate(block)}
                         />
-                        {selection.block.isActive
+                        {block.isActive
                           ? t('contracts.blocks.active', 'Active')
                           : t('contracts.blocks.inactive', 'Inactive')}
                       </label>
                     )}
-                    {selection.mode === 'edit' && !selection.block.isSystem && (
+                    {block && canEdit && !block.isSystem && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -418,30 +429,20 @@ export const BlockLibraryPage: React.FC = () => {
                             message: t('contracts.blocks.deleteConfirm', 'Delete this block?'),
                             variant: 'danger',
                             confirmLabel: t('contracts.blocks.delete', 'Delete'),
-                          })) deleteMutation.mutate(selection.block.id);
+                          })) deleteMutation.mutate(block.id);
                         }}
                         leftIcon={<Trash2 className="w-4 h-4" />}
                       >
                         {t('contracts.blocks.delete', 'Delete')}
                       </Button>
                     )}
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={handleSave}
-                      isLoading={isPending}
-                      disabled={!canSave}
-                      leftIcon={<Save className="w-4 h-4" />}
-                    >
-                      {t('contracts.blocks.save', 'Save')}
-                    </Button>
                   </div>
                 </div>
 
                 {/* Language tabs — identical pill row to EmailConfigPage. */}
                 <div className="flex flex-wrap gap-1 mb-4 p-1 bg-inset rounded-lg">
-                  {SUPPORTED_LANGUAGES.map((lang) => {
-                    const filled = !!(bodies[lang.code] || '').trim();
+                  {BLOCK_LANGUAGES.map((lang) => {
+                    const filled = !!form[bodyKey(lang.code)]?.trim();
                     return (
                       <button
                         key={lang.code}
@@ -465,7 +466,9 @@ export const BlockLibraryPage: React.FC = () => {
                   })}
                 </div>
 
-                <div className="space-y-4">
+                {/* Off while a new block is being created: the form then moves
+                    on to the stored block. */}
+                <fieldset disabled={!canEdit || createMutation.isPending} className="space-y-4 min-w-0">
                   {/* Name above Section, stacked vertically — Name is
                       the primary identifier and reads best at full
                       width; Section is a one-of-six dropdown that
@@ -477,8 +480,8 @@ export const BlockLibraryPage: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      value={form.name}
+                      onChange={(e) => setDraft({ name: e.target.value })}
                       className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm"
                     />
                   </div>
@@ -487,9 +490,9 @@ export const BlockLibraryPage: React.FC = () => {
                       {t('contracts.blocks.dialog.section', 'Section')}
                     </label>
                     <select
-                      value={section}
-                      onChange={(e) => setSection(e.target.value as ContractBlockSection)}
-                      disabled={selection.mode === 'edit' && selection.block.isSystem}
+                      value={form.section}
+                      onChange={(e) => setDraft({ section: e.target.value })}
+                      disabled={!!block?.isSystem}
                       className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm disabled:opacity-50"
                     >
                       {CONTRACT_SECTIONS.map((s) => (
@@ -504,20 +507,20 @@ export const BlockLibraryPage: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
+                      value={form.description}
+                      onChange={(e) => setDraft({ description: e.target.value })}
                       className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm"
                     />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-body mb-1">
-                      {t('contracts.blocks.dialog.body', 'Body')} ({SUPPORTED_LANGUAGES.find((l) => l.code === editingLang)?.name || editingLang})
+                      {t('contracts.blocks.dialog.body', 'Body')} ({BLOCK_LANGUAGES.find((l) => l.code === editingLang)?.name || editingLang})
                     </label>
                     <textarea
                       rows={14}
-                      value={currentBody}
-                      onChange={(e) => setCurrentBody(e.target.value)}
+                      value={form[bodyKey(editingLang)] ?? ''}
+                      onChange={(e) => setDraft({ [bodyKey(editingLang)]: e.target.value })}
                       className="w-full px-3 py-2 rounded-md border border-line-strong bg-panel text-sm font-mono"
                     />
                   </div>
@@ -529,7 +532,7 @@ export const BlockLibraryPage: React.FC = () => {
                       table; without this callout the admin had no way
                       to know the table existed (it appears in the PDF
                       but nowhere in the block editor). */}
-                  {selection.mode === 'edit' && selection.block.slug === 'quote_line_items_table' && (
+                  {block?.slug === 'quote_line_items_table' && (
                     <div className="rounded-md border border-info-line bg-info-soft p-3 text-sm text-info-text">
                       <p className="font-medium mb-1">
                         {t('contracts.blocks.quoteLineItems.calloutTitle',
@@ -558,11 +561,23 @@ export const BlockLibraryPage: React.FC = () => {
                       'You can use {{customer_name}}, {{event_name}}, {{event_date}}, {{net_days}}, {{skonto_percent}}, {{skonto_within_days}}, {{cancellation_30d_percent}}, {{currency}}, {{issuer_company_name}}, {{issuer_address}}, {{contract_number}}, {{source_quote_number}} as placeholders — substituted when the contract is rendered.',
                     )}
                   </p>
-                </div>
+                </fieldset>
               </Card>
             )}
           </div>
         </div>
+      )}
+
+      {canEdit && form && (
+        <SettingsSaveBar
+          isDirty={isDirty}
+          isSaving={createMutation.isPending || updateMutation.isPending}
+          canSave={complete}
+          unsavedHint={complete ? undefined
+            : t('contracts.blocks.incomplete', 'A block needs a name and an English text') as string}
+          onSave={handleSave}
+          onDiscard={discard}
+        />
       )}
     </div>
   );

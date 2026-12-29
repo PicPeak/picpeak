@@ -76,6 +76,76 @@
         "backend_port_exposure": "Exposición del puerto backend",
         "runtime_and_resources": "Entorno y recursos"
       }
+    },
+    "supportBundle": {
+      "title": "Paquete de soporte seguro para la privacidad",
+      "description": "Genere un archivo ZIP de diagnóstico temporal y anonimizado automáticamente para informes de errores o solicitudes de soporte.",
+      "privacyNotice": "Los paquetes se almacenan localmente en su servidor y nunca se suben ni envían automáticamente. Solo se recopilan datos permitidos de ejecución, configuración, estado, migraciones y registros recientes: nunca fotos, volcados de base de datos ni secretos de entorno. La anonimización automática no garantiza el 100 % en texto libre de errores personalizados, así que revise siempre el contenido antes de compartirlo. Los archivos caducan automáticamente tras 24 horas.",
+      "timeWindowLabel": "Ventana de registros",
+      "timeWindowLogsOnly": "Solo se aplica cuando se incluyen registros de la aplicación.",
+      "componentsLabel": "Componentes incluidos",
+      "window": {
+        "1h": "1 h",
+        "6h": "6 h",
+        "24h": "24 h",
+        "72h": "3 d (72 h)",
+        "7d": "7 d"
+      },
+      "component": {
+        "runtime": "Entorno de ejecución",
+        "config": "Configuración saneada",
+        "health": "Estado y colas",
+        "migrations": "Migraciones",
+        "logs": "Registros de la aplicación"
+      },
+      "componentHelp": {
+        "runtime": "Versiones de PicPeak y Node, SO/arquitectura",
+        "config": "Indicadores de funciones y ajustes operativos seguros",
+        "health": "Sondas de dependencias y contadores de colas",
+        "migrations": "Historial de esquema de base de datos aplicado",
+        "logs": "Registros recientes de la aplicación anonimizados"
+      },
+      "selectAtLeastOne": "Seleccione al menos un componente.",
+      "generatingNotice": "Se está generando un paquete de soporte…",
+      "estimating": "Estimando tamaño…",
+      "estimateUnavailable": "Estimación de tamaño no disponible.",
+      "estimatedSize": "Tamaño ZIP estimado: ~{{size}}",
+      "createButton": "Crear paquete de soporte",
+      "createdToast": "Generación del paquete de soporte iniciada.",
+      "createFailed": "No se pudo iniciar la generación del paquete de soporte.",
+      "deletedToast": "Paquete de soporte eliminado.",
+      "deleteFailed": "No se pudo eliminar el paquete de soporte.",
+      "deleteConfirmTitle": "¿Eliminar paquete de soporte?",
+      "deleteConfirmMessage": "Esto eliminará permanentemente del disco el archivo temporal ({{id}}).",
+      "cannotDeletePending": "Espere a que finalice la generación antes de eliminar.",
+      "historyTitle": "Paquetes recientes",
+      "listError": "No se pudieron cargar los paquetes de soporte.",
+      "noBundles": "Todavía no se ha creado ningún paquete de soporte.",
+      "genericFailed": "Error al generar el paquete de soporte.",
+      "inspectAndDownload": "Inspeccionar y descargar",
+      "redactionCount": "{{count}} ocultaciones",
+      "createdAt": "Creado {{when}}",
+      "expiresAt": "Caduca {{when}}",
+      "status": {
+        "ready": "Listo",
+        "pending": "Generando",
+        "failed": "Error"
+      },
+      "modal": {
+        "title": "Inspeccionar paquete de soporte",
+        "loading": "Cargando vista previa del paquete…",
+        "loadError": "No se pudo cargar la vista previa del paquete.",
+        "downloadFailed": "No se pudo descargar el paquete de soporte.",
+        "truncatedWarning": "Uno o más archivos superan los 64 KB y aparecen truncados en esta vista previa. Extraiga y revise el archivo completo localmente antes de compartirlo públicamente.",
+        "filesLabel": "Archivos del paquete",
+        "generatedAt": "Generado",
+        "fileCount": "Archivos",
+        "redactions": "Ocultaciones aplicadas",
+        "truncated": "Vista previa truncada a los primeros 64 KB",
+        "emptyFile": "(archivo vacío)",
+        "confirmCheckbox": "He revisado los archivos anonimizados y confirmo que no quedan datos sensibles del estudio ni de clientes.",
+        "download": "Descargar ZIP"
+      }
     }
   },
   "userManagement": {
@@ -1183,7 +1253,8 @@
       "passwordOwnerOnly": "Solo el propietario de la galería puede cambiar la contraseña o desactivarla.",
       "recipientsOwnerOnly": "Solo el propietario de la galería puede cambiar quién recibe el correo de la galería.",
       "tags": "Etiquetas",
-      "languages": "Idiomas"
+      "languages": "Idiomas",
+      "readOnly": "Puedes ver estos ajustes, pero no cambiarlos."
     },
     "folders": {
       "sectionTitle": "Carpetas",
@@ -1596,7 +1667,11 @@
       "defaultWalkthroughEnabled": "Mostrar un recorrido en la primera visita por defecto",
       "defaultWalkthroughEnabledHelp": "Las galerías nuevas empiezan con la guía activada. Las galerías existentes mantienen su propia configuración.",
       "defaultAllowSharing": "Mostrar un botón Compartir en las galerías nuevas",
-      "defaultAllowSharingHelp": "Las galerías nuevas empiezan con el botón Compartir activado. Las galerías existentes mantienen su propia configuración."
+      "defaultAllowSharingHelp": "Las galerías nuevas empiezan con el botón Compartir activado. Las galerías existentes mantienen su propia configuración.",
+      "defaultNotifyMarksChanged": "Enviar correo al estudio cuando cambien las marcas de un invitado",
+      "defaultNotifyMarksChangedHelp": "Envía un correo resumen agrupado cuando un invitado da «Me gusta», marca favoritos o añade etiquetas de color, sin exigir «Finalizar selección».",
+      "defaultNotifyMarksDelayMinutes": "Retraso de notificación (minutos)",
+      "defaultNotifyMarksDelayHelp": "Tiempo de espera tras el último cambio antes de enviar el resumen (1–60 minutos, predeterminado: 2)."
     },
     "imageSecurity": {
       "title": "Proteger Imagen",
@@ -1716,9 +1791,7 @@
       "privacy": "Privacidad",
       "privacyText": "Las direcciones IP están hasheadas para privacidad. No se almacena datos personales. Los datos de analíticas se conservan durante 90 días."
     },
-    "customerSurface": {
-      "save": "Guardar ajustes del encabezado"
-    },
+    "customerSurface": {},
     "creditBackfill": {
       "title": "Autores de las fotos",
       "description": "Lee el autor (EXIF Artist, XMP Creator o el nombre del Copyright) de las fotos añadidas antes de que se registraran autores. Las subidas de invitados y los nombres fijados a mano nunca se modifican.",
@@ -1860,6 +1933,33 @@
     "briefTemplates": {
       "title": "Plantillas de briefing",
       "description": "Los campos de un briefing de proyecto: para toda ocasión y por tipo de evento."
+    },
+    "webhooks": {
+      "templateHelp": "Sustituye el sobre JSON predeterminado como cuerpo de la solicitud. Solo sustitución ${dot.path} desde el payload — las plantillas JSON escapan cadenas automáticamente, o usa ${json:dot.path}.",
+      "presetLabel": "Preajuste",
+      "presetCustom": "Personalizado",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Rellena previamente un cuerpo de notificación en texto plano para ntfy.sh o tu servidor ntfy propio. Sustituye el nombre del tema en la URL.",
+      "presetTelegramHint": "Rellena previamente un payload JSON para la API de bots de Telegram. Sustituye <TOKEN> en la URL y YOUR_CHAT_ID en la plantilla.",
+      "presetWhatsappHint": "Rellena previamente un payload JSON para un puente de webhook de WhatsApp (p. ej., n8n, Make o Evolution API). Para mensajes directos a clientes mediante Meta Cloud API, configura Ajustes → WhatsApp.",
+      "presetSlackHint": "Rellena previamente un payload JSON para un Incoming Webhook de Slack. Pega arriba tu URL de webhook de Slack.",
+      "presetDiscordHint": "Rellena previamente un payload JSON para un webhook de Discord. Pega arriba tu URL de webhook del canal de Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/tu-tema-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Excluir datos de contacto del cliente y token compartido",
+      "excludePiiHelp": "Elimina el nombre, correo, teléfono del cliente y el enlace/token compartido de la galería de los payloads, manteniendo IDs de galería, nombres, nombres de archivo y enlaces de administración.",
+      "privacyBadge": "Sin PII",
+      "editingNotice": "Editando «{{name}}»",
+      "saveChanges": "Guardar cambios",
+      "updatedToast": "Webhook actualizado",
+      "edit": "Editar"
     }
   },
   "analytics": {
@@ -3353,7 +3453,11 @@
       "requireGuestForDownloadDesc": "Los invitados introducen su nombre antes de cualquier descarga. Las visitas y descargas se muestran entonces por invitado en Invitados.",
       "guestPrivacyText": "Aviso de privacidad en la solicitud de nombre",
       "guestPrivacyTextPlaceholder": "p. ej. Solo usamos su nombre para saber quién descargó qué fotos. Puede pedirnos que lo eliminemos en cualquier momento.",
-      "guestPrivacyTextHint": "Opcional. Se muestra a los invitados cuando se les pide su nombre."
+      "guestPrivacyTextHint": "Opcional. Se muestra a los invitados cuando se les pide su nombre.",
+      "notifyMarksChanged": "Enviar correo al estudio cuando cambien las marcas de un invitado",
+      "notifyMarksChangedDesc": "Envía un correo resumen agrupado cuando un invitado da «Me gusta», marca favoritos o añade etiquetas de color, sin exigir «Finalizar selección».",
+      "notifyMarksDelayMinutes": "Retraso de notificación (minutos)",
+      "notifyMarksDelayHint": "Tiempo de espera tras el último cambio del invitado antes de enviar el resumen (1–60 minutos, predeterminado: 2)."
     },
     "colorLabels": {
       "red": "Rojo",
@@ -3974,7 +4078,10 @@
         "nda_mutual": "Confidencialidad (mutua)",
         "closing_jurisdiction_ch": "Disposiciones finales (derecho suizo)",
         "closing_jurisdiction_de": "Disposiciones finales (derecho alemán)"
-      }
+      },
+      "readOnly": "Puede ver estos bloques, pero no cambiarlos.",
+      "incomplete": "Un bloque necesita un nombre y un texto en inglés",
+      "deletedElsewhere": "Este bloque se eliminó en otro lugar. Al guardar se vuelve a crear como un bloque nuevo; al descartar se pierde su texto."
     }
   },
   "transfers": {
@@ -4173,6 +4280,50 @@
     },
     "featureTitle": "Licencias de uso de imágenes",
     "featureDescription": "Permite a clientes comerciales solicitar licencias personalizadas de uso de imágenes desde galerías, presupuestarlas, fijar los términos y descargar confirmaciones en PDF."
+  },
+  "adminLayout": {
+    "customize": "Personalizar",
+    "title": "Personalizar el menú y el panel",
+    "subtitle": "Pon arriba lo que más usas y oculta lo que no necesitas.",
+    "scope": "Qué disposición",
+    "scopeOwn": "Mi disposición",
+    "scopeOwnHint": "Solo tú la ves.",
+    "scopeDefault": "Predeterminada para todos",
+    "scopeDefaultHint": "Para cada administrador sin una disposición propia.",
+    "ownWins": "Tienes una disposición propia, así que los cambios de aquí no aparecen en tu menú ni en tu panel.",
+    "menuTab": "Menú",
+    "reset": "Restablecer valores predeterminados",
+    "resetOwnConfirm": "Tu menú y tu panel vuelven a la disposición predeterminada. Tu propia disposición se elimina.",
+    "resetDefaultConfirm": "El menú y el panel predeterminados vuelven a como PicPeak los entrega. Los administradores con una disposición propia la conservan.",
+    "resetDone": "Disposición restablecida",
+    "saved": "Disposición guardada",
+    "saveFailed": "No se pudo guardar la disposición",
+    "mainMenu": "Menú principal",
+    "mainMenuHint": "Arrastra para ordenar y usa el ojo para ocultar. Una página oculta se sigue abriendo desde la búsqueda y los enlaces.",
+    "sections": "Páginas de cada sección",
+    "sectionsHint": "Una sección se abre en su primera página. Fija una página para tenerla también en el menú principal.",
+    "sectionEmpty": "No se muestra: todas sus páginas están ocultas",
+    "alwaysShown": "Siempre visible",
+    "show": "Mostrar",
+    "hide": "Ocultar",
+    "showItem": "Mostrar «{{name}}»",
+    "pin": "Fijar en el menú principal",
+    "unpin": "Quitar del menú principal",
+    "pinItem": "Fijar «{{name}}» en el menú principal",
+    "library": "Añadir elementos",
+    "libraryEmpty": "Todo lo que puedes usar está en tu panel. Los elementos que quites se guardan aquí.",
+    "addItem": "Añadir «{{name}}» al panel",
+    "remove": "Quitar del panel",
+    "removeItem": "Quitar «{{name}}» del panel",
+    "conditional": "Solo se muestra cuando hay algo pendiente",
+    "dashboardEmpty": "No hay nada en tu panel ahora mismo",
+    "dashboardEmptyHint": "Elige lo que quieres ver aquí.",
+    "dnd": {
+      "picked": "«{{name}}» seleccionado, posición {{position}} de {{total}}.",
+      "over": "«{{name}}» sobre la posición {{position}} de {{total}}.",
+      "dropped": "«{{name}}» colocado en la posición {{position}} de {{total}}.",
+      "cancelled": "Movimiento cancelado, «{{name}}» vuelve a su sitio."
+    }
   },
   "quoteResponse": {
     "addons": {

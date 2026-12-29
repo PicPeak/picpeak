@@ -1113,6 +1113,76 @@
         "backend_port_exposure": "Ekspozycja portu backendu",
         "runtime_and_resources": "Środowisko i zasoby"
       }
+    },
+    "supportBundle": {
+      "title": "Pakiet wsparcia chroniący prywatność",
+      "description": "Wygeneruj tymczasowe, automatycznie zanonimizowane archiwum ZIP z diagnostyką do zgłoszeń błędów lub próśb o wsparcie.",
+      "privacyNotice": "Pakiety są przechowywane lokalnie na Twoim serwerze i nigdy nie są automatycznie przesyłane ani udostępniane. Zbierane są wyłącznie dozwolone podsumowania środowiska, konfiguracji, stanu usług, migracji i ostatnich logów — nigdy zdjęcia, zrzuty bazy danych ani sekrety środowiskowe. Automatyczna anonimizacja nie gwarantuje 100% skuteczności w dowolnym tekście niestandardowych błędów, dlatego zawsze sprawdź zawartość przed udostępnieniem. Archiwa wygasają automatycznie po 24 godzinach.",
+      "timeWindowLabel": "Zakres czasu logów",
+      "timeWindowLogsOnly": "Dotyczy tylko sytuacji, gdy dołączono logi aplikacji.",
+      "componentsLabel": "Dołączone komponenty",
+      "window": {
+        "1h": "1 godz.",
+        "6h": "6 godz.",
+        "24h": "24 godz.",
+        "72h": "3 dni (72 godz.)",
+        "7d": "7 dni"
+      },
+      "component": {
+        "runtime": "Środowisko uruchomieniowe",
+        "config": "Oczyszczona konfiguracja",
+        "health": "Stan i kolejki",
+        "migrations": "Migracje",
+        "logs": "Logi aplikacji"
+      },
+      "componentHelp": {
+        "runtime": "Wersje PicPeak i Node, system/architektura",
+        "config": "Flagi funkcji i bezpieczne ustawienia operacyjne",
+        "health": "Sondy zależności i liczniki kolejek",
+        "migrations": "Historia zastosowanych migracji bazy danych",
+        "logs": "Ostatnie zanonimizowane logi aplikacji"
+      },
+      "selectAtLeastOne": "Wybierz co najmniej jeden komponent.",
+      "generatingNotice": "Trwa generowanie pakietu wsparcia…",
+      "estimating": "Szacowanie rozmiaru…",
+      "estimateUnavailable": "Szacowanie rozmiaru jest niedostępne.",
+      "estimatedSize": "Szacowany rozmiar ZIP: ~{{size}}",
+      "createButton": "Utwórz pakiet wsparcia",
+      "createdToast": "Rozpoczęto generowanie pakietu wsparcia.",
+      "createFailed": "Nie udało się rozpocząć generowania pakietu wsparcia.",
+      "deletedToast": "Pakiet wsparcia został usunięty.",
+      "deleteFailed": "Nie udało się usunąć pakietu wsparcia.",
+      "deleteConfirmTitle": "Usunąć pakiet wsparcia?",
+      "deleteConfirmMessage": "Spowoduje to trwałe usunięcie tymczasowego archiwum ({{id}}) z dysku.",
+      "cannotDeletePending": "Poczekaj na zakończenie generowania przed usunięciem.",
+      "historyTitle": "Ostatnie pakiety",
+      "listError": "Nie udało się załadować pakietów wsparcia.",
+      "noBundles": "Nie utworzono jeszcze żadnych pakietów wsparcia.",
+      "genericFailed": "Generowanie pakietu wsparcia nie powiodło się.",
+      "inspectAndDownload": "Sprawdź i pobierz",
+      "redactionCount": "{{count}} redakcji",
+      "createdAt": "Utworzono {{when}}",
+      "expiresAt": "Wygasa {{when}}",
+      "status": {
+        "ready": "Gotowy",
+        "pending": "Generowanie",
+        "failed": "Błąd"
+      },
+      "modal": {
+        "title": "Sprawdź pakiet wsparcia",
+        "loading": "Ładowanie podglądu pakietu…",
+        "loadError": "Nie udało się załadować podglądu pakietu.",
+        "downloadFailed": "Nie udało się pobrać pakietu wsparcia.",
+        "truncatedWarning": "Co najmniej jeden plik przekracza 64 KB i został skrócony w tym podglądzie. Rozpakuj i sprawdź pełne archiwum lokalnie przed publicznym udostępnieniem.",
+        "filesLabel": "Pliki pakietu",
+        "generatedAt": "Wygenerowano",
+        "fileCount": "Pliki",
+        "redactions": "Zastosowane redakcje",
+        "truncated": "Podgląd skrócony do pierwszych 64 KB",
+        "emptyFile": "(pusty plik)",
+        "confirmCheckbox": "Sprawdziłem zanonimizowane pliki i potwierdzam, że nie zawierają wrażliwych danych studia ani klientów.",
+        "download": "Pobierz ZIP"
+      }
     }
   },
   "common": {
@@ -1680,7 +1750,10 @@
       "groupsHint": "Sprawdzane, gdy ten krok się wykonuje. Wymaga klienta w przebiegu: wyzwalacze klienta, oferty, umowy i faktury go mają; przy wyzwalaczach galerii i wydarzeń wynik zawsze brzmi „nie”.",
       "whatsappTemplate": "Szablon WhatsApp",
       "whatsappTemplateNone": "— Wybierz szablon —",
-      "whatsappHint": "Trafia do klienta przebiegu (lub konta klienta wydarzenia) tylko wtedy, gdy zgodził się na wiadomości WhatsApp i ma numer telefonu. Skonfiguruj szablon w Ustawienia → WhatsApp; w przeciwnym razie krok jest pomijany."
+      "whatsappHint": "Trafia do klienta przebiegu (lub konta klienta wydarzenia) tylko wtedy, gdy zgodził się na wiadomości WhatsApp i ma numer telefonu. Skonfiguruj szablon w Ustawienia → WhatsApp; w przeciwnym razie krok jest pomijany.",
+      "readOnly": "Możesz oglądać ten przepływ pracy, ale nie możesz go zmieniać.",
+      "textPending": "Przed zapisaniem wczytaj tekst do edytora",
+      "textDiscard": "Zmiany w tekście nie zostały wczytane do edytora. Powrót do obszaru roboczego je odrzuci."
     },
     "confirmDeleteNamed": "Usunąć „{{name}}”? Trwające przebiegi zostaną zatrzymane, a przepływu nie da się przywrócić.",
     "deleteAction": "Usuń przepływ",
@@ -3781,7 +3854,11 @@
       "deliveryDaysHelp": "Gdy pierwsza porcja startuje bez obiecanej daty, pełna galeria ma termin tyle dni po dacie wydarzenia.",
       "defaultAllowDecisions": "Zatwierdź / odrzuć dla każdego zdjęcia",
       "defaultWalkthroughEnabled": "Domyślnie pokazuj przewodnik przy pierwszej wizycie",
-      "defaultWalkthroughEnabledHelp": "Nowe galerie startują z włączonym krótkim przewodnikiem. Istniejące galerie zachowują własne ustawienie."
+      "defaultWalkthroughEnabledHelp": "Nowe galerie startują z włączonym krótkim przewodnikiem. Istniejące galerie zachowują własne ustawienie.",
+      "defaultNotifyMarksChanged": "Powiadom studio e-mailem o zmianie oznaczeń gościa",
+      "defaultNotifyMarksChangedHelp": "Wysyła zbiorcze podsumowanie e-mailem, gdy gość polubi zdjęcia, doda je do ulubionych lub oznaczy kolorem, bez konieczności klikania «Zakończ wybór».",
+      "defaultNotifyMarksDelayMinutes": "Opóźnienie powiadomienia (minuty)",
+      "defaultNotifyMarksDelayHelp": "Czas oczekiwania po ostatniej zmianie przed wysłaniem podsumowania (1–60 minut, domyślnie: 2)."
     },
     "imageSecurity": {
       "title": "Ochrona zdjęć",
@@ -4014,7 +4091,7 @@
       "filterHelp": "Ścieżka z kropkami → oczekiwana wartość. Wszystkie klucze muszą pasować (AND). Użyj tablicy dla „dowolny z”.",
       "filterError": "Filtr musi być poprawnym JSON-em",
       "templatePlaceholder": "Nowa galeria: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Zastępuje domyślną kopertę JSON jako treść żądania. Tylko podstawienia ${ścieżka.z.kropkami} z danych — bez logiki i wyrażeń.",
+      "templateHelp": "Zastępuje domyślną kopertę JSON jako treść żądania. Tylko podstawianie ${dot.path} z ładunku — szablony JSON automatycznie eskejpują ciągi znaków, lub użyj ${json:dot.path}.",
       "copyButton": "Kopiuj",
       "dismiss": "Zamknij",
       "copied": "Skopiowano",
@@ -4081,7 +4158,31 @@
       "deleteAction": "Usuń webhook",
       "loadFailed": "Nie udało się wczytać webhooków",
       "eventsSubscribed_few": "{{count}} subskrypcje",
-      "eventsSubscribed_many": "{{count}} subskrypcji"
+      "eventsSubscribed_many": "{{count}} subskrypcji",
+      "presetLabel": "Szablon",
+      "presetCustom": "Własny",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Wypełnia treść powiadomienia tekstowego dla ntfy.sh lub własnego serwera ntfy. Zmień nazwę tematu w adresie URL.",
+      "presetTelegramHint": "Wypełnia ładunek JSON dla Telegram Bot API. Zastąp <TOKEN> w adresie URL oraz YOUR_CHAT_ID w szablonie.",
+      "presetWhatsappHint": "Wypełnia ładunek JSON dla mostka webhook WhatsApp (np. n8n, Make lub Evolution API). Aby wysyłać bezpośrednie wiadomości do klientów przez Meta Cloud API, skonfiguruj Ustawienia → WhatsApp.",
+      "presetSlackHint": "Wypełnia ładunek JSON dla Slack Incoming Webhook. Wklej powyżej adres URL webhooka Slack.",
+      "presetDiscordHint": "Wypełnia ładunek JSON dla webhooka Discord. Wklej powyżej adres URL webhooka kanału Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/twoj-temat-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Wyklucz dane kontaktowe klienta i token udostępniania",
+      "excludePiiHelp": "Usuwa z ładunków imię i nazwisko klienta, e-mail, telefon oraz link/token udostępniania galerii, zachowując identyfikatory galerii, nazwy, nazwy plików i linki administracyjne.",
+      "privacyBadge": "Bez PII",
+      "editingNotice": "Edycja „{{name}}”",
+      "saveChanges": "Zapisz zmiany",
+      "updatedToast": "Webhook zaktualizowany",
+      "edit": "Edytuj"
     },
     "eventTypes": {
       "title": "Typy wydarzeń"
@@ -4304,7 +4405,6 @@
       "showLogoHint": "Używa tego samego logo marki skonfigurowanego powyżej.",
       "showCompanyName": "Pokazuj nazwę firmy w nagłówku klienta",
       "showCompanyNameHint": "Ukryj, jeśli logo zawiera już nazwę firmy.",
-      "save": "Zapisz ustawienia nagłówka",
       "saved": "Wygląd panelu klienta zapisany",
       "error": "Nie udało się zapisać ustawień"
     },
@@ -7145,7 +7245,6 @@
       "smtpPass": "Hasło SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Zapisz skrzynkę dla klientów",
       "savedToast": "Skrzynka dla klientów zapisana.",
       "requiredFields": "Host, port i nazwa użytkownika są wymagane.",
       "testOk": "Połączono z {{folder}} — wiadomości: {{messages}}, nieprzeczytane: {{unseen}}.",
@@ -8174,7 +8273,11 @@
       "requireGuestForDownloadDesc": "Goście podają imię przed każdym pobraniem. Wyświetlenia i pobrania są wtedy widoczne dla każdego gościa w sekcji Goście.",
       "guestPrivacyText": "Informacja o prywatności w oknie dla gości",
       "guestPrivacyTextPlaceholder": "np. Używamy Twojego imienia tylko po to, by wiedzieć, kto pobrał które zdjęcia. W każdej chwili możesz poprosić o jego usunięcie.",
-      "guestPrivacyTextHint": "Opcjonalne. Wyświetlane gościom, gdy są proszeni o podanie imienia."
+      "guestPrivacyTextHint": "Opcjonalne. Wyświetlane gościom, gdy są proszeni o podanie imienia.",
+      "notifyMarksChanged": "Powiadom studio e-mailem o zmianie oznaczeń gościa",
+      "notifyMarksChangedDesc": "Wysyła zbiorcze podsumowanie e-mailem, gdy gość polubi zdjęcia, doda je do ulubionych lub oznaczy kolorem, bez konieczności klikania «Zakończ wybór».",
+      "notifyMarksDelayMinutes": "Opóźnienie powiadomienia (minuty)",
+      "notifyMarksDelayHint": "Czas oczekiwania po ostatniej zmianie gościa przed wysłaniem podsumowania (1–60 minut, domyślnie: 2)."
     },
     "moderated": "Opinia została zmoderowana",
     "deleted": "Opinia została usunięta",
@@ -9734,6 +9837,8 @@
       "featuresSection": "Funkcje klienta",
       "featuresHint": "Ustawienia kart portalu dla konkretnego klienta. Globalne przełączniki w Ustawienia → Portal klienta są nadrzędne — gdy globalnie są WYŁĄCZONE, nikt nie widzi karty, niezależnie od ustawień tutaj. Domyślnie są WŁĄCZONE, więc wyłącz przełącznik, aby ukryć kartę temu klientowi.",
       "passwordSection": "Działania na koncie",
+      "statusSection": "Status konta",
+      "unsavedDiscarded": "Niezapisane zmiany na tej stronie zostaną utracone.",
       "passwordHint": "Wysyła na e-mail klienta jednorazowy link do resetu hasła ważny 7 dni. Obecne hasło klienta działa, dopóki nie kliknie linku i nie ustawi nowego.",
       "passwordReset": {
         "button": "Wyślij e-mail z resetem hasła",
@@ -9753,7 +9858,8 @@
       "companyName": "Nazwa firmy",
       "marketingSection": "Zgoda na newsletter",
       "groupsSection": "Grupy",
-      "whatsappSection": "Wiadomości WhatsApp"
+      "whatsappSection": "Wiadomości WhatsApp",
+      "readOnly": "Możesz oglądać tego klienta, ale nie możesz zmieniać jego danych."
     },
     "billing": {
       "section": "Częstotliwość rozliczeń",
@@ -10842,8 +10948,6 @@
   },
   "ledger": {
     "intro": "Używane wyłącznie do eksportu dla biura rachunkowego — PicPeak nie prowadzi ksiąg w systemie podwójnego zapisu. Domyślny plan kont i kody VAT odpowiadają szwajcarskiemu/liechtensteińskiemu planowi KMU; dostosuj je do ustawień swojego księgowego.",
-    "settingsSaved": "Mapowania zapisane.",
-    "saveDefaults": "Zapisz mapowania",
     "accountType": {
       "asset": "Aktywa",
       "liability": "Zobowiązania",
@@ -11552,6 +11656,8 @@
       "contractTemplate": "Szablon umowy",
       "contractTemplateDefault": "— Domyślny szablon umowy —",
       "contractTemplateUnavailable": "{{name}} (już niedostępny)",
+      "readOnly": "Możesz oglądać ten szablon, ale nie możesz go zmieniać.",
+      "readOnlyArchived": "Ten szablon jest zarchiwizowany. Nie można go już zmieniać.",
       "previewPdf": "Podgląd PDF",
       "previewLoading": "Generowanie podglądu…",
       "previewEmptyHint": "Dodaj co najmniej jedną pozycję, aby wyświetlić podgląd",
@@ -12097,8 +12203,6 @@
       "installmentDefaults": "Domyślne wyzwalacze rat",
       "contracts": "Umowy",
       "quotesTos": "Krok regulaminu / OWU",
-      "dashboardOverview": "Przegląd CRM w panelu",
-      "dashboardOverviewHint": "Ukryj kafelki przeglądu CRM w panelu administratora. Domyślnie wyświetlane są wszystkie; odznacz, aby ukryć.",
       "documents": "Dokumenty klientów",
       "documentsHint": "Dokumenty wymieniane z klientami w ich portalu. Pliki przesłane przez klientów są dla nich niedostępne do czasu sprawdzenia.",
       "portalInvitations": "Zaproszenia do portalu klienta",
@@ -12234,18 +12338,6 @@
     "crm_contracts_number_format": {
       "label": "Format numeru umowy",
       "help": "Obsługiwane znaczniki: {YEAR}, {MONTH}, {SEQ:04d}. Przykład: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Kafelki przychodów (30 / 90 / 365 dni)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Kafelek zaległych płatności"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Lejek ofert (według statusu)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Lejek faktur (według statusu)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Wysyłaj mi e-mail przy każdym podpisie (nie tylko, gdy podpiszą wszyscy)"
@@ -12739,7 +12831,6 @@
       "inactive": "Nieaktywny",
       "delete": "Usuń",
       "deleteConfirm": "Usunąć ten blok?",
-      "save": "Zapisz",
       "noTranslation": "Brak tłumaczenia",
       "createdToast": "Blok utworzony.",
       "createError": "Nie udało się utworzyć",
@@ -12774,7 +12865,10 @@
         "nda_mutual": "Poufność (wzajemna)",
         "closing_jurisdiction_ch": "Postanowienia końcowe (prawo szwajcarskie)",
         "closing_jurisdiction_de": "Postanowienia końcowe (prawo niemieckie)"
-      }
+      },
+      "readOnly": "Możesz oglądać te bloki, ale nie możesz ich zmieniać.",
+      "incomplete": "Blok wymaga nazwy i tekstu w języku angielskim",
+      "deletedElsewhere": "Ten blok został usunięty w innym miejscu. Zapisanie utworzy go ponownie jako nowy blok, a odrzucenie usunie wpisany tekst."
     },
     "templates": {
       "title": "Szablony umów",
@@ -14351,7 +14445,8 @@
       "rhythmMarginMonths": "Margines rytmu rezerwacji (miesiące)",
       "graceDays": "Okres karencji (dni)",
       "saved": "Zasady zapisane",
-      "activityMinBookings": "Aktywny: minimalna liczba opłaconych rezerwacji"
+      "activityMinBookings": "Aktywny: minimalna liczba opłaconych rezerwacji",
+      "milestonesInvalid": "Podaj jubileusze jako pełne lata od 1 do 100"
     },
     "customer": {
       "title": "Prezenty",
@@ -15587,5 +15682,49 @@
     },
     "featureTitle": "Licencje na wykorzystanie zdjęć",
     "featureDescription": "Pozwól klientom komercyjnym składać wnioski o indywidualne licencje na wykorzystanie zdjęć z galerii, wyceniaj je, utrwalaj warunki i udostępniaj potwierdzenia PDF."
+  },
+  "adminLayout": {
+    "customize": "Dostosuj",
+    "title": "Dostosuj menu i panel",
+    "subtitle": "Umieść na górze to, czego używasz najczęściej, i ukryj to, czego nie potrzebujesz.",
+    "scope": "Który układ",
+    "scopeOwn": "Mój układ",
+    "scopeOwnHint": "Widzisz go tylko Ty.",
+    "scopeDefault": "Domyślny dla wszystkich",
+    "scopeDefaultHint": "Dla każdego administratora bez własnego układu.",
+    "ownWins": "Masz własny układ, więc zmiany tutaj nie pojawią się w Twoim menu ani panelu.",
+    "menuTab": "Menu",
+    "reset": "Przywróć domyślne",
+    "resetOwnConfirm": "Twoje menu i panel wrócą do układu domyślnego. Twój własny układ zostanie usunięty.",
+    "resetDefaultConfirm": "Domyślne menu i panel wrócą do stanu fabrycznego PicPeak. Administratorzy z własnym układem zachowają go.",
+    "resetDone": "Układ przywrócony",
+    "saved": "Układ zapisany",
+    "saveFailed": "Nie udało się zapisać układu",
+    "mainMenu": "Menu główne",
+    "mainMenuHint": "Przeciągnij, aby posortować, użyj oka, aby ukryć. Ukryta strona nadal otwiera się z wyszukiwania i z linków.",
+    "sections": "Strony w każdej sekcji",
+    "sectionsHint": "Sekcja otwiera się na najwyższej stronie. Przypnij stronę, aby mieć ją także w menu głównym.",
+    "sectionEmpty": "Niewidoczne: wszystkie strony są ukryte",
+    "alwaysShown": "Zawsze widoczne",
+    "show": "Pokaż",
+    "hide": "Ukryj",
+    "showItem": "Pokaż „{{name}}”",
+    "pin": "Przypnij do menu głównego",
+    "unpin": "Usuń z menu głównego",
+    "pinItem": "Przypnij „{{name}}” do menu głównego",
+    "library": "Dodaj elementy",
+    "libraryEmpty": "Wszystko, czego możesz używać, jest w Twoim panelu. Usunięte elementy znajdziesz tutaj.",
+    "addItem": "Dodaj „{{name}}” do panelu",
+    "remove": "Usuń z panelu",
+    "removeItem": "Usuń „{{name}}” z panelu",
+    "conditional": "Widoczne tylko wtedy, gdy coś czeka",
+    "dashboardEmpty": "Twój panel jest teraz pusty",
+    "dashboardEmptyHint": "Wybierz, co chcesz tu widzieć.",
+    "dnd": {
+      "picked": "Podniesiono „{{name}}”, pozycja {{position}} z {{total}}.",
+      "over": "„{{name}}” nad pozycją {{position}} z {{total}}.",
+      "dropped": "Upuszczono „{{name}}” na pozycji {{position}} z {{total}}.",
+      "cancelled": "Anulowano przenoszenie, „{{name}}” wraca na swoje miejsce."
+    }
   }
 }

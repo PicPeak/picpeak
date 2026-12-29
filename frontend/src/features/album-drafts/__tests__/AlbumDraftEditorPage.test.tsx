@@ -2,8 +2,10 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, Outlet, Route, RouterProvider, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConfirmDialogProvider } from '../../../components/common/ConfirmDialog';
+import { UnsavedChangesProvider } from '../../../contexts/UnsavedChangesContext';
 import { AlbumDraftEditorPage } from '../AlbumDraftEditorPage';
 import { albumDraftsApi, type AlbumDraftDetailResponse } from '../model';
 
@@ -168,5 +170,86 @@ describe('AlbumDraftEditorPage (#2251)', () => {
     await user.click(screen.getByRole('button', { name: /History \(2\)/i }));
     await user.click(screen.getByRole('button', { name: 'Switch to this revision' }));
     await waitFor(() => expect(albumDraftsApi.activateRevision).toHaveBeenCalledWith(7, 'draft-1', 'rev-1'));
+  });
+
+  describe('save bar', () => {
+    const openEditor = async () => {
+      const router = createMemoryRouter([{
+        element: <UnsavedChangesProvider><Outlet /></UnsavedChangesProvider>,
+        children: [
+          { path: '/admin/events/:id/album-drafts/:draftId', element: <AlbumDraftEditorPage /> },
+          { path: '*', element: <p>elsewhere</p> },
+        ],
+      }], { initialEntries: ['/admin/events/7/album-drafts/draft-1'] });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={client}><ConfirmDialogProvider><RouterProvider router={router} /></ConfirmDialogProvider></QueryClientProvider>);
+      await screen.findByText('Alice & Bob Album');
+      return userEvent.setup();
+    };
+    const photoOrder = () => screen.getAllByAltText(/^Photo /).map((el) => el.getAttribute('alt'));
+
+    it('puts the saved spreads back on Discard', async () => {
+      const user = await openEditor();
+      expect(screen.getByRole('button', { name: 'Save revision' })).toBeDisabled();
+      const before = photoOrder();
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      expect(photoOrder()).not.toEqual(before);
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(photoOrder()).toEqual(before));
+      expect(screen.getByRole('button', { name: 'Save revision' })).toBeDisabled();
+    });
+
+    it('asks before leaving with edits', async () => {
+      const user = await openEditor();
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      await user.click(screen.getByRole('link', { name: 'Back to gallery' }));
+      await user.click(await screen.findByRole('button', { name: 'Discard and leave' }));
+      expect(await screen.findByText('elsewhere')).toBeInTheDocument();
+    });
+
+    it('asks before another revision replaces the edits', async () => {
+      const user = await openEditor();
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      const edited = photoOrder();
+      await user.click(screen.getByRole('button', { name: /^History/ }));
+      await user.click(screen.getByRole('button', { name: 'Switch to this revision' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(albumDraftsApi.activateRevision).not.toHaveBeenCalled();
+      expect(photoOrder()).toEqual(edited);
+    });
+
+    it('is clean as soon as the save is through, before the refetch is', async () => {
+      const user = await openEditor();
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      const edited = photoOrder();
+      vi.mocked(albumDraftsApi.saveRevision).mockImplementation(async (_e, _d, sent) => ({
+        revision: { ...fixture.currentRevision!, id: 'rev-3', revisionNumber: 3, spreads: sent.spreads },
+        idempotentReplay: false,
+      }));
+      vi.mocked(albumDraftsApi.get).mockReturnValue(new Promise(() => {}));
+      await user.click(screen.getByRole('button', { name: 'Save revision' }));
+      expect(await screen.findByText('Rev #3')).toBeInTheDocument();
+      expect(photoOrder()).toEqual(edited);
+      await user.click(screen.getByRole('link', { name: 'Back to gallery' }));
+      expect(await screen.findByText('elsewhere')).toBeInTheDocument();
+    });
+
+    it('keeps an edit made while the save runs', async () => {
+      let done!: (v: unknown) => void;
+      vi.mocked(albumDraftsApi.saveRevision).mockReturnValue(new Promise((r) => { done = r; }) as never);
+      const user = await openEditor();
+      const before = photoOrder();
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      await user.click(screen.getByRole('button', { name: 'Save revision' }));
+      await user.click(screen.getByRole('button', { name: 'Swap first two photos' }));
+      done({ revision: { ...fixture.currentRevision!, id: 'rev-3', revisionNumber: 3 }, idempotentReplay: false });
+      vi.mocked(albumDraftsApi.get).mockResolvedValue({
+        ...fixture,
+        currentRevision: { ...fixture.currentRevision!, id: 'rev-3', revisionNumber: 3, spreads: [{ ...fixture.currentRevision!.spreads[0], slots: [...fixture.currentRevision!.spreads[0].slots].reverse() }] },
+      });
+      await screen.findByText('Rev #3');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save revision' })).toBeEnabled());
+      expect(photoOrder()).toEqual(before);
+    });
   });
 });

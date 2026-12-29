@@ -18,6 +18,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useFeatureFlags, type FeatureKey } from '../../contexts/FeatureFlagsContext';
 import { usePermissions } from '../../contexts/PermissionsContext';
 import { useBookingsReachable } from '../../features/booking/useBookingsReachable';
+import { useSectionLanding } from './adminLayout/useSectionLanding';
 
 export interface ClientsNavItem {
   key: string;
@@ -152,13 +153,14 @@ export const ClientsLayout: React.FC = () => {
   const { t } = useTranslation();
   const location = useLocation();
   const enabledItems = useClientsNavItems();
+  const landing = useSectionLanding('clients', enabledItems);
 
   // /admin/clients has no page of its own. Rather than a hard-coded redirect
   // to Accounts — which a newsletters-only role cannot open — land on the
-  // first entry this user can actually reach.
+  // topmost entry of this admin's menu.
   const isSectionRoot = location.pathname.replace(/\/+$/, '') === '/admin/clients';
   if (isSectionRoot && enabledItems.length > 0) {
-    return <Navigate to={enabledItems[0].to} replace />;
+    return landing ? <Navigate to={landing} replace /> : null;
   }
 
   // When the parent `clients` flag is on but no sub-feature is enabled,

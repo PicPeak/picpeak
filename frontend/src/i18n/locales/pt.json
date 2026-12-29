@@ -215,6 +215,76 @@
         "backend_port_exposure": "Exposição da porta do backend",
         "runtime_and_resources": "Runtime e recursos"
       }
+    },
+    "supportBundle": {
+      "title": "Pacote de suporte com privacidade",
+      "description": "Gere um arquivo ZIP de diagnóstico temporário e anonimizado automaticamente para relatórios de erro ou solicitações de suporte.",
+      "privacyNotice": "Os pacotes ficam armazenados localmente no seu servidor e nunca são enviados automaticamente. Apenas resumos permitidos de execução, configuração, integridade, migrações e logs recentes são coletados — nunca fotos, dumps do banco de dados ou segredos de ambiente. A anonimização automática não garante 100% de remoção em textos livres de mensagens de erro personalizadas, portanto sempre revise o conteúdo antes de enviar. Os arquivos expiram automaticamente após 24 horas.",
+      "timeWindowLabel": "Período dos logs",
+      "timeWindowLogsOnly": "Aplica-se apenas quando os logs do aplicativo estão incluídos.",
+      "componentsLabel": "Componentes incluídos",
+      "window": {
+        "1h": "1h",
+        "6h": "6h",
+        "24h": "24h",
+        "72h": "3d (72h)",
+        "7d": "7d"
+      },
+      "component": {
+        "runtime": "Ambiente de execução",
+        "config": "Configuração saneada",
+        "health": "Integridade e filas",
+        "migrations": "Migrações",
+        "logs": "Logs do aplicativo"
+      },
+      "componentHelp": {
+        "runtime": "Versões do PicPeak e Node, SO/arquitetura",
+        "config": "Flags de recursos e ajustes operacionais seguros",
+        "health": "Verificações de dependências e contadores de fila",
+        "migrations": "Histórico de migrações do banco de dados",
+        "logs": "Logs recentes do aplicativo anonimizados"
+      },
+      "selectAtLeastOne": "Selecione pelo menos um componente.",
+      "generatingNotice": "Um pacote de suporte está sendo gerado no momento…",
+      "estimating": "Estimando tamanho…",
+      "estimateUnavailable": "Estimativa de tamanho indisponível.",
+      "estimatedSize": "Tamanho estimado do ZIP: ~{{size}}",
+      "createButton": "Criar pacote de suporte",
+      "createdToast": "Geração do pacote de suporte iniciada.",
+      "createFailed": "Não foi possível iniciar a geração do pacote de suporte.",
+      "deletedToast": "Pacote de suporte excluído.",
+      "deleteFailed": "Não foi possível excluir o pacote de suporte.",
+      "deleteConfirmTitle": "Excluir pacote de suporte?",
+      "deleteConfirmMessage": "Isso exclui permanentemente do disco o arquivo temporário ({{id}}).",
+      "cannotDeletePending": "Aguarde o término da geração antes de excluir.",
+      "historyTitle": "Pacotes recentes",
+      "listError": "Não foi possível carregar os pacotes de suporte.",
+      "noBundles": "Nenhum pacote de suporte criado ainda.",
+      "genericFailed": "Falha ao gerar o pacote de suporte.",
+      "inspectAndDownload": "Inspecionar e baixar",
+      "redactionCount": "{{count}} ocultações",
+      "createdAt": "Criado {{when}}",
+      "expiresAt": "Expira {{when}}",
+      "status": {
+        "ready": "Pronto",
+        "pending": "Gerando",
+        "failed": "Falhou"
+      },
+      "modal": {
+        "title": "Inspecionar pacote de suporte",
+        "loading": "Carregando prévia do pacote…",
+        "loadError": "Não foi possível carregar a prévia do pacote.",
+        "downloadFailed": "Não foi possível baixar o pacote de suporte.",
+        "truncatedWarning": "Um ou mais arquivos excedem 64 KB e aparecem truncados nesta prévia. Extraia e revise o arquivo completo localmente antes de divulgar publicamente.",
+        "filesLabel": "Arquivos do pacote",
+        "generatedAt": "Gerado",
+        "fileCount": "Arquivos",
+        "redactions": "Ocultações aplicadas",
+        "truncated": "Prévia truncada aos primeiros 64 KB",
+        "emptyFile": "(arquivo vazio)",
+        "confirmCheckbox": "Inspecionei os arquivos anonimizados e confirmei que não restam dados sensíveis do estúdio ou de clientes.",
+        "download": "Baixar ZIP"
+      }
     }
   },
   "userManagement": {
@@ -2432,7 +2502,11 @@
       "lightboxMaxZoom": "Zoom máximo do visualizador",
       "lightboxMaxZoomHelp": "Permite que os visitantes ampliem as imagens além do tamanho original em pixels. Um zoom maior amplia os pixels existentes; não acrescenta detalhes à imagem. Intervalo permitido: 100–1000. Padrão: 100. Vale para todas as galerias, inclusive as existentes.",
       "defaultFeedbackEnabled": "Ativar o feedback dos convidados por padrão",
-      "defaultFeedbackEnabledHelp": "Marca previamente \"Feedback dos convidados\" ao criar novos eventos. As opções individuais de feedback (curtidas, avaliações, comentários) ainda podem ser personalizadas por evento."
+      "defaultFeedbackEnabledHelp": "Marca previamente \"Feedback dos convidados\" ao criar novos eventos. As opções individuais de feedback (curtidas, avaliações, comentários) ainda podem ser personalizadas por evento.",
+      "defaultNotifyMarksChanged": "Enviar e-mail ao estúdio quando as marcações de um convidado mudarem",
+      "defaultNotifyMarksChangedHelp": "Envia um e-mail de resumo agrupado quando um convidado curte, favorita ou aplica etiquetas de cor a fotos, sem exigir «Finalizar seleção».",
+      "defaultNotifyMarksDelayMinutes": "Atraso da notificação (minutos)",
+      "defaultNotifyMarksDelayHelp": "Tempo de espera após a última alteração antes do envio (1–60 minutos, padrão: 2)."
     },
     "imageSecurity": {
       "title": "Proteção de Imagem",
@@ -2651,7 +2725,7 @@
       "filterHelp": "Caminho com pontos → valor esperado. Todas as chaves devem corresponder (E). Use um array para \"qualquer um de\".",
       "filterError": "O filtro deve ser um JSON válido",
       "templatePlaceholder": "Nova galeria: ${data.event.event_name} → ${data.event.share_url}",
-      "templateHelp": "Substitui o envelope JSON padrão como corpo da requisição. Apenas substituição ${dot.path} a partir do payload — sem lógica, sem expressões.",
+      "templateHelp": "Substitui o envelope JSON padrão como corpo da requisição. Apenas substituição ${dot.path} a partir do payload — modelos JSON escapam strings automaticamente, ou use ${json:dot.path}.",
       "copyButton": "Copiar",
       "dismiss": "Dispensar",
       "copied": "Copiado",
@@ -2714,7 +2788,31 @@
         "notFoundHint": "Ele pode ter sido excluído. Configurações › Webhooks lista os existentes."
       },
       "deleteAction": "Excluir webhook",
-      "loadFailed": "Não foi possível carregar os webhooks"
+      "loadFailed": "Não foi possível carregar os webhooks",
+      "presetLabel": "Predefinição",
+      "presetCustom": "Personalizado",
+      "presetNtfy": "ntfy",
+      "presetTelegram": "Telegram",
+      "presetWhatsapp": "WhatsApp",
+      "presetSlack": "Slack",
+      "presetDiscord": "Discord",
+      "presetNtfyHint": "Preenche um corpo de notificação em texto simples para o ntfy.sh ou seu servidor ntfy próprio. Substitua o nome do tópico na URL.",
+      "presetTelegramHint": "Preenche um payload JSON para a API de Bots do Telegram. Substitua <TOKEN> na URL e YOUR_CHAT_ID no modelo.",
+      "presetWhatsappHint": "Preenche um payload JSON para uma ponte de webhook do WhatsApp (ex.: n8n, Make ou Evolution API). Para mensagens diretas a clientes via Meta Cloud API, configure Configurações → WhatsApp.",
+      "presetSlackHint": "Preenche um payload JSON para um Incoming Webhook do Slack. Cole acima a URL do seu webhook do Slack.",
+      "presetDiscordHint": "Preenche um payload JSON para um webhook do Discord. Cole acima a URL do webhook do canal do Discord.",
+      "urlPlaceholderNtfy": "https://ntfy.sh/seu-topico-picpeak",
+      "urlPlaceholderTelegram": "https://api.telegram.org/bot<TOKEN>/sendMessage",
+      "urlPlaceholderWhatsapp": "https://n8n.example.com/webhook/whatsapp",
+      "urlPlaceholderSlack": "https://hooks.slack.com/services/T000/B000/XXXX",
+      "urlPlaceholderDiscord": "https://discord.com/api/webhooks/<ID>/<TOKEN>",
+      "excludePii": "Excluir dados de contato do cliente e token de compartilhamento",
+      "excludePiiHelp": "Remove nome, e-mail, telefone do cliente e o link/token de compartilhamento da galeria dos payloads, mantendo IDs da galeria, nomes, nomes de arquivos e links administrativos.",
+      "privacyBadge": "Sem PII",
+      "editingNotice": "Editando «{{name}}»",
+      "saveChanges": "Salvar alterações",
+      "updatedToast": "Webhook atualizado",
+      "edit": "Editar"
     },
     "eventTypes": {
       "title": "Tipos de evento"
@@ -2929,7 +3027,6 @@
       "showLogoHint": "Usa o mesmo logo de branding configurado acima.",
       "showCompanyName": "Mostrar nome da empresa no cabeçalho do cliente",
       "showCompanyNameHint": "Oculte se seu logo já inclui o nome da empresa.",
-      "save": "Salvar configurações do cabeçalho",
       "saved": "Branding do painel do cliente salvo",
       "error": "Não foi possível salvar as configurações"
     },
@@ -5626,7 +5723,6 @@
       "smtpPass": "Senha SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Salvar caixa de correio de clientes",
       "savedToast": "Caixa de correio de clientes salva.",
       "requiredFields": "Servidor, porta e nome de usuário são obrigatórios.",
       "testOk": "Conectado a {{folder}} — {{messages}} mensagens, {{unseen}} não lidas.",
@@ -6639,7 +6735,11 @@
       "requireGuestForDownloadDesc": "Os convidados informam o nome antes de qualquer download. Visualizações e downloads aparecem então por convidado em Convidados.",
       "guestPrivacyText": "Aviso de privacidade na solicitação de nome",
       "guestPrivacyTextPlaceholder": "ex.: Usamos seu nome apenas para ver quem baixou quais fotos. Peça a remoção a qualquer momento.",
-      "guestPrivacyTextHint": "Opcional. Exibido aos convidados quando o nome é solicitado."
+      "guestPrivacyTextHint": "Opcional. Exibido aos convidados quando o nome é solicitado.",
+      "notifyMarksChanged": "Enviar e-mail ao estúdio quando as marcações de um convidado mudarem",
+      "notifyMarksChangedDesc": "Envia um e-mail de resumo agrupado quando um convidado curte, favorita ou aplica etiquetas de cor a fotos, sem exigir «Finalizar seleção».",
+      "notifyMarksDelayMinutes": "Atraso da notificação (minutos)",
+      "notifyMarksDelayHint": "Tempo de espera após a última alteração do convidado antes de enviar o resumo (1–60 minutos, padrão: 2)."
     },
     "moderated": "Feedback moderado",
     "deleted": "Feedback excluído",
@@ -7770,6 +7870,8 @@
       "featuresSection": "Funções do cliente",
       "featuresHint": "Substituições por cliente para as abas do portal. Os toggles globais em Configurações → Recursos são a chave principal — quando o global está DESLIGADO ninguém vê a aba, independente do que você definir aqui. Os padrões são LIGADOS; desligue um para ocultar uma aba para este cliente específico.",
       "passwordSection": "Ações da conta",
+      "statusSection": "Estado da conta",
+      "unsavedDiscarded": "As alterações não guardadas nesta página serão descartadas.",
       "passwordHint": "Envia um link de redefinição de uso único (7 dias) ao e-mail do cliente. A senha atual continua funcionando até o cliente clicar no link e definir uma nova.",
       "passwordReset": {
         "button": "Enviar e-mail de redefinição",
@@ -7796,7 +7898,8 @@
       "noRebills": "Nenhuma fatura de fornecedor repassada a este cliente ainda.",
       "companyName": "Nome da empresa",
       "marketingSection": "Consentimento para newsletter",
-      "groupsSection": "Grupos"
+      "groupsSection": "Grupos",
+      "readOnly": "Você pode ver este cliente, mas não alterar os dados."
     },
     "reactivate": {
       "button": "Reativar",
@@ -9723,7 +9826,10 @@
       "gateHint": "Envia ao administrador um link de confirmar/negar por e-mail; segue pela saída “confirmar” ou “negar”.",
       "groups": "Grupos de clientes",
       "groupsNoPermission": "Listar grupos de clientes requer a permissão customers.view.",
-      "groupsHint": "Verificado quando esta etapa é executada. Requer um cliente na execução: os gatilhos de cliente, orçamento, contrato e fatura têm um; nos gatilhos de galeria e evento, o resultado é sempre “não”."
+      "groupsHint": "Verificado quando esta etapa é executada. Requer um cliente na execução: os gatilhos de cliente, orçamento, contrato e fatura têm um; nos gatilhos de galeria e evento, o resultado é sempre “não”.",
+      "readOnly": "Você pode ver este fluxo de trabalho, mas não alterá-lo.",
+      "textPending": "Carregue o texto no editor antes de salvar",
+      "textDiscard": "Suas alterações no texto não foram carregadas no editor. Voltar para a tela as descarta."
     },
     "confirmDeleteNamed": "Excluir \"{{name}}\"? As execuções em andamento são interrompidas e o fluxo não pode ser restaurado.",
     "deleteAction": "Excluir fluxo de trabalho",
@@ -10615,8 +10721,6 @@
   },
   "ledger": {
     "intro": "Usado apenas para gerar a exportação para o contador — o PicPeak não mantém escrituração por partidas dobradas. O plano de contas e os códigos de IVA pré-cadastrados seguem o plano de contas suíço/liechtensteinense para PMEs (KMU-Kontenrahmen); ajuste-os conforme a configuração do seu contador.",
-    "settingsSaved": "Mapeamentos salvos.",
-    "saveDefaults": "Salvar mapeamentos",
     "accountType": {
       "asset": "Ativo",
       "liability": "Passivo",
@@ -11187,6 +11291,8 @@
       "contractTemplate": "Modelo de contrato",
       "contractTemplateDefault": "— O modelo de contrato padrão —",
       "contractTemplateUnavailable": "{{name}} (não está mais disponível)",
+      "readOnly": "Você pode ver este modelo, mas não alterá-lo.",
+      "readOnlyArchived": "Este modelo está arquivado. Não pode mais ser alterado.",
       "previewPdf": "Visualizar PDF",
       "previewLoading": "Gerando visualização…",
       "previewEmptyHint": "Adicione pelo menos uma linha para visualizar",
@@ -11706,8 +11812,6 @@
       "installmentDefaults": "Gatilhos padrão de parcelas",
       "contracts": "Contratos",
       "quotesTos": "Etapa de Termos de Serviço",
-      "dashboardOverview": "Visão geral do CRM no painel",
-      "dashboardOverviewHint": "Oculte blocos da visão geral do CRM no painel de controle. Todos os blocos são exibidos por padrão; desmarque para ocultar.",
       "documents": "Documentos de clientes",
       "documentsHint": "Documentos trocados com os clientes no portal. Os envios dos clientes ficam indisponíveis para eles até serem revisados."
     },
@@ -11841,18 +11945,6 @@
     "crm_contracts_number_format": {
       "label": "Formato do número do contrato",
       "help": "Marcadores suportados: {YEAR}, {MONTH}, {SEQ:04d}. Exemplo: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Blocos de receita (30 / 90 / 365 dias)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Bloco de pagamentos em aberto"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Funil de orçamentos (por status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Funil de faturas (por status)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Enviar e-mail para mim sempre que um signatário assinar (não só quando todos tiverem assinado)"
@@ -12327,7 +12419,6 @@
       "inactive": "Inativo",
       "delete": "Excluir",
       "deleteConfirm": "Excluir este bloco?",
-      "save": "Salvar",
       "noTranslation": "Ainda sem tradução",
       "createdToast": "Bloco criado.",
       "createError": "Falha ao criar",
@@ -12362,7 +12453,10 @@
         "nda_mutual": "Confidencialidade (mútua)",
         "closing_jurisdiction_ch": "Disposições finais (direito suíço)",
         "closing_jurisdiction_de": "Disposições finais (direito alemão)"
-      }
+      },
+      "readOnly": "Você pode ver estes blocos, mas não alterá-los.",
+      "incomplete": "Um bloco precisa de um nome e de um texto em inglês",
+      "deletedElsewhere": "Este bloco foi excluído em outro lugar. Ao salvar, ele é criado novamente como um novo bloco; ao descartar, seu texto é perdido."
     },
     "templates": {
       "title": "Modelos de contrato",
@@ -13660,7 +13754,8 @@
       "rhythmMarginMonths": "Margem do ritmo de agendamentos (meses)",
       "graceDays": "Período de tolerância (dias)",
       "saved": "Regras salvas",
-      "activityMinBookings": "Ativo: mínimo de agendamentos pagos"
+      "activityMinBookings": "Ativo: mínimo de agendamentos pagos",
+      "milestonesInvalid": "Introduza os aniversários em anos inteiros de 1 a 100"
     },
     "customer": {
       "title": "Presentes",
@@ -13871,5 +13966,49 @@
     },
     "featureTitle": "Licenças de utilização de imagens",
     "featureDescription": "Permita que clientes comerciais solicitem licenças personalizadas de utilização de imagens a partir das galerias, envie orçamentos, fixe os termos e disponibilize confirmações em PDF."
+  },
+  "adminLayout": {
+    "customize": "Personalizar",
+    "title": "Personalizar menu e painel",
+    "subtitle": "Coloque no topo o que você mais usa e oculte o que não precisa.",
+    "scope": "Qual disposição",
+    "scopeOwn": "Minha disposição",
+    "scopeOwnHint": "Só você vê.",
+    "scopeDefault": "Padrão para todos",
+    "scopeDefaultHint": "Para cada administrador sem uma disposição própria.",
+    "ownWins": "Você tem uma disposição própria, por isso as alterações aqui não aparecem no seu menu nem no seu painel.",
+    "menuTab": "Menu",
+    "reset": "Restaurar padrão",
+    "resetOwnConfirm": "Seu menu e painel voltam ao padrão. Sua própria disposição é excluída.",
+    "resetDefaultConfirm": "O menu e o painel padrão voltam a ser como o PicPeak os fornece. Administradores com disposição própria mantêm a deles.",
+    "resetDone": "Disposição restaurada",
+    "saved": "Disposição salva",
+    "saveFailed": "Não foi possível salvar a disposição",
+    "mainMenu": "Menu principal",
+    "mainMenuHint": "Arraste para ordenar e use o olho para ocultar. Uma página oculta continua abrindo pela busca e por links.",
+    "sections": "Páginas de cada seção",
+    "sectionsHint": "Uma seção abre na primeira página dela. Fixe uma página para tê-la também no menu principal.",
+    "sectionEmpty": "Não visível: todas as páginas estão ocultas",
+    "alwaysShown": "Sempre visível",
+    "show": "Mostrar",
+    "hide": "Ocultar",
+    "showItem": "Mostrar “{{name}}”",
+    "pin": "Fixar no menu principal",
+    "unpin": "Remover do menu principal",
+    "pinItem": "Fixar “{{name}}” no menu principal",
+    "library": "Adicionar itens",
+    "libraryEmpty": "Tudo o que você pode usar está no seu painel. Os itens que você remover ficam guardados aqui.",
+    "addItem": "Adicionar “{{name}}” ao painel",
+    "remove": "Remover do painel",
+    "removeItem": "Remover “{{name}}” do painel",
+    "conditional": "Só aparece quando há algo pendente",
+    "dashboardEmpty": "Não há nada no seu painel no momento",
+    "dashboardEmptyHint": "Escolha o que você quer ver aqui.",
+    "dnd": {
+      "picked": "“{{name}}” selecionado, posição {{position}} de {{total}}.",
+      "over": "“{{name}}” sobre a posição {{position}} de {{total}}.",
+      "dropped": "“{{name}}” colocado na posição {{position}} de {{total}}.",
+      "cancelled": "Movimento cancelado, “{{name}}” voltou ao seu lugar."
+    }
   }
 }

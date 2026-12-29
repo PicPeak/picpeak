@@ -8,7 +8,8 @@ import { fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
-import { IncomingMailConfigCard, type IncomingMailConfigHandle } from '../IncomingMailConfigCard';
+import { IncomingMailConfigCard } from '../IncomingMailConfigCard';
+import type { SaveCardHandle } from '../saveCard';
 import { emailService } from '../../../services/email.service';
 
 vi.mock('react-i18next', async () => {
@@ -28,7 +29,7 @@ const saved = { imap_host: 'imap.example.com', imap_port: 993, imap_secure: true
 const setup = async () => {
   vi.mocked(emailService.getIncomingConfig).mockResolvedValue({ ...saved });
   vi.mocked(emailService.updateIncomingConfig).mockResolvedValue(undefined as never);
-  const ref = createRef<IncomingMailConfigHandle>();
+  const ref = createRef<SaveCardHandle>();
   const states: Array<{ dirty: boolean; saving: boolean }> = [];
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
