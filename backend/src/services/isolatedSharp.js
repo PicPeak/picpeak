@@ -261,6 +261,22 @@ async function execute(entry) {
     }
     const buffer = await fs.readFile(output);
     if (entry.done) throw entry.failure;
+    if (result.thumbHashError) {
+      logger.debug(`Worker ThumbHash resize failed: ${result.thumbHashError}`);
+    }
+    if (entry.job.includeThumbHash) {
+      let thumbHash = null;
+      if (result.thumbRaw && result.thumbRaw.width > 0 && result.thumbRaw.height > 0) {
+        try {
+          const { rgbaToThumbHash } = require('../utils/thumbHashMath');
+          const rgba = await fs.readFile(`${output}.thumb`);
+          thumbHash = Buffer.from(rgbaToThumbHash(result.thumbRaw.width, result.thumbRaw.height, rgba)).toString('base64');
+        } catch (err) {
+          logger.debug(`ThumbHash encoding failed: ${err?.message || err}`);
+        }
+      }
+      return { data: buffer, info: decode(result.info), thumbHash };
+    }
     return entry.job.resolveWithObject ? { data: buffer, info: decode(result.info) } : buffer;
   } finally {
     clearTimeout(entry.timer);
@@ -346,7 +362,14 @@ function sharp(input, options = {}) {
   const { signal, interactive, ...nativeOptions } = options;
   const queueing = { signal, interactive };
   chain.metadata = () => submit({ input, options: nativeOptions, steps: [], terminal: 'metadata' }, queueing);
-  chain.toBuffer = (outputOptions = {}) => submit({ input, options: nativeOptions, steps, terminal: 'toBuffer', resolveWithObject: outputOptions.resolveWithObject === true }, queueing);
+  chain.toBuffer = (outputOptions = {}) => submit({
+    input,
+    options: nativeOptions,
+    steps,
+    terminal: 'toBuffer',
+    resolveWithObject: outputOptions.resolveWithObject === true,
+    includeThumbHash: outputOptions.includeThumbHash === true,
+  }, queueing);
   chain.toFile = target => submit({ input, options: nativeOptions, steps, terminal: 'toFile', target }, queueing);
   return chain;
 }
