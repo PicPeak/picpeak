@@ -1447,7 +1447,10 @@
       "gateHint": "Skrbniku pošlje povezavo za potrditev/zavrnitev in nadaljuje po povezavi »potrdi« ali »zavrni«.",
       "groups": "Skupine strank",
       "groupsNoPermission": "Za prikaz skupin strank potrebujete dovoljenje customers.view.",
-      "groupsHint": "Preveri se ob izvedbi tega koraka. Zagon mora imeti stranko: sprožilci za stranko, ponudbo, pogodbo in račun jo imajo; pri sprožilcih galerije in dogodka je rezultat vedno »ne«."
+      "groupsHint": "Preveri se ob izvedbi tega koraka. Zagon mora imeti stranko: sprožilci za stranko, ponudbo, pogodbo in račun jo imajo; pri sprožilcih galerije in dogodka je rezultat vedno »ne«.",
+      "readOnly": "Ta potek dela lahko vidite, ne morete pa ga spreminjati.",
+      "textPending": "Pred shranjevanjem naložite besedilo v urejevalnik",
+      "textDiscard": "Spremembe besedila niso bile naložene v urejevalnik. Ob vrnitvi na platno bodo zavržene."
     }
   },
   "archives": {
@@ -3570,7 +3573,6 @@
       "showLogoHint": "Uporabi isti logotip blagovne znamke, nastavljen zgoraj.",
       "showCompanyName": "Prikaži ime podjetja v glavi stranke",
       "showCompanyNameHint": "Skrijte, če logotip že vsebuje ime podjetja.",
-      "save": "Shrani nastavitve glave",
       "saved": "Blagovna znamka nadzorne plošče stranke je shranjena",
       "error": "Nastavitev ni bilo mogoče shraniti"
     },
@@ -5597,7 +5599,6 @@
       "smtpPass": "Geslo SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Shrani nabiralnik za stranke",
       "savedToast": "Nabiralnik za stranke shranjen.",
       "requiredFields": "Gostitelj, vrata in uporabniško ime so obvezni.",
       "testOk": "Povezano z {{folder}} — {{messages}} sporočil, {{unseen}} neprebranih.",
@@ -7754,7 +7755,8 @@
       "noRebills": "Za to stranko še ni ponovno zaračunanih ali prehodnih računov dobaviteljev.",
       "companyName": "Ime podjetja",
       "marketingSection": "Soglasje za e-novice",
-      "groupsSection": "Skupine"
+      "groupsSection": "Skupine",
+      "readOnly": "To stranko lahko vidite, njenih podatkov pa ne morete spreminjati."
     },
     "billing": {
       "section": "Pogostost obračunavanja",
@@ -8517,8 +8519,6 @@
   },
   "ledger": {
     "intro": "Uporablja se samo za pripravo izvoza za fiduciarja — PicPeak ne vodi dvostavnega knjigovodstva. Privzeti kontni načrt in kode DDV sledijo švicarskemu/lihtenštajnskemu okviru KMU-Kontenrahmen; prilagodite jih nastavitvam svojega fiduciarja.",
-    "settingsSaved": "Preslikave shranjene.",
-    "saveDefaults": "Shrani preslikave",
     "accountType": {
       "asset": "Sredstvo",
       "liability": "Obveznost",
@@ -8925,7 +8925,9 @@
       "versions": "Objavljene različice",
       "contractTemplate": "Predloga pogodbe",
       "contractTemplateDefault": "— Privzeta predloga pogodbe —",
-      "contractTemplateUnavailable": "{{name}} (ni več na voljo)"
+      "contractTemplateUnavailable": "{{name}} (ni več na voljo)",
+      "readOnly": "To predlogo lahko vidite, ne morete pa je spreminjati.",
+      "readOnlyArchived": "Ta predloga je arhivirana. Ni je več mogoče spreminjati."
     },
     "textBlocks": {
       "insert": "Vstavi besedilni blok…"
@@ -9965,7 +9967,6 @@
       "inactive": "Neaktivno",
       "delete": "Izbriši",
       "deleteConfirm": "Izbrišem ta sklop?",
-      "save": "Shrani",
       "noTranslation": "Prevoda še ni",
       "createdToast": "Sklop ustvarjen.",
       "createError": "Ustvarjanje ni uspelo",
@@ -10000,7 +10001,9 @@
         "nda_mutual": "Zaupnost (vzajemna)",
         "closing_jurisdiction_ch": "Končne določbe (švicarsko pravo)",
         "closing_jurisdiction_de": "Končne določbe (nemško pravo)"
-      }
+      },
+      "readOnly": "Te bloke lahko vidite, ne morete pa jih spreminjati.",
+      "incomplete": "Blok potrebuje ime in angleško besedilo"
     },
     "templates": {
       "title": "Predloge pogodb",

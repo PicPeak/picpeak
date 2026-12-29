@@ -2006,7 +2006,6 @@
       "showLogoHint": "Utilise le même logo de marque configuré ci-dessus.",
       "showCompanyName": "Afficher le nom de l'entreprise dans l'en-tête client",
       "showCompanyNameHint": "Masquez si votre logo inclut déjà le nom de l'entreprise.",
-      "save": "Enregistrer les paramètres de l'en-tête",
       "saved": "Marque du tableau de bord client enregistrée",
       "error": "Impossible d'enregistrer les paramètres"
     },
@@ -4561,7 +4560,8 @@
         "error": "Impossible d'envoyer la réinitialisation du mot de passe",
         "inactive": "Réactivez le client avant d'envoyer une réinitialisation."
       },
-      "manageEvents": "Gérer les galeries"
+      "manageEvents": "Gérer les galeries",
+      "readOnly": "Vous pouvez voir ce client, mais pas modifier ses informations."
     },
     "reactivate": {
       "button": "Réactiver",
@@ -4897,7 +4897,9 @@
         "nda_mutual": "Confidentialité (mutuelle)",
         "closing_jurisdiction_ch": "Dispositions finales (droit suisse)",
         "closing_jurisdiction_de": "Dispositions finales (droit allemand)"
-      }
+      },
+      "readOnly": "Vous pouvez voir ces blocs, mais pas les modifier.",
+      "incomplete": "Un bloc a besoin d’un nom et d’un texte en anglais"
     }
   },
   "transfers": {

@@ -3,16 +3,19 @@
  * treatment→code maps (Settings → Accounting). Relocated from the
  * Chart-of-accounts page so all VAT config lives in one place.
  *
+ * The codes themselves save in their dialog. The two maps are part of the
+ * Accounting tab's draft and save with its save bar (see saveCard.ts).
+ *
  * NOTE: ledgerService.updateSettings is a PARTIAL merge, so this component saves
- * ONLY the two map keys — the Chart-of-accounts page saves only its account
+ * ONLY the map that changed — ChartOfAccountsManager saves only its account
  * keys, and the two never overwrite each other.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { forwardRef, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import {
-  Button, Card, CardContent, Input, Loading, Modal, useConfirm,
+  Button, Card, CardContent, ErrorState, Input, Loading, Modal, useConfirm,
   Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell,
 } from '../common';
 import { DecimalInput } from '../common/DecimalInput';
@@ -20,6 +23,8 @@ import {
   ledgerService, type LedgerAccount, type VatCode, type VatDirection, type LedgerSettings,
 } from '../../services/ledger.service';
 import { useMutationWithToast } from '../../hooks';
+import { useSaveDraft } from '../../hooks/useSaveDraft';
+import { useSaveCard, type SaveCardHandle, type SaveCardProps } from './saveCard';
 
 const labelCls = 'block text-xs font-medium text-body mb-1';
 const selectCls = 'w-full rounded-md border border-line-strong bg-panel px-3 py-2 text-sm';
@@ -88,7 +93,17 @@ const VatModal: React.FC<{ vat?: VatCode; accounts: LedgerAccount[]; onClose: ()
   );
 };
 
-export const VatCodesManager: React.FC = () => {
+const MAP_KEYS = ['ledger_vat_map', 'ledger_output_vat_map'] as const;
+type MapKey = typeof MAP_KEYS[number];
+/** Both maps as one flat draft, so each entry is a field of its own. */
+type MapDraft = Record<string, string>;
+const entryKey = (map: MapKey, entry: string) => `${map}:${entry}`;
+const flatten = (settings: LedgerSettings): MapDraft => Object.fromEntries(
+  MAP_KEYS.flatMap((map) => Object.entries(settings[map] || {}).map(([entry, code]) => [entryKey(map, entry), code])));
+const mapOf = (draft: MapDraft, map: MapKey): Record<string, string> => Object.fromEntries(
+  Object.entries(draft).filter(([k]) => k.startsWith(`${map}:`)).map(([k, code]) => [k.slice(map.length + 1), code]));
+
+export const VatCodesManager = forwardRef<SaveCardHandle, SaveCardProps>(({ onStateChange }, ref) => {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const qc = useQueryClient();
@@ -97,18 +112,10 @@ export const VatCodesManager: React.FC = () => {
 
   const { data: accounts } = useQuery({ queryKey: ['ledger-accounts'], queryFn: () => ledgerService.listAccounts() });
   const { data: vatCodes, isLoading: lv } = useQuery({ queryKey: ['ledger-vat-codes'], queryFn: () => ledgerService.listVatCodes() });
-  const { data: mappings, isLoading: lm } = useQuery({ queryKey: ['ledger-mappings'], queryFn: () => ledgerService.getMappings() });
+  const { data: mappings, isLoading: lm, isRefetching, refetch: refetchMappings } = useQuery({ queryKey: ['ledger-mappings'], queryFn: () => ledgerService.getMappings() });
 
-  // Local copy of ONLY the VAT maps (the account keys stay on the CoA page).
-  const [maps, setMaps] = useState<Pick<LedgerSettings, 'ledger_vat_map' | 'ledger_output_vat_map'>>({});
-  useEffect(() => {
-    if (mappings?.settings) {
-      setMaps({
-        ledger_vat_map: mappings.settings.ledger_vat_map,
-        ledger_output_vat_map: mappings.settings.ledger_output_vat_map,
-      });
-    }
-  }, [mappings?.settings]);
+  const server = useMemo(() => (mappings ? flatten(mappings.settings) : null), [mappings]);
+  const { draft: maps, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft<MapDraft>(server);
 
   const inputVat = useMemo(() => (vatCodes ?? []).filter((v) => v.direction === 'input'), [vatCodes]);
   const outputVat = useMemo(() => (vatCodes ?? []).filter((v) => v.direction === 'output'), [vatCodes]);
@@ -145,19 +152,25 @@ export const VatCodesManager: React.FC = () => {
     },
     errorMessage: (e: any) => e?.response?.data?.error || e.message || 'Failed',
   });
-  // PARTIAL save — only the two map keys, never the account keys.
+  // The tab says "saved" once for all its cards; an error names this one.
   const saveMaps = useMutationWithToast({
-    mutationFn: () => ledgerService.updateSettings({
-      ledger_vat_map: maps.ledger_vat_map || {},
-      ledger_output_vat_map: maps.ledger_output_vat_map || {},
-    }),
-    successMessage: t('ledger.settingsSaved', 'Mappings saved.'),
+    mutationFn: ({ all, sent }: { all: MapDraft; sent: Partial<MapDraft> }) => {
+      const patch: Partial<LedgerSettings> = {};
+      for (const map of MAP_KEYS) {
+        if (Object.keys(sent).some((k) => k.startsWith(`${map}:`))) patch[map] = mapOf(all, map);
+      }
+      return ledgerService.updateSettings(patch);
+    },
     invalidateKeys: [['ledger-mappings']],
-    errorMessage: (e: any) => e?.response?.data?.error || e.message || 'Failed',
+    onSuccess: (_res, { sent }) => markSaved(sent),
+    errorMessage: (e: any) => `${t('ledger.vatCodes.title', 'VAT codes')}: ${e?.response?.data?.error || e.message || 'Failed'}`,
   });
-
-  const setVatMap = (tt: string, code: string) => setMaps((s) => ({ ...s, ledger_vat_map: { ...(s.ledger_vat_map || {}), [tt]: code } }));
-  const setOutputVatMap = (rate: string, code: string) => setMaps((s) => ({ ...s, ledger_output_vat_map: { ...(s.ledger_output_vat_map || {}), [rate]: code } }));
+  useSaveCard(ref, onStateChange, {
+    dirty: isDirty,
+    saving: saveMaps.isPending,
+    save: async () => { if (maps) await saveMaps.mutateAsync({ all: maps, sent: edited }); },
+    discard,
+  });
 
   if (lv || lm) return <Loading />;
 
@@ -229,6 +242,8 @@ export const VatCodesManager: React.FC = () => {
 
       {/* Rate→code + treatment→code maps */}
       <Card><CardContent className="p-5">
+        {!maps ? <ErrorState size="inline" onRetry={() => refetchMappings()} retrying={isRefetching} /> : (
+        <>
         <h3 className="text-sm font-semibold text-heading mb-2">{t('ledger.outputVatMap.title', 'VAT code by revenue rate')}</h3>
         {outputRates.length === 0 ? (
           <p className="text-xs text-muted">{t('ledger.outputVatMap.empty', 'Add output VAT codes above to configure a code per revenue rate.')}</p>
@@ -237,7 +252,7 @@ export const VatCodesManager: React.FC = () => {
             {outputRates.map((rate) => (
               <div key={rate}>
                 <label className={labelCls}>{rate}%</label>
-                <select value={maps.ledger_output_vat_map?.[rate] ?? ''} onChange={(e) => setOutputVatMap(rate, e.target.value)} className={selectCls}>
+                <select value={maps[entryKey('ledger_output_vat_map', rate)] ?? ''} onChange={(e) => setDraft({ [entryKey('ledger_output_vat_map', rate)]: e.target.value })} className={selectCls}>
                   <option value="">{t('ledger.defaults.none', '— none —')}</option>
                   {outputVat.filter((v) => rateKey(v.rate) === rate).map((v) => <option key={v.id} value={v.code}>{v.code}</option>)}
                 </select>
@@ -251,20 +266,20 @@ export const VatCodesManager: React.FC = () => {
           {TAX_TREATMENTS.map((tt) => (
             <div key={tt}>
               <label className={labelCls}>{t(`accounting.taxTreatment.${tt}`, tt)}</label>
-              <select value={maps.ledger_vat_map?.[tt] ?? ''} onChange={(e) => setVatMap(tt, e.target.value)} className={selectCls}>
+              <select value={maps[entryKey('ledger_vat_map', tt)] ?? ''} onChange={(e) => setDraft({ [entryKey('ledger_vat_map', tt)]: e.target.value })} className={selectCls}>
                 <option value="">{t('ledger.defaults.none', '— none —')}</option>
                 {inputVat.map((v) => <option key={v.id} value={v.code}>{v.code} · {v.name}</option>)}
               </select>
             </div>
           ))}
         </div>
-
-        <div className="mt-4 flex justify-end">
-          <Button onClick={() => saveMaps.mutate()} disabled={saveMaps.isPending}>{saveMaps.isPending ? t('common.saving', 'Saving…') : t('ledger.saveDefaults', 'Save mappings')}</Button>
-        </div>
+        </>
+        )}
       </CardContent></Card>
 
       {vatModal && <VatModal vat={vatModal.vat} accounts={accounts ?? []} onClose={() => setVatModal(null)} onDone={() => { setVatModal(null); refetch(); }} />}
     </div>
   );
-};
+});
+
+VatCodesManager.displayName = 'VatCodesManager';

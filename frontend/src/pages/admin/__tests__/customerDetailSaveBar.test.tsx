@@ -262,35 +262,50 @@ describe('CustomerDetailPage — the standard save bar', () => {
     expect(within(dialog).queryByText(/will be discarded/i)).toBeNull();
   });
 
-  it('keeps Save unclickable without customers.edit, even with an edit', async () => {
-    const user = userEvent.setup();
+  it('is read-only without customers.edit: a notice, disabled fields, no save bar', async () => {
     hasPermission.mockImplementation((name: string) => name !== 'customers.edit');
+    flagOverrides.current = { bills: true };
+    get.mockResolvedValue(record({ billingCadence: 'monthly' }));
     renderPage();
-    const city = await screen.findByDisplayValue('Vaduz');
+    expect(await screen.findByDisplayValue('Vaduz')).toBeDisabled();
 
-    await user.clear(city);
-    await user.type(city, 'Schaan');
-    expect(screen.getByText('You have unsaved changes')).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-    expect(discardButton()).toBeEnabled();
+    expect(screen.getByText(/can see this customer but not change/i)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('anna@example.com')).toBeDisabled();
+    expect(screen.queryByTestId('settings-save-bar')).toBeNull();
+    expect(screen.queryByRole('button', { name: /trigger invoice now/i })).toBeNull();
+    // Its own permission, so still there.
+    expect(screen.getByRole('button', { name: /deactivate/i })).toBeEnabled();
   });
 
-  it('keeps Deactivate unclickable without customers.delete', async () => {
-    hasPermission.mockImplementation((name: string) => name !== 'customers.delete');
+  it.each([
+    ['bills.manage', /trigger invoice now/i, {}],
+    ['customers.events', 'Manage galleries', {}],
+    ['customers.create', /send password reset/i, {}],
+    ['customers.create', /send portal invitation/i, { isPassive: true }],
+  ])('offers the action that needs %s only with it (%s)', async (permission, name, extra) => {
+    flagOverrides.current = { bills: true };
+    get.mockResolvedValue(record({ billingCadence: 'monthly', ...extra }));
+    const { unmount } = renderPage();
+    expect(await screen.findByRole('button', { name })).toBeInTheDocument();
+    unmount();
+    hasPermission.mockImplementation((p: string) => p !== permission);
     renderPage();
-    await screen.findByDisplayValue('Vaduz');
-
-    expect(screen.getByRole('button', { name: /deactivate/i })).toBeDisabled();
+    expect(await screen.findByDisplayValue('Vaduz')).toBeEnabled();
+    expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
-  it('keeps Reactivate and Erase unclickable without customers.delete', async () => {
+  it.each([
+    ['an active', true],
+    ['a deactivated', false],
+  ])('does not offer the account status actions for %s customer without customers.delete', async (_label, isActive) => {
     hasPermission.mockImplementation((name: string) => name !== 'customers.delete');
-    get.mockResolvedValue(record({ isActive: false }));
+    get.mockResolvedValue(record({ isActive }));
     renderPage();
-    await screen.findByDisplayValue('Vaduz');
+    expect(await screen.findByDisplayValue('Vaduz')).toBeEnabled();
 
-    expect(screen.getByRole('button', { name: /reactivate/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /erase customer data/i })).toBeDisabled();
+    expect(screen.queryByText('Account status')).toBeNull();
+    expect(screen.queryByRole('button', { name: /deactivate|reactivate|erase/i })).toBeNull();
+    expect(screen.queryByText(/can see this customer but not change/i)).toBeNull();
   });
 
   it('saves the WhatsApp opt-in through the bar', async () => {

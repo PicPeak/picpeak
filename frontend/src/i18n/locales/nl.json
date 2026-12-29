@@ -1977,7 +1977,6 @@
       "showLogoHint": "Gebruikt hetzelfde brandinglogo dat hierboven is geconfigureerd.",
       "showCompanyName": "Bedrijfsnaam in klantheader tonen",
       "showCompanyNameHint": "Verberg dit als je logo de bedrijfsnaam al bevat.",
-      "save": "Kopregelinstellingen opslaan",
       "saved": "Branding van klantdashboard opgeslagen",
       "error": "Instellingen konden niet worden opgeslagen"
     },
@@ -4488,7 +4487,8 @@
         "error": "Wachtwoordreset kon niet worden verzonden",
         "inactive": "Reactiveer de klant voordat je een reset verstuurt."
       },
-      "manageEvents": "Galerijen beheren"
+      "manageEvents": "Galerijen beheren",
+      "readOnly": "Je kunt deze klant bekijken, maar de gegevens niet wijzigen."
     },
     "reactivate": {
       "button": "Heractiveren",
@@ -4824,7 +4824,9 @@
         "nda_mutual": "Geheimhouding (wederzijds)",
         "closing_jurisdiction_ch": "Slotbepalingen (Zwitsers recht)",
         "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
-      }
+      },
+      "readOnly": "Je kunt deze blokken bekijken, maar niet wijzigen.",
+      "incomplete": "Een blok heeft een naam en een Engelse tekst nodig"
     }
   },
   "transfers": {

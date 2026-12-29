@@ -6,25 +6,30 @@
  * the default/system accounts. Sits alongside VatCodesManager so all accounting
  * configuration lives in one place.
  *
+ * The accounts themselves save in their dialog. The mappings are part of the
+ * Accounting tab's draft and save with its save bar (see saveCard.ts).
+ *
  * This data drives the export only — picpeak is not a double-entry ledger.
  *
  * NOTE: ledgerService.updateSettings is a PARTIAL merge, so this component saves
- * ONLY the account keys (SETTING_ACCOUNT_KEYS); the VAT maps are owned by
+ * ONLY the changed account keys (SETTING_ACCOUNT_KEYS); the VAT maps are owned by
  * VatCodesManager. Scoping each patch keeps the two from reverting each other.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { forwardRef, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus, Pencil, Trash2, AlertCircle } from 'lucide-react';
 import {
-  Button, Card, CardContent, Input, Loading, Modal, useConfirm,
+  Button, Card, CardContent, ErrorState, Input, Loading, Modal, useConfirm,
   Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell,
 } from '../common';
 import {
-  ledgerService, type LedgerAccount, type AccountType, type LedgerSettings,
+  ledgerService, type LedgerAccount, type AccountType, type LedgerMappings, type LedgerSettings,
 } from '../../services/ledger.service';
 import { categoryLabel } from '../../services/accounting.service';
 import { useMutationWithToast } from '../../hooks';
+import { useSaveDraft } from '../../hooks/useSaveDraft';
+import { useSaveCard, type SaveCardHandle, type SaveCardProps } from './saveCard';
 
 const ACCOUNT_TYPES: AccountType[] = ['asset', 'liability', 'equity', 'revenue', 'expense'];
 const labelCls = 'block text-xs font-medium text-body mb-1';
@@ -78,18 +83,28 @@ const AccountModal: React.FC<{ account?: LedgerAccount; onClose: () => void; onD
   );
 };
 
-export const ChartOfAccountsManager: React.FC = () => {
+/**
+ * The mappings as one flat draft of select values ('' = none): an account
+ * number per default account, an account id per `category:<id>`.
+ */
+type MappingDraft = Record<string, string>;
+const categoryKey = (id: number | string) => `category:${id}`;
+const toDraft = (mappings: LedgerMappings): MappingDraft => Object.fromEntries([
+  ...SETTING_ACCOUNT_KEYS.map((k) => [k, mappings.settings[k] ?? '']),
+  ...mappings.categories.map((c) => [categoryKey(c.id), String(c.ledger_account_id ?? '')]),
+]);
+
+export const ChartOfAccountsManager = forwardRef<SaveCardHandle, SaveCardProps>(({ onStateChange }, ref) => {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const qc = useQueryClient();
   const [accountModal, setAccountModal] = useState<{ account?: LedgerAccount } | null>(null);
 
   const { data: accounts, isLoading: la } = useQuery({ queryKey: ['ledger-accounts'], queryFn: () => ledgerService.listAccounts() });
-  const { data: mappings, isLoading: lm } = useQuery({ queryKey: ['ledger-mappings'], queryFn: () => ledgerService.getMappings() });
+  const { data: mappings, isLoading: lm, isRefetching, refetch: refetchMappings } = useQuery({ queryKey: ['ledger-mappings'], queryFn: () => ledgerService.getMappings() });
 
-  // Local editable copy of the settings (default/system accounts only).
-  const [settings, setSettings] = useState<LedgerSettings>({});
-  useEffect(() => { if (mappings?.settings) setSettings(mappings.settings); }, [mappings?.settings]);
+  const server = useMemo(() => (mappings ? toDraft(mappings) : null), [mappings]);
+  const { draft, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft<MappingDraft>(server);
 
   const accountOptions = useMemo(() => (accounts ?? []).filter((a) => a.active), [accounts]);
 
@@ -101,26 +116,33 @@ export const ChartOfAccountsManager: React.FC = () => {
     onSuccess: () => refetchAll(),
     errorMessage: (e: any) => e?.response?.data?.error || e.message || 'Failed',
   });
-  const setCat = useMutationWithToast({
-    mutationFn: ({ id, accId }: { id: number; accId: number | null }) => ledgerService.setCategoryAccount(id, accId),
-    invalidateKeys: [['ledger-mappings']],
-    errorMessage: (e: any) => e?.response?.data?.error || e.message || 'Failed',
-  });
-  // Save ONLY the account keys — the VAT maps are owned by VatCodesManager and
-  // updateSettings is a partial merge, so scoping the patch here prevents a
-  // stale full-settings save from reverting the maps.
-  const saveSettings = useMutationWithToast({
-    mutationFn: () => {
-      const patch: Partial<LedgerSettings> = {};
-      for (const k of SETTING_ACCOUNT_KEYS) patch[k] = settings[k];
-      return ledgerService.updateSettings(patch);
+  // Only what changed, one request for the default accounts and one per
+  // category. What went through counts as saved even if a later one fails.
+  // The tab says "saved" once for all its cards; an error names this one.
+  const saveMappings = useMutationWithToast({
+    mutationFn: async (sent: Partial<MappingDraft>) => {
+      const patch: Record<string, string> = {};
+      for (const k of SETTING_ACCOUNT_KEYS) if (sent[k] !== undefined) patch[k] = sent[k];
+      if (Object.keys(patch).length > 0) {
+        await ledgerService.updateSettings(patch);
+        markSaved(patch);
+      }
+      for (const { id } of mappings?.categories ?? []) {
+        const accountId = sent[categoryKey(id)];
+        if (accountId === undefined) continue;
+        await ledgerService.setCategoryAccount(id, accountId ? Number(accountId) : null);
+        markSaved({ [categoryKey(id)]: accountId });
+      }
     },
-    successMessage: t('ledger.settingsSaved', 'Mappings saved.'),
-    invalidateKeys: [['ledger-mappings']],
-    errorMessage: (e: any) => e?.response?.data?.error || e.message || 'Failed',
+    onSettled: () => qc.invalidateQueries({ queryKey: ['ledger-mappings'] }),
+    errorMessage: (e: any) => `${t('ledger.accounts.title', 'Chart of accounts')}: ${e?.response?.data?.error || e.message || 'Failed'}`,
   });
-
-  const setAcctSetting = (key: keyof LedgerSettings, value: string) => setSettings((s) => ({ ...s, [key]: value }));
+  useSaveCard(ref, onStateChange, {
+    dirty: isDirty,
+    saving: saveMappings.isPending,
+    save: () => saveMappings.mutateAsync(edited),
+    discard,
+  });
 
   if (la || lm) return <Loading />;
 
@@ -131,6 +153,8 @@ export const ChartOfAccountsManager: React.FC = () => {
         <span>{t('ledger.intro', 'Used only to produce the Treuhänder export — picpeak does not keep double-entry books. The seeded chart + VAT codes follow the Swiss/LI KMU-Kontenrahmen; adjust them to match your Treuhänder’s setup.')}</span>
       </p>
 
+      {!draft ? <ErrorState size="inline" onRetry={() => refetchMappings()} retrying={isRefetching} /> : (
+      <>
       {/* Default + system accounts */}
       <Card>
         <CardContent className="p-5">
@@ -139,16 +163,12 @@ export const ChartOfAccountsManager: React.FC = () => {
             {SETTING_ACCOUNT_KEYS.map((key) => (
               <div key={key}>
                 <label className={labelCls}>{t(`ledger.defaults.${key}`, key)}</label>
-                <select value={settings[key] as string ?? ''} onChange={(e) => setAcctSetting(key, e.target.value)} className={selectCls}>
+                <select value={draft[key] ?? ''} onChange={(e) => setDraft({ [key]: e.target.value })} className={selectCls}>
                   <option value="">{t('ledger.defaults.none', '— none —')}</option>
                   {accountOptions.map((a) => <option key={a.id} value={a.number}>{a.number} · {a.name}</option>)}
                 </select>
               </div>
             ))}
-          </div>
-
-          <div className="mt-4 flex justify-end">
-            <Button onClick={() => saveSettings.mutate()} disabled={saveSettings.isPending}>{saveSettings.isPending ? t('common.saving', 'Saving…') : t('ledger.saveDefaults', 'Save mappings')}</Button>
           </div>
         </CardContent>
       </Card>
@@ -161,7 +181,7 @@ export const ChartOfAccountsManager: React.FC = () => {
             {(mappings?.categories ?? []).map((c) => (
               <div key={c.id} className="flex items-center gap-3">
                 <span className="flex-1 text-sm text-body">{categoryLabel(c as any, t)}</span>
-                <select value={c.ledger_account_id ?? ''} onChange={(e) => setCat.mutate({ id: c.id, accId: e.target.value ? Number(e.target.value) : null })} className={selectCls} style={{ maxWidth: 320 }}>
+                <select value={draft[categoryKey(c.id)] ?? ''} onChange={(e) => setDraft({ [categoryKey(c.id)]: e.target.value })} className={selectCls} style={{ maxWidth: 320 }}>
                   <option value="">{t('ledger.defaults.none', '— none —')}</option>
                   {accountOptions.filter((a) => a.type === 'expense').map((a) => <option key={a.id} value={a.id}>{a.number} · {a.name}</option>)}
                 </select>
@@ -170,6 +190,9 @@ export const ChartOfAccountsManager: React.FC = () => {
           </div>
         </CardContent>
       </Card>
+
+      </>
+      )}
 
       {/* Chart of accounts */}
       <Card>
@@ -224,6 +247,8 @@ export const ChartOfAccountsManager: React.FC = () => {
       {accountModal && <AccountModal account={accountModal.account} onClose={() => setAccountModal(null)} onDone={() => { setAccountModal(null); refetchAll(); }} />}
     </div>
   );
-};
+});
+
+ChartOfAccountsManager.displayName = 'ChartOfAccountsManager';
 
 export default ChartOfAccountsManager;
