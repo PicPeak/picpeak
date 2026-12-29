@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.232.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.232.0-beta.0...v3.232.1-beta.0) (2026-12-29)
+
+
+### Performance Improvements
+
+* **exif:** read ingest EXIF, capture date, and credit in one exifr pass ([#2919](https://github.com/PicPeak/picpeak/issues/2919)) ([af8f497](https://github.com/PicPeak/picpeak/commit/af8f4976f4b3ef0b783e5df5aa8b15572c2817e1))
+
 ## [3.232.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.231.0-beta.0...v3.232.0-beta.0) (2026-12-29)
 
 
