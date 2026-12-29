@@ -11915,8 +11915,6 @@
       "installmentDefaults": "Standard-Trigger für Teilzahlungen",
       "contracts": "Verträge",
       "quotesTos": "AGB-Schritt",
-      "dashboardOverview": "CRM-Übersicht im Dashboard",
-      "dashboardOverviewHint": "CRM-Übersichtskacheln im Admin-Dashboard ausblenden. Alle Kacheln werden standardmäßig angezeigt; zum Ausblenden abwählen.",
       "documents": "Kundendokumente",
       "documentsHint": "Dokumente, die Sie im Kundenportal mit Kunden austauschen. Uploads von Kunden bleiben für sie gesperrt, bis sie geprüft wurden.",
       "portalInvitations": "Kundenportal-Einladungen",
@@ -12052,18 +12050,6 @@
     "crm_contracts_number_format": {
       "label": "Vertragsnummern-Format",
       "help": "Unterstützte Platzhalter: {YEAR}, {MONTH}, {SEQ:04d}. Beispiel: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Umsatz-Kacheln (30 / 90 / 365 Tage)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Kachel offene Zahlungen"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Angebots-Pipeline (nach Status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Rechnungs-Pipeline (nach Status)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Mich bei jeder einzelnen Unterschrift benachrichtigen (nicht erst, wenn alle unterzeichnet haben)"
@@ -15704,5 +15690,49 @@
     },
     "featureTitle": "Bildnutzungslizenzen",
     "featureDescription": "Ermöglichen Sie Geschäftskunden, individuelle Bildnutzungslizenzen direkt aus Galerien anzufragen, erstellen Sie Angebote, frieren Sie Lizenzbedingungen ein und stellen Sie PDF-Bestätigungen bereit."
+  },
+  "adminLayout": {
+    "customize": "Anpassen",
+    "title": "Menü und Dashboard anpassen",
+    "subtitle": "Legen Sie nach oben, was Sie am häufigsten brauchen, und blenden Sie den Rest aus.",
+    "scope": "Welche Anordnung",
+    "scopeOwn": "Meine Anordnung",
+    "scopeOwnHint": "Nur Sie sehen sie.",
+    "scopeDefault": "Standard für alle",
+    "scopeDefaultHint": "Für alle Admins ohne eigene Anordnung.",
+    "ownWins": "Sie haben eine eigene Anordnung. Änderungen hier erscheinen deshalb nicht in Ihrem Menü oder Dashboard.",
+    "menuTab": "Menü",
+    "reset": "Auf Standard zurücksetzen",
+    "resetOwnConfirm": "Ihr Menü und Dashboard werden auf den Standard zurückgesetzt. Ihre eigene Anordnung wird gelöscht.",
+    "resetDefaultConfirm": "Standardmenü und Standard-Dashboard werden auf den Auslieferungszustand von PicPeak zurückgesetzt. Admins mit eigener Anordnung behalten ihre.",
+    "resetDone": "Anordnung zurückgesetzt",
+    "saved": "Anordnung gespeichert",
+    "saveFailed": "Anordnung konnte nicht gespeichert werden",
+    "mainMenu": "Hauptmenü",
+    "mainMenuHint": "Zum Sortieren ziehen, mit dem Auge ausblenden. Ausgeblendete Seiten öffnen sich weiterhin über die Suche und über Links.",
+    "sections": "Seiten je Bereich",
+    "sectionsHint": "Ein Bereich öffnet sich mit seiner obersten Seite. Angeheftete Seiten stehen zusätzlich im Hauptmenü.",
+    "sectionEmpty": "Nicht sichtbar: Alle Seiten sind ausgeblendet",
+    "alwaysShown": "Immer sichtbar",
+    "show": "Einblenden",
+    "hide": "Ausblenden",
+    "showItem": "„{{name}}“ anzeigen",
+    "pin": "Ans Hauptmenü anheften",
+    "unpin": "Aus dem Hauptmenü entfernen",
+    "pinItem": "„{{name}}“ ans Hauptmenü anheften",
+    "library": "Elemente hinzufügen",
+    "libraryEmpty": "Alles, was Sie nutzen können, ist auf Ihrem Dashboard. Entfernte Elemente finden Sie hier wieder.",
+    "addItem": "„{{name}}“ zum Dashboard hinzufügen",
+    "remove": "Vom Dashboard entfernen",
+    "removeItem": "„{{name}}“ vom Dashboard entfernen",
+    "conditional": "Nur sichtbar, wenn etwas ansteht",
+    "dashboardEmpty": "Ihr Dashboard ist gerade leer",
+    "dashboardEmptyHint": "Wählen Sie, was Sie hier sehen möchten.",
+    "dnd": {
+      "picked": "„{{name}}“ aufgenommen, Position {{position}} von {{total}}.",
+      "over": "„{{name}}“ über Position {{position}} von {{total}}.",
+      "dropped": "„{{name}}“ an Position {{position}} von {{total}} abgelegt.",
+      "cancelled": "Verschieben abgebrochen, „{{name}}“ ist wieder an seinem Platz."
+    }
   }
 }

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import clsx from 'clsx';
 import { Card } from '../../../components/common';
 import { useTranslation } from 'react-i18next';
-import { adminNavigation } from '../../../components/admin/AdminSidebar';
+import { adminNavigation } from '../../../components/admin/adminNavigation';
 import type { FeatureFlags } from '../../../contexts/FeatureFlagsContext';
 
 interface PreviewItem {
@@ -21,7 +21,7 @@ interface SidebarPreviewProps {
  * staged (unsaved) feature flags. Items in green (primary tint) are
  * controlled by toggles above; greyscale items are unconditional.
  *
- * Derived from AdminSidebar's own `adminNavigation` declaration so every
+ * Derived from the sidebar's `adminNavigation` declaration so every
  * feature-gated entry is covered automatically — the previous hand-kept
  * copy had drifted to 2 of the gates (QA J.14). Permissions are
  * deliberately NOT applied here: the preview answers "what do these flags

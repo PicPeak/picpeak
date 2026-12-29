@@ -9462,8 +9462,6 @@
       "installmentDefaults": "Privzeti sprožilci obrokov",
       "contracts": "Pogodbe",
       "quotesTos": "Korak Pogoji uporabe / AGB",
-      "dashboardOverview": "Pregled CRM na nadzorni plošči",
-      "dashboardOverviewHint": "Skrij ploščice pregleda CRM na skrbniški nadzorni plošči. Privzeto so prikazane vse; odstranite kljukico, da jih skrijete.",
       "documents": "Dokumenti stranke",
       "documentsHint": "Dokumenti, izmenjani s strankami v njihovem portalu. Dokumenti, ki jih naložijo stranke, jim niso na voljo, dokler jih ne pregledate."
     },
@@ -9597,18 +9595,6 @@
     "crm_contracts_number_format": {
       "label": "Oblika številke pogodbe",
       "help": "Podprti žetoni: {YEAR}, {MONTH}, {SEQ:04d}. Primer: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Ploščice prihodkov (30 / 90 / 365 dni)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Ploščica odprtih plačil"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Tok ponudb (po stanju)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Tok računov (po stanju)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Pošlji mi e-pošto vsakič, ko nekdo podpiše (ne šele, ko podpišejo vsi)"
@@ -11416,5 +11402,49 @@
     },
     "featureTitle": "Licence za uporabo slik",
     "featureDescription": "Omogočite poslovnim strankam, da iz galerij zahtevajo prilagojene licence za uporabo slik, pripravite ponudbe, zamrznite pogoje in ponudite PDF-potrdila."
+  },
+  "adminLayout": {
+    "customize": "Prilagodi",
+    "title": "Prilagodi meni in nadzorno ploščo",
+    "subtitle": "Na vrh postavite, kar najpogosteje uporabljate, in skrijte, česar ne potrebujete.",
+    "scope": "Katera razporeditev",
+    "scopeOwn": "Moja razporeditev",
+    "scopeOwnHint": "Vidite jo samo vi.",
+    "scopeDefault": "Privzeto za vse",
+    "scopeDefaultHint": "Za vsakega skrbnika brez lastne razporeditve.",
+    "ownWins": "Imate lastno razporeditev, zato se spremembe tukaj ne pokažejo v vašem meniju ali na vaši nadzorni plošči.",
+    "menuTab": "Meni",
+    "reset": "Ponastavi na privzeto",
+    "resetOwnConfirm": "Vaš meni in nadzorna plošča se vrneta na privzeto. Vaša lastna razporeditev se izbriše.",
+    "resetDefaultConfirm": "Privzeti meni in nadzorna plošča se vrneta v izvorno stanje PicPeak. Skrbniki z lastno razporeditvijo jo obdržijo.",
+    "resetDone": "Razporeditev ponastavljena",
+    "saved": "Razporeditev shranjena",
+    "saveFailed": "Razporeditve ni bilo mogoče shraniti",
+    "mainMenu": "Glavni meni",
+    "mainMenuHint": "Povlecite za razvrščanje, z očesom skrijte. Skrita stran se še vedno odpre iz iskanja in prek povezav.",
+    "sections": "Strani v posameznem razdelku",
+    "sectionsHint": "Razdelek se odpre na najvišji strani. Pripnite stran, da jo imate tudi v glavnem meniju.",
+    "sectionEmpty": "Ni prikazano: vse strani so skrite",
+    "alwaysShown": "Vedno prikazano",
+    "show": "Prikaži",
+    "hide": "Skrij",
+    "showItem": "Prikaži »{{name}}«",
+    "pin": "Pripni v glavni meni",
+    "unpin": "Odstrani iz glavnega menija",
+    "pinItem": "Pripni »{{name}}« v glavni meni",
+    "library": "Dodaj elemente",
+    "libraryEmpty": "Vse, kar lahko uporabljate, je na vaši nadzorni plošči. Odstranjeni elementi se hranijo tukaj.",
+    "addItem": "Dodaj »{{name}}« na nadzorno ploščo",
+    "remove": "Odstrani z nadzorne plošče",
+    "removeItem": "Odstrani »{{name}}« z nadzorne plošče",
+    "conditional": "Prikazano le, ko kaj čaka",
+    "dashboardEmpty": "Na vaši nadzorni plošči trenutno ni ničesar",
+    "dashboardEmptyHint": "Izberite, kaj želite videti tukaj.",
+    "dnd": {
+      "picked": "»{{name}}« izbran, položaj {{position}} od {{total}}.",
+      "over": "»{{name}}« nad položajem {{position}} od {{total}}.",
+      "dropped": "»{{name}}« spuščen na položaj {{position}} od {{total}}.",
+      "cancelled": "Premik preklican, »{{name}}« je spet na svojem mestu."
+    }
   }
 }

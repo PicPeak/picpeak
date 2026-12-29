@@ -63,6 +63,7 @@ const CalendarPage = lazy(() => import('./pages/admin/clients/CalendarPage').the
 const ContractTemplateEditorPage = lazy(() => import('./pages/admin/contracts/ContractTemplateEditorPage').then((m) => ({ default: m.ContractTemplateEditorPage })));
 const WebsiteBuilderPage = lazy(() => import('./features/website/WebsiteBuilderPage').then((m) => ({ default: m.WebsiteBuilderPage })));
 const AlbumDraftEditorPage = lazy(() => import('./features/album-drafts/AlbumDraftEditorPage').then((m) => ({ default: m.AlbumDraftEditorPage })));
+const CustomizePage = lazy(() => import('./pages/admin/customize/CustomizePage').then((m) => ({ default: m.CustomizePage })));
 const MessagesPage = lazy(() => import('./pages/admin/messages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 import { QuoteResponsePage } from './pages/public/QuoteResponsePage';
 import { ContractResponsePage, ContractSigningSessionPage } from './pages/public/ContractResponsePage';
@@ -276,6 +277,11 @@ const router = createBrowserRouter(
       {displayRoute}
       <Route element={<AdminLayout />}>
         <Route path="dashboard" element={<AdminDashboard />} />
+        <Route path="customize" element={
+          <Suspense fallback={<Loading />}>
+            <CustomizePage />
+          </Suspense>
+        } />
         <Route path="events" element={<EventsListPage />} />
         <Route path="events/new" element={<CreateEventPage />} />
         <Route path="events/:id" element={<EventDetailsPage />} />

@@ -12172,8 +12172,6 @@
       "installmentDefaults": "Domyślne wyzwalacze rat",
       "contracts": "Umowy",
       "quotesTos": "Krok regulaminu / OWU",
-      "dashboardOverview": "Przegląd CRM w panelu",
-      "dashboardOverviewHint": "Ukryj kafelki przeglądu CRM w panelu administratora. Domyślnie wyświetlane są wszystkie; odznacz, aby ukryć.",
       "documents": "Dokumenty klientów",
       "documentsHint": "Dokumenty wymieniane z klientami w ich portalu. Pliki przesłane przez klientów są dla nich niedostępne do czasu sprawdzenia.",
       "portalInvitations": "Zaproszenia do portalu klienta",
@@ -12309,18 +12307,6 @@
     "crm_contracts_number_format": {
       "label": "Format numeru umowy",
       "help": "Obsługiwane znaczniki: {YEAR}, {MONTH}, {SEQ:04d}. Przykład: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Kafelki przychodów (30 / 90 / 365 dni)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Kafelek zaległych płatności"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Lejek ofert (według statusu)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Lejek faktur (według statusu)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Wysyłaj mi e-mail przy każdym podpisie (nie tylko, gdy podpiszą wszyscy)"
@@ -15663,5 +15649,49 @@
     },
     "featureTitle": "Licencje na wykorzystanie zdjęć",
     "featureDescription": "Pozwól klientom komercyjnym składać wnioski o indywidualne licencje na wykorzystanie zdjęć z galerii, wyceniaj je, utrwalaj warunki i udostępniaj potwierdzenia PDF."
+  },
+  "adminLayout": {
+    "customize": "Dostosuj",
+    "title": "Dostosuj menu i panel",
+    "subtitle": "Umieść na górze to, czego używasz najczęściej, i ukryj to, czego nie potrzebujesz.",
+    "scope": "Który układ",
+    "scopeOwn": "Mój układ",
+    "scopeOwnHint": "Widzisz go tylko Ty.",
+    "scopeDefault": "Domyślny dla wszystkich",
+    "scopeDefaultHint": "Dla każdego administratora bez własnego układu.",
+    "ownWins": "Masz własny układ, więc zmiany tutaj nie pojawią się w Twoim menu ani panelu.",
+    "menuTab": "Menu",
+    "reset": "Przywróć domyślne",
+    "resetOwnConfirm": "Twoje menu i panel wrócą do układu domyślnego. Twój własny układ zostanie usunięty.",
+    "resetDefaultConfirm": "Domyślne menu i panel wrócą do stanu fabrycznego PicPeak. Administratorzy z własnym układem zachowają go.",
+    "resetDone": "Układ przywrócony",
+    "saved": "Układ zapisany",
+    "saveFailed": "Nie udało się zapisać układu",
+    "mainMenu": "Menu główne",
+    "mainMenuHint": "Przeciągnij, aby posortować, użyj oka, aby ukryć. Ukryta strona nadal otwiera się z wyszukiwania i z linków.",
+    "sections": "Strony w każdej sekcji",
+    "sectionsHint": "Sekcja otwiera się na najwyższej stronie. Przypnij stronę, aby mieć ją także w menu głównym.",
+    "sectionEmpty": "Niewidoczne: wszystkie strony są ukryte",
+    "alwaysShown": "Zawsze widoczne",
+    "show": "Pokaż",
+    "hide": "Ukryj",
+    "showItem": "Pokaż „{{name}}”",
+    "pin": "Przypnij do menu głównego",
+    "unpin": "Usuń z menu głównego",
+    "pinItem": "Przypnij „{{name}}” do menu głównego",
+    "library": "Dodaj elementy",
+    "libraryEmpty": "Wszystko, czego możesz używać, jest w Twoim panelu. Usunięte elementy znajdziesz tutaj.",
+    "addItem": "Dodaj „{{name}}” do panelu",
+    "remove": "Usuń z panelu",
+    "removeItem": "Usuń „{{name}}” z panelu",
+    "conditional": "Widoczne tylko wtedy, gdy coś czeka",
+    "dashboardEmpty": "Twój panel jest teraz pusty",
+    "dashboardEmptyHint": "Wybierz, co chcesz tu widzieć.",
+    "dnd": {
+      "picked": "Podniesiono „{{name}}”, pozycja {{position}} z {{total}}.",
+      "over": "„{{name}}” nad pozycją {{position}} z {{total}}.",
+      "dropped": "Upuszczono „{{name}}” na pozycji {{position}} z {{total}}.",
+      "cancelled": "Anulowano przenoszenie, „{{name}}” wraca na swoje miejsce."
+    }
   }
 }

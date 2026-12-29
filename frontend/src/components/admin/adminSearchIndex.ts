@@ -8,14 +8,15 @@
  */
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { LucideIcon } from 'lucide-react';
+import { SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { usePermissions } from '../../contexts/PermissionsContext';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import {
   settingsTabHref,
   useSettingsNavGroups,
 } from '../../features/settings/settingsNav';
-import { adminNavigation, navItemAllowed, SECTION_PATHS } from './AdminSidebar';
+import { adminNavigation, navItemAllowed, SECTION_PATHS } from './adminNavigation';
+import { CUSTOMIZE_PATH } from './adminLayout/layout';
 import { useSharingNavItems } from './sharingNav';
 import { useAutomationNavItems } from './AutomationLayout';
 import { useClientsNavItems } from './ClientsLayout';
@@ -63,6 +64,15 @@ export function useAdminSearchIndex(): AdminSearchEntry[] {
         group: pages,
       });
     }
+
+    // In the account menu, not in the side menu: found here all the same.
+    entries.push({
+      key: 'customize',
+      label: t('adminLayout.title', 'Customize menu and dashboard'),
+      href: CUSTOMIZE_PATH,
+      icon: SlidersHorizontal,
+      group: pages,
+    });
 
     /**
      * Add a section's sub-pages — but only if this admin may enter the

@@ -40,6 +40,10 @@ vi.mock('../../../services/settings.service', () => ({
   settingsService: { getStorageInfo: vi.fn().mockResolvedValue(undefined), formatBytes: () => '0 B' },
 }));
 vi.mock('../VersionInfo', () => ({ VersionInfo: () => null }));
+// No saved layout: the menu everyone has until they arrange their own.
+vi.mock('../adminLayout/useStoredLayouts', () => ({
+  useStoredLayouts: () => ({ layouts: { own: null, default: null }, isPending: false, isError: false, store: () => {} }),
+}));
 
 import { AdminSidebar } from '../AdminSidebar';
 import adminLayoutSource from '../AdminLayout.tsx?raw';

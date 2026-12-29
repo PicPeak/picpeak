@@ -11950,8 +11950,6 @@
       "installmentDefaults": "Default installment triggers",
       "contracts": "Contracts",
       "quotesTos": "Terms of Service / AGB step",
-      "dashboardOverview": "Dashboard CRM overview",
-      "dashboardOverviewHint": "Hide CRM overview tiles on the admin dashboard. All tiles render by default; uncheck to hide.",
       "documents": "Customer documents",
       "documentsHint": "Documents exchanged with customers in their portal. Customer uploads stay unavailable to them until reviewed.",
       "portalInvitations": "Customer portal invitations",
@@ -12087,18 +12085,6 @@
     "crm_contracts_number_format": {
       "label": "Contract number format",
       "help": "Supported tokens: {YEAR}, {MONTH}, {SEQ:04d}. Example: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Revenue tiles (30 / 90 / 365 days)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Outstanding payments tile"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Quotes pipeline (per-status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Invoices pipeline (per-status)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Email me every time a signer signs (not only when everyone has)"
@@ -15739,5 +15725,49 @@
     },
     "featureTitle": "Image usage licences",
     "featureDescription": "Let commercial clients request custom image usage licences from galleries, quote them, freeze terms, and download PDF confirmations."
+  },
+  "adminLayout": {
+    "customize": "Customize",
+    "title": "Customize menu and dashboard",
+    "subtitle": "Put what you use most on top and hide what you do not need.",
+    "scope": "Which layout",
+    "scopeOwn": "My layout",
+    "scopeOwnHint": "Only you see it.",
+    "scopeDefault": "Default for everyone",
+    "scopeDefaultHint": "For every admin without a layout of their own.",
+    "ownWins": "You have a layout of your own, so changes here do not show in your menu or dashboard.",
+    "menuTab": "Menu",
+    "reset": "Reset to default",
+    "resetOwnConfirm": "Your menu and dashboard go back to the default. Your own arrangement is deleted.",
+    "resetDefaultConfirm": "The default menu and dashboard go back to how PicPeak ships them. Admins with a layout of their own keep it.",
+    "resetDone": "Layout reset",
+    "saved": "Layout saved",
+    "saveFailed": "Could not save the layout",
+    "mainMenu": "Main menu",
+    "mainMenuHint": "Drag to sort, use the eye to hide. A hidden page still opens from search and from links.",
+    "sections": "Pages in each section",
+    "sectionsHint": "A section opens on its topmost page. Pin a page to have it in the main menu as well.",
+    "sectionEmpty": "Not shown: all its pages are hidden",
+    "alwaysShown": "Always shown",
+    "show": "Show",
+    "hide": "Hide",
+    "showItem": "Show “{{name}}”",
+    "pin": "Pin to the main menu",
+    "unpin": "Remove from the main menu",
+    "pinItem": "Pin “{{name}}” to the main menu",
+    "library": "Add items",
+    "libraryEmpty": "Everything you can use is on your dashboard. Items you remove are kept here.",
+    "addItem": "Add “{{name}}” to the dashboard",
+    "remove": "Remove from the dashboard",
+    "removeItem": "Remove “{{name}}” from the dashboard",
+    "conditional": "Only shown when something is waiting",
+    "dashboardEmpty": "Nothing on your dashboard right now",
+    "dashboardEmptyHint": "Choose what you want to see here.",
+    "dnd": {
+      "picked": "“{{name}}” picked up, position {{position}} of {{total}}.",
+      "over": "“{{name}}” over position {{position}} of {{total}}.",
+      "dropped": "“{{name}}” dropped at position {{position}} of {{total}}.",
+      "cancelled": "Move cancelled, “{{name}}” is back in its place."
+    }
   }
 }
