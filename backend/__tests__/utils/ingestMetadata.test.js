@@ -114,9 +114,25 @@ describe('utils/ingestMetadata', () => {
     jest.restoreAllMocks();
   });
 
-  test('reads EXIF, capture date/wall clock, and XMP/EXIF credit in a single exifr.parse call', async () => {
-    const file = path.join(tmpDir, 'single-open.jpg');
-    await fsp.writeFile(file, await buildSampleJpeg({ withXmp: true }));
+  test('reads EXIF, capture date/wall clock, and IFD0 Artist in a single exifr.parse call', async () => {
+    const base = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    })
+      .withExif({
+        IFD0: { Make: 'Canon', Model: 'EOS R5', Artist: 'IFD0 Artist', Copyright: '© 2025 Jane Doe' },
+        IFD2: {
+          DateTimeOriginal: '2025:04:10 14:30:00',
+          OffsetTimeOriginal: '+02:00',
+          ISOSpeedRatings: '400',
+          FNumber: '2.8',
+          ExposureTime: '1/250',
+          FocalLength: '50',
+        },
+      })
+      .jpeg()
+      .toBuffer();
+    const file = path.join(tmpDir, 'single-open-artist.jpg');
+    await fsp.writeFile(file, base);
 
     const parseSpy = jest.spyOn(exifr, 'parse');
     const meta = await readIngestMetadata(file);
@@ -131,8 +147,51 @@ describe('utils/ingestMetadata', () => {
     });
     expect(meta.capture.capturedAt).toBeInstanceOf(Date);
     expect(meta.capture.wall).toBe('2025-04-10T14:30:00+02:00');
-    // XMP dc:creator wins over Copyright
-    expect(meta.credit).toEqual({ credit_name: 'XMP Creator', credit_source: 'exif' });
+    expect(meta.credit).toEqual({ credit_name: 'IFD0 Artist', credit_source: 'exif' });
+  });
+
+  test('does not bleed XMP make/lens/dates into exif_json or capture when reading XMP credit', async () => {
+    // Plain JPEG with NO EXIF block, only XMP carrying tiff:Make, exifEX:LensModel,
+    // exif:DateTimeOriginal (+01:00), xmp:CreateDate, and dc:creator.
+    const plain = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    }).jpeg().toBuffer();
+    const xmp = '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+      + '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+      + '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+      + '<rdf:Description'
+      + ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+      + ' xmlns:tiff="http://ns.adobe.com/tiff/1.0/"'
+      + ' xmlns:exif="http://ns.adobe.com/exif/1.0/"'
+      + ' xmlns:exifEX="http://cipa.jp/exif/1.0/"'
+      + ' xmlns:xmp="http://ns.adobe.com/xap/1.0/"'
+      + ' tiff:Make="XmpMake"'
+      + ' exifEX:LensModel="XmpLens"'
+      + ' exif:DateTimeOriginal="2025-04-10T14:30:00+01:00"'
+      + ' xmp:CreateDate="2025-04-10T14:30:00+01:00">'
+      + '<dc:creator><rdf:Seq><rdf:li>XMP Creator</rdf:li></rdf:Seq></dc:creator>'
+      + '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+    const hdr = Buffer.from('http://ns.adobe.com/xap/1.0/\0', 'latin1');
+    const body = Buffer.concat([hdr, Buffer.from(xmp, 'utf8')]);
+    const app1 = Buffer.alloc(4 + body.length);
+    app1[0] = 0xff;
+    app1[1] = 0xe1;
+    app1.writeUInt16BE(2 + body.length, 2);
+    body.copy(app1, 4);
+    const file = path.join(tmpDir, 'xmp-no-bleed.jpg');
+    await fsp.writeFile(file, Buffer.concat([plain.subarray(0, 2), app1, plain.subarray(2)]));
+
+    const adminMeta = await readIngestMetadata(file, { uploadedBy: 'admin' });
+    const guestMeta = await readIngestMetadata(file, { uploadedBy: 'guest' });
+
+    // XMP must NOT bleed into exif_json or capture, regardless of uploader
+    expect(JSON.parse(adminMeta.exif.exif_json)).toEqual({});
+    expect(adminMeta.capture).toEqual({ capturedAt: null, wall: null });
+    expect(guestMeta.exif).toEqual(adminMeta.exif);
+    expect(guestMeta.capture).toEqual(adminMeta.capture);
+    // Admin still gets XMP dc:creator credit; guest does not
+    expect(adminMeta.credit).toEqual({ credit_name: 'XMP Creator', credit_source: 'exif' });
+    expect(guestMeta.credit).toEqual({});
   });
 
   test('finds EXIF behind >64 KiB leading APP2 segments (issue #2617)', async () => {

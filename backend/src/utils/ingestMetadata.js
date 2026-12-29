@@ -11,6 +11,7 @@
  */
 
 const path = require('path');
+const exifr = require('exifr');
 const logger = require('./logger');
 const { parseExif, normalizeExif } = require('../services/photoExif');
 
@@ -99,6 +100,10 @@ async function readIngestMetadata(localPath, {
     return { exif: {}, capture: null, credit: {} };
   }
 
+  // Keep xmp: false on the EXIF/capture pass: exifr merges XMP exif:/tiff:/xmp:
+  // namespaces into the same keys even with mergeOutput: false, which would
+  // cause XMP lens/make/dates to bleed into exif_json and captured_at whenever
+  // credit is requested.
   const options = {
     tiff: true,
     ifd0: true,
@@ -106,7 +111,7 @@ async function readIngestMetadata(localPath, {
     gps: false,
     interop: false,
     ifd1: false,
-    xmp: Boolean(wantsExifCredit),
+    xmp: false,
     iptc: false,
     icc: false,
     jfif: false,
@@ -146,7 +151,34 @@ async function readIngestMetadata(localPath, {
   const capture = readCapture ? captureFromExif(raw) : null;
   let credit = {};
   if (wantsExifCredit) {
-    const name = creditFromMetadata(raw);
+    // Credit precedence (#1561): Artist (IFD0) -> XMP dc:creator -> Copyright (IFD0).
+    // Only parse XMP when IFD0 Artist did not already supply a valid credit name.
+    let name = raw ? creditFromMetadata({ Artist: raw.Artist }) : null;
+    if (!name) {
+      let xmpRaw = null;
+      try {
+        xmpRaw = await exifr.parse(localPath, {
+          tiff: false,
+          ifd0: false,
+          exif: false,
+          gps: false,
+          interop: false,
+          ifd1: false,
+          xmp: true,
+          iptc: false,
+          icc: false,
+          jfif: false,
+          ihdr: false,
+          reviveValues: false,
+        });
+      } catch (error) {
+        logger.debug(`Could not read XMP credit from ${path.basename(String(localPath))}: ${error.message}`);
+      }
+      name = creditFromMetadata({
+        creator: xmpRaw && xmpRaw.creator,
+        Copyright: raw && raw.Copyright,
+      });
+    }
     credit = name ? { credit_name: name, credit_source: 'exif' } : {};
   }
   return { exif, capture, credit };
