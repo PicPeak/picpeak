@@ -17,6 +17,9 @@ jest.mock('../../src/services/mediaAttemptService', () => ({
   dropSuperseded: jest.fn(async () => {}),
 }));
 jest.mock('../../src/services/publicUploadQuota', () => ({ processingComplete: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../src/utils/ingestMetadata', () => ({
+  readIngestMetadata: jest.fn(async () => ({ exif: {}, capture: null, credit: {} })),
+}));
 
 jest.mock('../../src/database/db', () => {
   const recorded = { whereCalls: [], updateCalls: [] };
@@ -180,7 +183,12 @@ describe('photoProcessor.processPhoto', () => {
     });
     dbModule.__setEvent({ id: 5, slug: 'wedding', event_name: 'Wedding' });
 
-    imageProcessor.extractCapture.mockResolvedValueOnce({ capturedAt: '2026-04-25T12:00:00Z', wall: '2026-04-25T14:00:00' });
+    const { readIngestMetadata } = require('../../src/utils/ingestMetadata');
+    readIngestMetadata.mockResolvedValueOnce({
+      exif: { exif_json: '{"make":"Canon"}' },
+      capture: { capturedAt: '2026-04-25T12:00:00Z', wall: '2026-04-25T14:00:00' },
+      credit: {},
+    });
     imageProcessor.generateThumbnail.mockResolvedValueOnce('thumbnails/thumb_wedding-001.jpg');
 
     const { processPhoto } = require('../../src/services/photoProcessor');

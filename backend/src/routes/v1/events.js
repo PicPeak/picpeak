@@ -46,7 +46,6 @@ const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
 const {
   generateThumbnail,
   withProcessableImage,
-  extractCapture,
   captureWallColumn,
   ensurePreviewImage,
   ensurePreviewImageAtWidth,
@@ -862,15 +861,13 @@ async function handleV1PhotoUpload(req, res) {
         if (require('../../services/imageResourcePolicy').isResourceError(error)) throw error;
       }
 
-      // Credit from EXIF (#1561), read before the temp file is moved away.
-      credit = await require('../../services/photoCredit').resolveCredit({ localPath: tempPath });
-      // Camera details (issue 1733, D1), from the same temp file.
-      exif = await require('../../services/photoExif').exifColumn(tempPath);
-      // Capture date, for the same reason: the worker never runs for this row.
-      // With the camera's own clock (issue 2305).
-      const capture = await extractCapture(tempPath);
-      capturedAt = capture ? capture.capturedAt : null;
-      captureWall = captureWallColumn(capture);
+      // Credit (#1561), camera details (#1733), and capture date/wall clock
+      // (#2305) read in one pass before the temp file moves.
+      const meta = await require('../../utils/ingestMetadata').readIngestMetadata(tempPath, { isVideo: false });
+      credit = meta.credit;
+      exif = meta.exif;
+      capturedAt = meta.capture ? meta.capture.capturedAt : null;
+      captureWall = captureWallColumn(meta.capture);
 
       try {
         const processable = await withProcessableImage(tempPath, req.file.originalname);

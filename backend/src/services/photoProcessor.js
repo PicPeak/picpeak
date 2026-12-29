@@ -1,8 +1,8 @@
 const path = require('path');
 const fs = require('fs').promises;
 const { db } = require('../database/db');
-const { generateThumbnail, generateVideoPlaceholder, extractCaptureDate, extractCapture, captureWallColumn, withLocalCopy, withProcessableImage, orientedDimensions } = require('./imageProcessor');
-const { exifColumn } = require('./photoExif');
+const { generateThumbnail, generateVideoPlaceholder, extractCaptureDate, captureWallColumn, withLocalCopy, withProcessableImage, orientedDimensions } = require('./imageProcessor');
+const { readIngestMetadata } = require('../utils/ingestMetadata');
 const { generatePhotoFilename } = require('../utils/filenameSanitizer');
 const { processUploadedVideo, extractVideoMetadata, isVideoMimeType, posterFrameError } = require('./videoProcessor');
 const { getStorage } = require('./storage');
@@ -11,7 +11,7 @@ const logger = require('../utils/logger');
 const uploadQuota = require('./publicUploadQuota');
 const { countEventPhotos, insertPhotoWithinCap, photoCapError, photoCapOf } = require('./photoCap');
 const { claimPromotion } = require('./watchFolderClaims');
-const { resolveCredit, creditOpenForExif, settleGuestCredit } = require('./photoCredit');
+const { creditOpenForExif, settleGuestCredit } = require('./photoCredit');
 const imageAdmission = require('./imageWorkAdmission');
 const { isResourceError, describe: describeImageError } = require('./imageResourcePolicy');
 const { sha256File } = require('./photoDuplicates');
@@ -198,18 +198,12 @@ async function processUploadedPhotos(files, eventId, uploadedBy = 'admin', categ
         }
       }
 
-      // Credit (#1561), read from the temp file before it is moved.
-      const credit = await resolveCredit({ uploadedBy, localPath: tempPath, isVideo });
+      // Credit (#1561), camera details (#1733), and capture date/wall clock
+      // (#1976, #2305) read in one pass before the temp file moves.
+      const { credit, exif, capture } = await readIngestMetadata(tempPath, { uploadedBy, isVideo });
       // Content hash (issue 1733, C2), likewise before the move; the chunked
       // route has already computed it for its duplicate check.
       const contentSha256 = file.contentSha256 || await sha256File(tempPath);
-      // Camera details (issue 1733, D1), from the same temp file: this path
-      // completes the row itself, so the worker never reads them.
-      const exif = isVideo ? {} : await exifColumn(tempPath);
-      // Capture date (issue 1976), for the same reason; images only, as in
-      // the worker.
-      // With the camera's own clock (issue 2305).
-      const capture = isVideo ? null : await extractCapture(tempPath);
       const capturedAt = capture ? capture.capturedAt : null;
 
       // Now upload the original through the storage backend and remove the
@@ -694,27 +688,28 @@ async function processPhoto(photoId) {
     : (fn) => fn(resolvePhotoFilePath(event, photo));
   let exifCredit = null;
   await withSource(async (localPath) => {
-    // Credit (#1561): admin uploads only. A guest upload already carries the
-    // guest's name (or deliberately none), and a manual credit is final.
-    if (!isVideo && creditOpenForExif(photo)) {
-      exifCredit = (await resolveCredit({ localPath })).credit_name || null;
-    }
-
-    // The camera's own clock too (issue 2305): also for a guest upload
-    // dated from the browser, so the backfill need not open it again.
-    if ((!photo.captured_at || photo.captured_at_wall == null) && !isVideo) {
+    // Single-open read for whichever of credit, capture date/wall clock, and
+    // camera EXIF this row still needs (issues 1561, 1733, 2305).
+    const needsCredit = !isVideo && creditOpenForExif(photo);
+    const needsCapture = (!photo.captured_at || photo.captured_at_wall == null) && !isVideo;
+    const needsExif = !photo.exif_json && !isVideo;
+    if (needsCredit || needsCapture || needsExif) {
       try {
-        const capture = await extractCapture(localPath);
-        if (!photo.captured_at && capture && capture.capturedAt) updateData.captured_at = capture.capturedAt;
-        if (photo.captured_at_wall == null) Object.assign(updateData, captureWallColumn(capture));
+        const meta = await readIngestMetadata(localPath, {
+          isVideo,
+          readCredit: needsCredit,
+          readCapture: needsCapture,
+          readExif: needsExif,
+        });
+        if (needsCredit) exifCredit = meta.credit?.credit_name || null;
+        if (needsCapture) {
+          if (!photo.captured_at && meta.capture && meta.capture.capturedAt) updateData.captured_at = meta.capture.capturedAt;
+          if (photo.captured_at_wall == null) Object.assign(updateData, captureWallColumn(meta.capture));
+        }
+        if (needsExif) Object.assign(updateData, meta.exif);
       } catch (e) {
         logger.warn(`processPhoto: EXIF extraction failed for ${photoId}`, { error: e.message });
       }
-    }
-
-    // Camera details (issue 1733, D1), from the same original.
-    if (!photo.exif_json && !isVideo) {
-      Object.assign(updateData, await exifColumn(localPath));
     }
 
     if (isVideo) {

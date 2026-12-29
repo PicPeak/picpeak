@@ -13,7 +13,7 @@ const { isResourceError } = require('./imageResourcePolicy');
 const { db } = require('../database/db');
 const { livePhotos } = require('../utils/photoVisibility');
 const {
-  generateThumbnail, extractCapture, captureWallColumn, withProcessableImage,
+  generateThumbnail, captureWallColumn, withProcessableImage,
   deleteThumbnailTiers, deletePreviewTiers,
 } = require('./imageProcessor');
 const { processUploadedVideo, extractVideoMetadata, posterFrameError } = require('./videoProcessor');
@@ -21,8 +21,7 @@ const { generatePhotoFilename } = require('../utils/filenameSanitizer');
 const watermarkService = require('./watermarkService');
 const { getStorage } = require('./storage');
 const { resolvePhotoStorageKey } = require('./photoResolver');
-const { resolveCredit } = require('./photoCredit');
-const { exifColumn } = require('./photoExif');
+const { readIngestMetadata } = require('../utils/ingestMetadata');
 const logger = require('../utils/logger');
 const uploadQuota = require('./publicUploadQuota');
 const { claimPromotion } = require('./watchFolderClaims');
@@ -287,32 +286,33 @@ async function replacePhoto(existingPhoto, newFileTempPath, { originalFilename, 
     storage = getStorage();
 
     // Sharp/EXIF need a local file. The temp file from multer still satisfies
-    // that — we read metadata before uploading the original to storage.
+    // that — we read capture date/wall clock, EXIF, and automatic credit in one
+    // pass before uploading the original to storage.
+    const isVideoReplacement = !!mimeType?.startsWith('video/');
+    const needsAutoCredit = existingPhoto.uploaded_by !== 'guest'
+      && (!existingPhoto.credit_source || existingPhoto.credit_source === 'exif');
     let capturedAt = null;
     let captureWall = {};
+    let exif = {};
+    let autoCredit = null;
     try {
-      // With the camera's own clock (issue 2305).
-      const capture = await extractCapture(newFileTempPath);
-      capturedAt = capture ? capture.capturedAt : null;
-      captureWall = captureWallColumn(capture);
+      const meta = await readIngestMetadata(newFileTempPath, {
+        isVideo: isVideoReplacement,
+        readCredit: needsAutoCredit,
+        readExif: !isVideoReplacement,
+        readCapture: !isVideoReplacement,
+      });
+      capturedAt = meta.capture ? meta.capture.capturedAt : null;
+      captureWall = captureWallColumn(meta.capture);
+      exif = isVideoReplacement ? {} : meta.exif;
+      autoCredit = needsAutoCredit ? meta.credit : null;
     } catch {
-      // No EXIF — keep null
+      // No EXIF — keep defaults
     }
 
     const stats = await fsp.stat(newFileTempPath);
     // The row now holds other bytes: its content hash follows (issue 1733, C2).
     const contentSha256 = await require('./photoDuplicates').sha256File(newFileTempPath);
-
-    // Credit (#1561): an automatic one describes the file, so the new file's
-    // EXIF replaces it. Guest and manual credits are decisions about the
-    // photo and stay.
-    const isVideoReplacement = !!mimeType?.startsWith('video/');
-    // Read while the temp file is still here, like the date above.
-    const exif = isVideoReplacement ? {} : await exifColumn(newFileTempPath);
-    const autoCredit = existingPhoto.uploaded_by !== 'guest'
-      && (!existingPhoto.credit_source || existingPhoto.credit_source === 'exif')
-      ? await resolveCredit({ localPath: newFileTempPath, isVideo: isVideoReplacement })
-      : null;
 
     // RAW/DNG isn't sharp-decodable — extract the embedded JPEG preview first
     // (pass-through for ordinary images), then measure + thumbnail that. Mirrors
