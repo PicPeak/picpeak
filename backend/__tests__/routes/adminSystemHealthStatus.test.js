@@ -7,6 +7,7 @@ jest.mock('../../src/middleware/auth', () => ({
 }));
 jest.mock('../../src/middleware/permissions', () => ({
   requirePermission: () => (req, res, next) => (req.headers['x-denied'] ? res.status(403).json({ error: 'Forbidden' }) : next()),
+  requireSuperAdmin: () => (req, res, next) => (req.headers['x-denied'] ? res.status(403).json({ error: 'Forbidden' }) : next()),
 }));
 
 const dependencyHealth = require('../../src/services/dependencyHealth');

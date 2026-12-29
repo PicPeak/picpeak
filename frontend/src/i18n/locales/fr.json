@@ -76,6 +76,76 @@
         "backend_port_exposure": "Exposition du port backend",
         "runtime_and_resources": "Exécution et ressources"
       }
+    },
+    "supportBundle": {
+      "title": "Archive de support anonymisée",
+      "description": "Générez une archive ZIP de diagnostic temporaire et automatiquement anonymisée pour vos rapports de bug ou demandes de support.",
+      "privacyNotice": "Les archives sont stockées localement sur votre serveur et ne sont jamais envoyées automatiquement. Seules les données autorisées d’exécution, de configuration, de santé, de migrations et les journaux récents sont collectés — jamais de photos, de sauvegardes de base de données ni de secrets d’environnement. L’anonymisation automatique ne garantit pas 100 % sur les messages d’erreur personnalisés : vérifiez toujours le contenu avant partage. Les archives expirent automatiquement après 24 heures.",
+      "timeWindowLabel": "Période des journaux",
+      "timeWindowLogsOnly": "S’applique uniquement lorsque les journaux applicatifs sont inclus.",
+      "componentsLabel": "Composants inclus",
+      "window": {
+        "1h": "1 h",
+        "6h": "6 h",
+        "24h": "24 h",
+        "72h": "3 j (72 h)",
+        "7d": "7 j"
+      },
+      "component": {
+        "runtime": "Exécution",
+        "config": "Configuration nettoyée",
+        "health": "Santé et files",
+        "migrations": "Migrations",
+        "logs": "Journaux applicatifs"
+      },
+      "componentHelp": {
+        "runtime": "Versions PicPeak et Node, OS/architecture",
+        "config": "Drapeaux de fonctionnalités et paramètres opérationnels sûrs",
+        "health": "Sondes de dépendances et compteurs de files",
+        "migrations": "Historique des migrations de base de données",
+        "logs": "Journaux applicatifs récents anonymisés"
+      },
+      "selectAtLeastOne": "Sélectionnez au moins un composant.",
+      "generatingNotice": "Une archive de support est en cours de génération…",
+      "estimating": "Estimation de la taille…",
+      "estimateUnavailable": "Estimation de taille indisponible.",
+      "estimatedSize": "Taille ZIP estimée : ~{{size}}",
+      "createButton": "Créer une archive de support",
+      "createdToast": "Génération de l’archive de support démarrée.",
+      "createFailed": "Impossible de démarrer la génération de l’archive de support.",
+      "deletedToast": "Archive de support supprimée.",
+      "deleteFailed": "Impossible de supprimer l’archive de support.",
+      "deleteConfirmTitle": "Supprimer l’archive de support ?",
+      "deleteConfirmMessage": "Cela supprimera définitivement du disque l’archive temporaire ({{id}}).",
+      "cannotDeletePending": "Attendez la fin de la génération avant de supprimer.",
+      "historyTitle": "Archives récentes",
+      "listError": "Impossible de charger les archives de support.",
+      "noBundles": "Aucune archive de support créée pour le moment.",
+      "genericFailed": "La génération de l’archive de support a échoué.",
+      "inspectAndDownload": "Inspecter et télécharger",
+      "redactionCount": "{{count}} masquages",
+      "createdAt": "Créée {{when}}",
+      "expiresAt": "Expire {{when}}",
+      "status": {
+        "ready": "Prête",
+        "pending": "Génération",
+        "failed": "Échec"
+      },
+      "modal": {
+        "title": "Inspecter l’archive de support",
+        "loading": "Chargement de l’aperçu de l’archive…",
+        "loadError": "Impossible de charger l’aperçu de l’archive.",
+        "downloadFailed": "Impossible de télécharger l’archive de support.",
+        "truncatedWarning": "Un ou plusieurs fichiers dépassent 64 Ko et sont tronqués dans cet aperçu. Extrayez et vérifiez l’archive complète localement avant tout partage public.",
+        "filesLabel": "Fichiers de l’archive",
+        "generatedAt": "Générée",
+        "fileCount": "Fichiers",
+        "redactions": "Masquages appliqués",
+        "truncated": "Aperçu tronqué aux 64 premiers Ko",
+        "emptyFile": "(fichier vide)",
+        "confirmCheckbox": "J’ai inspecté les fichiers anonymisés et confirmé qu’aucune donnée sensible du studio ou des clients ne subsiste.",
+        "download": "Télécharger le ZIP"
+      }
     }
   },
   "userManagement": {

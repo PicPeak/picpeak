@@ -215,6 +215,76 @@
         "backend_port_exposure": "Exposição da porta do backend",
         "runtime_and_resources": "Runtime e recursos"
       }
+    },
+    "supportBundle": {
+      "title": "Pacote de suporte com privacidade",
+      "description": "Gere um arquivo ZIP de diagnóstico temporário e anonimizado automaticamente para relatórios de erro ou solicitações de suporte.",
+      "privacyNotice": "Os pacotes ficam armazenados localmente no seu servidor e nunca são enviados automaticamente. Apenas resumos permitidos de execução, configuração, integridade, migrações e logs recentes são coletados — nunca fotos, dumps do banco de dados ou segredos de ambiente. A anonimização automática não garante 100% de remoção em textos livres de mensagens de erro personalizadas, portanto sempre revise o conteúdo antes de enviar. Os arquivos expiram automaticamente após 24 horas.",
+      "timeWindowLabel": "Período dos logs",
+      "timeWindowLogsOnly": "Aplica-se apenas quando os logs do aplicativo estão incluídos.",
+      "componentsLabel": "Componentes incluídos",
+      "window": {
+        "1h": "1h",
+        "6h": "6h",
+        "24h": "24h",
+        "72h": "3d (72h)",
+        "7d": "7d"
+      },
+      "component": {
+        "runtime": "Ambiente de execução",
+        "config": "Configuração saneada",
+        "health": "Integridade e filas",
+        "migrations": "Migrações",
+        "logs": "Logs do aplicativo"
+      },
+      "componentHelp": {
+        "runtime": "Versões do PicPeak e Node, SO/arquitetura",
+        "config": "Flags de recursos e ajustes operacionais seguros",
+        "health": "Verificações de dependências e contadores de fila",
+        "migrations": "Histórico de migrações do banco de dados",
+        "logs": "Logs recentes do aplicativo anonimizados"
+      },
+      "selectAtLeastOne": "Selecione pelo menos um componente.",
+      "generatingNotice": "Um pacote de suporte está sendo gerado no momento…",
+      "estimating": "Estimando tamanho…",
+      "estimateUnavailable": "Estimativa de tamanho indisponível.",
+      "estimatedSize": "Tamanho estimado do ZIP: ~{{size}}",
+      "createButton": "Criar pacote de suporte",
+      "createdToast": "Geração do pacote de suporte iniciada.",
+      "createFailed": "Não foi possível iniciar a geração do pacote de suporte.",
+      "deletedToast": "Pacote de suporte excluído.",
+      "deleteFailed": "Não foi possível excluir o pacote de suporte.",
+      "deleteConfirmTitle": "Excluir pacote de suporte?",
+      "deleteConfirmMessage": "Isso exclui permanentemente do disco o arquivo temporário ({{id}}).",
+      "cannotDeletePending": "Aguarde o término da geração antes de excluir.",
+      "historyTitle": "Pacotes recentes",
+      "listError": "Não foi possível carregar os pacotes de suporte.",
+      "noBundles": "Nenhum pacote de suporte criado ainda.",
+      "genericFailed": "Falha ao gerar o pacote de suporte.",
+      "inspectAndDownload": "Inspecionar e baixar",
+      "redactionCount": "{{count}} ocultações",
+      "createdAt": "Criado {{when}}",
+      "expiresAt": "Expira {{when}}",
+      "status": {
+        "ready": "Pronto",
+        "pending": "Gerando",
+        "failed": "Falhou"
+      },
+      "modal": {
+        "title": "Inspecionar pacote de suporte",
+        "loading": "Carregando prévia do pacote…",
+        "loadError": "Não foi possível carregar a prévia do pacote.",
+        "downloadFailed": "Não foi possível baixar o pacote de suporte.",
+        "truncatedWarning": "Um ou mais arquivos excedem 64 KB e aparecem truncados nesta prévia. Extraia e revise o arquivo completo localmente antes de divulgar publicamente.",
+        "filesLabel": "Arquivos do pacote",
+        "generatedAt": "Gerado",
+        "fileCount": "Arquivos",
+        "redactions": "Ocultações aplicadas",
+        "truncated": "Prévia truncada aos primeiros 64 KB",
+        "emptyFile": "(arquivo vazio)",
+        "confirmCheckbox": "Inspecionei os arquivos anonimizados e confirmei que não restam dados sensíveis do estúdio ou de clientes.",
+        "download": "Baixar ZIP"
+      }
     }
   },
   "userManagement": {

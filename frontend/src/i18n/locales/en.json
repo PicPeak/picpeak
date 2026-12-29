@@ -923,6 +923,76 @@
     "archive": "ZIP downloads are paused for a moment. You can still view and download single photos."
   },
   "systemHealth": {
+    "supportBundle": {
+      "title": "Privacy-safe support bundle",
+      "description": "Generate a temporary, automatically redacted diagnostic ZIP for bug reports or support requests.",
+      "privacyNotice": "Bundles are stored locally on your server and are never uploaded or sent automatically. Only allowlisted runtime, config, health, migration, and recent log summaries are collected — never photos, database dumps, or raw environment secrets. Automated redaction cannot guarantee 100% removal of free-form text in custom error messages, so always inspect contents before sharing. Archives expire automatically after 24 hours.",
+      "timeWindowLabel": "Log time window",
+      "timeWindowLogsOnly": "Applies only when Application logs are included.",
+      "componentsLabel": "Included components",
+      "window": {
+        "1h": "1h",
+        "6h": "6h",
+        "24h": "24h",
+        "72h": "3d (72h)",
+        "7d": "7d"
+      },
+      "component": {
+        "runtime": "Runtime",
+        "config": "Sanitized config",
+        "health": "Health & queues",
+        "migrations": "Migrations",
+        "logs": "Application logs"
+      },
+      "componentHelp": {
+        "runtime": "PicPeak & Node versions, OS/arch",
+        "config": "Feature flags & safe operational settings",
+        "health": "Dependency probes & queue counts",
+        "migrations": "Applied database schema history",
+        "logs": "Recent redacted application logs"
+      },
+      "selectAtLeastOne": "Select at least one component.",
+      "generatingNotice": "A support bundle is currently being generated…",
+      "estimating": "Estimating size…",
+      "estimateUnavailable": "Size estimate unavailable.",
+      "estimatedSize": "Estimated ZIP size: ~{{size}}",
+      "createButton": "Create support bundle",
+      "createdToast": "Support bundle generation started.",
+      "createFailed": "Could not start support bundle generation.",
+      "deletedToast": "Support bundle deleted.",
+      "deleteFailed": "Could not delete support bundle.",
+      "deleteConfirmTitle": "Delete support bundle?",
+      "deleteConfirmMessage": "This permanently deletes the temporary archive ({{id}}) from disk.",
+      "cannotDeletePending": "Wait until generation finishes before deleting.",
+      "historyTitle": "Recent bundles",
+      "listError": "Could not load support bundles.",
+      "noBundles": "No support bundles created yet.",
+      "genericFailed": "Support bundle generation failed.",
+      "inspectAndDownload": "Inspect & Download",
+      "redactionCount": "{{count}} redactions",
+      "createdAt": "Created {{when}}",
+      "expiresAt": "Expires {{when}}",
+      "status": {
+        "ready": "Ready",
+        "pending": "Generating",
+        "failed": "Failed"
+      },
+      "modal": {
+        "title": "Inspect support bundle",
+        "loading": "Loading bundle preview…",
+        "loadError": "Could not load bundle preview.",
+        "downloadFailed": "Could not download support bundle.",
+        "truncatedWarning": "One or more files exceed 64 KB and are truncated in this preview. Extract and review the full archive locally before sharing publicly.",
+        "filesLabel": "Bundle files",
+        "generatedAt": "Generated",
+        "fileCount": "Files",
+        "redactions": "Redactions applied",
+        "truncated": "Preview truncated to first 64 KB",
+        "emptyFile": "(empty file)",
+        "confirmCheckbox": "I have inspected the redacted files and confirmed no sensitive studio or client data remains.",
+        "download": "Download ZIP"
+      }
+    },
     "backupRestoreTest": {
       "title": "Backup restore test",
       "ok": "A recent backup passed its restore test.",

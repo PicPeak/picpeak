@@ -27,6 +27,7 @@ jest.mock('../../src/middleware/auth', () => ({
 // Pass-through permissions so settings.view always allows.
 jest.mock('../../src/middleware/permissions', () => ({
   requirePermission: () => (_req, _res, next) => next(),
+  requireSuperAdmin: () => (_req, _res, next) => next(),
 }));
 
 jest.setTimeout(120000);
