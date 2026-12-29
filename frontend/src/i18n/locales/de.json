@@ -2818,6 +2818,11 @@
       "progressLabel": "Bisher gelieferte Fotos"
     },
     "preview": {
+      "eventName": "Hochzeitsgalerie zur Vorschau",
+      "ceremony": "Trauung",
+      "reception": "Empfang",
+      "portraits": "Porträts",
+      "party": "Feier",
       "title": "Theme-Vorschau",
       "description": "So sehen Ihre Galerien mit den aktuellen Theme-Einstellungen aus."
     },
@@ -7442,7 +7447,7 @@
     "copyFailed": "Link konnte nicht kopiert werden"
   },
   "legal": {
-    "missingGallery": "Diese Galerie wurde nicht gefunden. Der Link ist möglicherweise falsch oder die Galerie ist abgelaufen oder archiviert. Wende dich an den Veranstalter, wenn du einen Fehler vermutest.",
+    "missingGallery": "Diese Galerie wurde nicht gefunden. Der Link ist möglicherweise falsch oder die Galerie ist abgelaufen oder archiviert. Wenden Sie sich an den Veranstalter, wenn Sie einen Fehler vermuten.",
     "missingPage": "Die gewünschte Seite existiert nicht oder wurde verschoben.",
     "impressum": "Impressum",
     "agb": "AGB",

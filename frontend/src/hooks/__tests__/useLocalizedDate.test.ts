@@ -42,6 +42,12 @@ describe('useLocalizedDate locale resolution', () => {
     expect(result.current.format(date, 'EEEE')).toBe(weekday);
   });
 
+  it('keeps Latin digits with Arabic month names and times', () => {
+    language = 'ar-EG';
+    const { result } = renderHook(() => useLocalizedDate());
+    expect(result.current.formatDateTime(date, 'd MMMM yyyy')).toBe('4 مارس 2026 12:00');
+  });
+
   it('falls back to English for an unknown language', () => {
     language = 'xx';
     const { result } = renderHook(() => useLocalizedDate());

@@ -2141,6 +2141,11 @@
       "progressLabel": "Dotychczas dostarczone zdjęcia"
     },
     "preview": {
+      "eventName": "Podgląd galerii ślubnej",
+      "ceremony": "Ceremonia",
+      "reception": "Przyjęcie",
+      "portraits": "Portrety",
+      "party": "Zabawa",
       "title": "Podgląd motywu",
       "description": "Tak będą wyglądać Twoje galerie z obecnymi ustawieniami motywu."
     },

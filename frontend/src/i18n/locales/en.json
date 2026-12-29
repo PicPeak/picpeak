@@ -2085,6 +2085,11 @@
       "progressLabel": "Photos delivered so far"
     },
     "preview": {
+      "eventName": "Preview Wedding Gallery",
+      "ceremony": "Ceremony",
+      "reception": "Reception",
+      "portraits": "Portraits",
+      "party": "Party",
       "title": "Theme preview",
       "description": "This is how your galleries will look with the current theme settings."
     },

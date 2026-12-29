@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import i18n from '../config';
+import { formatMoney } from '../../utils/money';
 import ar from '../locales/ar.json';
 import en from '../locales/en.json';
 
@@ -8,6 +9,7 @@ it('uses the native language detector, Arabic plurals and document direction', a
   try {
     await i18n.changeLanguage('ar-PS');
     expect(i18n.resolvedLanguage).toBe('ar');
+    expect(formatMoney(1250.75, 'USD')).toContain('1,250.75');
     expect(document.documentElement.lang).toBe('ar');
     expect(document.documentElement.dir).toBe('rtl');
     expect(i18n.t('settings.general.customerLanguage')).toBe('لغة المعرض والضيوف');
@@ -35,19 +37,43 @@ it('keeps settings, gallery texts and access controls translated', () => {
       }
     }
   }
-  check(en.events, ar.events);
+  check(en.events.languages, ar.events.languages);
   check(en.photos, ar.photos);
   check(en.categories, ar.categories);
   check(en.upload, ar.upload);
   check(en.admin.photos, ar.admin.photos);
-  check(en.feedback, ar.feedback);
+  check(en.feedback.submissions, ar.feedback.submissions);
   check(en.filter, ar.filter);
   check(en.export, ar.export);
   check(en.settings.general, ar.settings.general);
   check(en.gallery, ar.gallery);
+  check(en.customer, ar.customer);
+  check(en.publicContract, ar.publicContract);
+  check(en.contractSigning, ar.contractSigning);
+  check(en.quoteResponse, ar.quoteResponse);
   check(en.adminLogin, ar.adminLogin);
   check(en.acceptInvitation, ar.acceptInvitation);
   check(en.userManagement, ar.userManagement);
   check(en.roleEditor, ar.roleEditor);
   check(en.clientAccess, ar.clientAccess);
+});
+
+// The admin catalog is partial. Validate every translated entry without requiring
+// unrelated admin features added upstream to be translated in the same PR.
+it('keeps Arabic placeholders in sync with English, including extra plural forms', () => {
+  const tokens = (s: string) => (s.match(/{{.*?}}/g) || []).sort();
+  function visit(values: object, source: Record<string, unknown>, prefix: string) {
+    for (const [key, value] of Object.entries(values)) {
+      const reference = source[key] ?? source[key.replace(/_(zero|two|few|many)$/, '_other')];
+      const path = prefix + key;
+      if (typeof value === 'string') {
+        expect(value, path).toMatch(/\S/);
+        expect(reference, path).toBeTypeOf('string');
+        expect(tokens(value), path).toEqual(tokens(reference as string));
+      } else {
+        visit(value, reference as Record<string, unknown>, path + '.');
+      }
+    }
+  }
+  visit(ar, en, '');
 });

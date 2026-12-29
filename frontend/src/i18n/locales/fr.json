@@ -438,6 +438,15 @@
     "passwordHint": "Le mot de passe a été fourni par l'organisateur de l'événement. Contactez-le si vous ne l'avez pas."
   },
   "gallery": {
+    "preview": {
+      "eventName": "Aperçu de la galerie de mariage",
+      "ceremony": "Cérémonie",
+      "reception": "Réception",
+      "portraits": "Portraits",
+      "party": "Soirée",
+      "title": "Aperçu du thème",
+      "description": "Voici comment vos galeries apparaîtront avec les réglages actuels du thème."
+    },
     "studioWebsite": "Site web du studio",
     "selfie": {
       "open": "Trouver mes photos avec un selfie",
