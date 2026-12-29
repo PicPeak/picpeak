@@ -110,6 +110,9 @@ const isReservedSettingKey = (key) => RESERVED_SETTING_KEYS.includes(key)
   || key === 'website_builder_flag_seeded_at'
   || key === 'website_legacy_landing_migrated'
   || key === 'website_draft_legacy_import'
+  // The default side menu and dashboard: PUT /admin/ui-layout/default is the
+  // only writer and checks its shape.
+  || key === 'admin_ui_default_layout'
   // The photo editor's studio settings and RAW auto-develop switch: PUT
   // /admin/photo-edit-presets/settings, behind the photoEditor flag, is the
   // only writer and validates them (issue 2619).

@@ -1137,6 +1137,18 @@
         "POST /:id/stripe-payments/:attemptId/acknowledge"
       ]
     },
+    "adminLayout.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "An admin's own menu and dashboard arrangement and the installation default: personal preference, not product usage.",
+      "route_signatures": [
+        "GET /",
+        "PATCH /",
+        "DELETE /",
+        "PATCH /default",
+        "DELETE /default"
+      ]
+    },
     "adminLedger.js": {
       "decision": "partial",
       "signals": [

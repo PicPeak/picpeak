@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useGuardedLinkClick, useLeaveGuard } from '../../contexts/UnsavedChangesContext';
 import {
   ArrowLeft,
@@ -9,7 +9,6 @@ import {
   X,
   Briefcase,
   Landmark,
-  Mail,
   Share2,
   Workflow,
   PanelLeftClose,
@@ -26,7 +25,6 @@ import { DashboardHomeLink } from './DashboardHomeLink';
 import { repoUrl } from '../../utils/githubReleaseUrl';
 import { usePermissions } from '../../contexts/PermissionsContext';
 import { useAdminDarkMode } from '../../contexts/AdminDarkModeContext';
-import { useFeatureFlags, type FeatureKey } from '../../contexts/FeatureFlagsContext';
 import { usePublicSettings } from '../../hooks/usePublicSettings';
 import { buildResourceUrl } from '../../utils/url';
 import {
@@ -37,10 +35,9 @@ import {
   settingsTabHref,
   useSettingsNavGroups,
 } from '../../features/settings/settingsNav';
-import { useClientsNavItems } from './ClientsLayout';
-import { useAccountingNavItems } from './AccountingLayout';
-import { useSharingNavItems, SHARING_PATHS } from './sharingNav';
-import { useAutomationNavItems } from './AutomationLayout';
+import { SHARING_PATHS } from './sharingNav';
+import { PAGE_SECTIONS, pinId, type PageSection } from './adminLayout/layout';
+import { useAdminMenu } from './adminLayout/useAdminMenu';
 import { isImeComposing } from '../../utils/imeComposition';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { pickThemedLogo } from '../../utils/themedLogo';
@@ -85,170 +82,6 @@ interface AdminSidebarProps {
   collapsed?: boolean;
   /** Desktop-only: toggle for the collapse button rendered in the title bar. */
   onToggleCollapse?: () => void;
-}
-
-interface NavItem {
-  nameKey: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  permission?: string | false;
-  /** Single required flag — entry hidden when this is false. */
-  featureFlag?: FeatureKey;
-  /**
-   * "At least one of these must be on" — used by the Clients section
-   * to hide the sidebar entry when the parent flag is on but no
-   * child sub-feature is enabled. Empty arrays are treated as no
-   * constraint.
-   */
-  featureFlagsAny?: FeatureKey[];
-  /**
-   * Alternative permissions, any ONE of which reveals the entry. For a
-   * section whose sub-features are gated independently server-side — Clients
-   * hosts both customer accounts and newsletters, and the backend supports a
-   * role holding `newsletters.view` without `customers.view` (#1264).
-   */
-  permissionAny?: string[];
-}
-
-// Sidebar shape after the Settings reorg (#feature-flags-settings-reorg)
-// and the navigation cleanup that followed it.
-//
-// Removed (now live as Settings tabs, with redirects from the old
-// top-level paths so bookmarks keep working):
-//   /admin/email, /admin/branding, /admin/event-types, /admin/backup,
-//   /admin/cms, /admin/users, /admin/system-health.
-//
-// Folded into sections (same: redirects kept):
-//   /admin/archives  → Events section
-//   /admin/transfers → Sharing section (same URL, new home)
-//   /admin/workflows → Automation section
-//
-// What is left is eight entries, of which four disappear entirely on an
-// install with the matching features off.
-//
-// Feature-gated (only render when the corresponding feature flag is on):
-//   Analytics  → flags.analytics
-//   Messages   → flags.messaging
-//   Automation → flags.workflows | flags.reminderEmails
-// Exported so Settings → Features can render its "Sidebar preview" against
-// the same declaration the real sidebar uses (it used to keep a second,
-// hand-maintained array that only knew about 2 of the feature gates).
-//
-// Section entries (Sharing, Automation, Settings) carry their
-// FLAGS here — the preview reads them and applies nothing else — but no
-// permission fields. Their visibility is decided in the sidebar by asking the
-// section's own nav hook whether it has anything to show, which cannot drift
-// from what is inside the way a duplicated permission list can.
-export const adminNavigation: NavItem[] = [
-  { nameKey: 'navigation.dashboard', href: '/admin/dashboard', icon: LayoutDashboard, permission: false },
-  // Sharing section — the galleries, the archived ones, PicTransfer, the
-  // public website and analytics (sharingNav.ts).
-  { nameKey: 'navigation.sharing',   href: '/admin/events',    icon: Share2 },
-  // Messages is a single page, so it stays a plain entry. It briefly shared a
-  // "Communication" section with PicTransfer; sending files is not messaging,
-  // and a section wrapping one page is worse than the page itself.
-  {
-    nameKey: 'navigation.messages', href: '/admin/messages', icon: Mail,
-    permission: 'email.view', featureFlag: 'messaging',
-  },
-  // Clients section (#354 follow-up) — admin-side surface for the
-  // CRM-area sub-features. Today this entry leads to /admin/clients
-  // which renders a Settings-style sub-nav with one item (Accounts).
-  // When calendar / quotes / bills / messaging ship they slot in as
-  // additional sub-nav items inside ClientsLayout without needing
-  // their own top-level sidebar entry.
-  //
-  // Gate uses the parent `clients` flag (master). The Accounts page
-  // itself is independently gated by `customerPortal` inside the
-  // route tree — that nested check is invisible from here.
-  //
-  // `permission: 'customers.view'` is the only Clients-area
-  // permission today; future sub-features (booking, billing) get
-  // their own permission keys and the gate here grows into an OR.
-  {
-    nameKey: 'navigation.clients', href: '/admin/clients', icon: Briefcase,
-    // Any of these opens the section; each sub-page is gated on its own
-    // permission once inside.
-    permissionAny: ['customers.view', 'newsletters.view'],
-    featureFlag: 'clients',
-    // Hide the entry when the parent is on but no sub-feature is —
-    // there's nothing inside ClientsLayout to link to. Mirror the same
-    // set used to derive the parent `clients` flag in
-    // FeatureFlagsContext (see clientsDependsOn) so the two checks
-    // can't disagree: any sub-feature on lights up the entry, all off
-    // hides it. Future siblings (e.g. `messaging`) get appended here
-    // AND in the context derivation.
-    // taxReport intentionally excluded — Tax moved to the Accounting section
-    // and is not a Clients sub-nav item, so it must not reveal Clients (would
-    // open an empty ClientsLayout). Mirrors the context's `clients` derivation.
-    featureFlagsAny: [
-      'customerPortal', 'crmDevelopment', 'quotes', 'bills',
-      'hoursLogging', 'contracts', 'calendar', 'projects',
-      // #1264 — newsletters is a Clients child and must light up the entry,
-      // or a newsletter-only install has no way into the section.
-      'newsletters',
-      'customerGifts',
-    ],
-  },
-  // Accounting section (migration 122) — inbound supplier invoices,
-  // expenses + re-bill, and the tax report (which relocates here from
-  // the CRM sub-nav when `accounting` is on). Gated by the `accounting`
-  // master flag; the sub-pages inside AccountingLayout are each
-  // independently feature-gated.
-  {
-    nameKey: 'navigation.accounting', href: '/admin/accounting', icon: Landmark,
-    permission: 'accounting.view',
-    featureFlag: 'accounting',
-  },
-  // Automation section — the workflow engine plus the reminder email
-  // templates it sends (which came here from Settings).
-  {
-    nameKey: 'navigation.automation', href: '/admin/automation', icon: Workflow,
-    featureFlagsAny: ['workflows', 'reminderEmails'],
-  },
-  { nameKey: 'navigation.settings',  href: '/admin/settings',  icon: Settings },
-];
-
-/**
- * Main-menu entries that open a section rather than a page.
- *
- * The sidebar decides these from the section's own contents and the command
- * palette indexes their sub-pages instead of the entry, so both need the same
- * list — and a section added to one but not the other would be indexed through
- * `navItemAllowed`, which returns true for everyone because a section entry
- * carries no permission of its own.
- */
-export const SECTION_PATHS: readonly string[] = [
-  SETTINGS_PATH, ...SHARING_PATHS,
-  '/admin/automation', '/admin/clients', '/admin/accounting',
-];
-
-/**
- * Does this main-menu entry pass its declared permission and feature gates?
- *
- * Exported because the command palette indexes the same menu and must not
- * offer a destination the sidebar hides. Section entries are NOT decided here
- * — their visibility follows the item count inside the section (see
- * `sectionItemCounts`), which is narrower and cannot drift.
- */
-export function navItemAllowed(
-  item: NavItem,
-  hasPermission: (p: string) => boolean,
-  flags: ReturnType<typeof useFeatureFlags>['flags'],
-): boolean {
-  if (item.permission && !hasPermission(item.permission as string)) return false;
-  if (item.permissionAny?.length
-    && !item.permissionAny.some((p) => hasPermission(p))) return false;
-  if (item.featureFlag && !flags[item.featureFlag]) return false;
-  // featureFlagsAny: entry is hidden when none of the listed
-  // sub-flags are on, even if the parent flag IS on. Used by
-  // the Clients section so the sidebar entry only appears when
-  // there's at least one sub-feature it can link to.
-  if (item.featureFlagsAny && item.featureFlagsAny.length > 0
-      && !item.featureFlagsAny.some((k) => flags[k])) {
-    return false;
-  }
-  return true;
 }
 
 const DRAWER_QUERY = '(max-width: 1023.98px)';
@@ -299,7 +132,6 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       openerRef.current?.focus();
     }
   }, [isDrawer, isOpen, drawerRef]);
-  const { flags } = useFeatureFlags();
   // Branding lookup for the "logo_position = sidepanel" mode — when
   // chosen, the logo replaces the "PicPeak Admin" text in the brand
   // row, and the favicon takes over in the collapsed icon rail.
@@ -327,43 +159,21 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
   const brandAlt = publicSettings?.branding_company_name?.trim() || t('admin.title');
 
   const settingsGroups = useSettingsNavGroups();
-  const sharingItems = useSharingNavItems();
-  const automationItems = useAutomationNavItems();
+  // What this admin can reach, in the order of their own menu layout
+  // (adminLayout/useAdminMenu.ts).
+  const menu = useAdminMenu();
+  const { sharing: sharingItems, clients: clientsItems, accounting: accountingItems, automation: automationItems } = menu.shownPages;
 
-  // A section entry follows what is actually inside the section. Each of
-  // these hooks already applies that section's flags AND permissions, so
-  // asking it for a count is both the narrowest correct gate and the one
-  // that cannot drift from the section's contents — the failure this
-  // replaces is an entry that opens an empty section (or, worse, a page the
-  // backend then 403s). Settings needs it because its tabs accept narrower
-  // permissions than `settings.view`; the rest because their sub-pages are
-  // independently flagged.
-  //
-  // `entry` is where the menu entry points. It is NOT always the section root:
-  // /admin/events is the events list, which 403s for a role holding only
-  // `archives.view` — and that role legitimately has the section, because
-  // Archives is in it. Clients, Accounting, Communication and Automation each
-  // redirect their root to the first reachable child; Events has no such root
-  // to redirect, so the entry aims at the first item directly. Settings keeps
-  // its own root, which snaps to a permitted tab by itself.
-  const sectionState: Record<string, { count: number; entry?: string }> = {
-    [SETTINGS_PATH]: { count: settingsGroups.length },
-    '/admin/events': { count: sharingItems.length, entry: sharingItems[0]?.to },
-    '/admin/automation': { count: automationItems.length },
-    // Clients and Accounting keep the declared permission/flag gating they
-    // already had. Converting them to count-gating would be an improvement,
-    // but it is a behaviour change to sections this PR does not otherwise
-    // touch, so it stays out of this diff.
-  };
-
-  const filteredNavigation = adminNavigation.filter((item) => {
-    const section = sectionState[item.href];
-    if (section) return section.count > 0;
-    return navItemAllowed(item, hasPermission, flags);
-  });
-
-  /** Where the main-menu entry for `href` should actually navigate. */
-  const entryHref = (href: string) => sectionState[href]?.entry ?? href;
+  /**
+   * Where the main-menu entry for `href` should actually navigate. It is NOT
+   * always the section root: /admin/events is the events list, which 403s for
+   * a role holding only `archives.view` — and that role legitimately has the
+   * section, because Archives is in it. Clients, Accounting and Automation
+   * each redirect their root to the topmost visible page; Sharing has no such
+   * root to redirect, so its entry aims at that page directly. Settings keeps
+   * its own root, which snaps to a permitted tab by itself.
+   */
+  const entryHref = (href: string) => (href === '/admin/events' ? sharingItems[0]?.to ?? href : href);
 
   // Sections take over the sidebar: while the admin is inside Settings,
   // CRM or Accounting the main menu is replaced by that section's
@@ -379,6 +189,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
   // a navigation; picking one of its pages navigates and closes the drawer.
   const [drill, setDrill] = useState<string | null>(null);
   useEffect(() => { setPeekMain(false); setDrill(null); }, [location.key]);
+  // A page opened from its pin keeps the main menu on screen while the admin
+  // stays on it, so going from one pinned page to the next is one click.
+  const [openPin, setOpenPin] = useState<string | null>(null);
   // A drawer opened again shows the section of the current page, not where
   // the admin had browsed to before closing it.
   useEffect(() => {
@@ -393,33 +206,29 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
   useEffect(() => { if (drill) backRef.current?.focus(); }, [drill]);
   useEffect(() => {
     if (!focusEntry) return;
-    drawerRef.current?.querySelector<HTMLElement>(`[data-section-entry="${focusEntry}"]`)?.focus();
+    // The entry of a hidden section is not there: the first one then.
+    (drawerRef.current?.querySelector<HTMLElement>(`[data-section-entry="${focusEntry}"]`)
+      ?? drawerRef.current?.querySelector<HTMLElement>('nav a'))?.focus();
     setFocusEntry(null);
   }, [focusEntry, drawerRef]);
 
-  const clientsItems = useClientsNavItems();
-  const accountingItems = useAccountingNavItems();
   const urlTab = new URLSearchParams(location.search).get('tab');
   const activeSettingsTab = isValidSettingsTab(urlTab) ? urlTab : DEFAULT_SETTINGS_TAB;
   const isUnder = (href: string) =>
     location.pathname === href || location.pathname.startsWith(`${href}/`);
 
   /**
-   * Mark the matching item with the LONGEST path as active, not every item
-   * whose path is a prefix of the URL. The Events section is the first one
-   * where a sub-page lives under a sibling entry's path
-   * (/admin/events/archives under /admin/events), and a plain prefix test
-   * highlights Events and Archives at the same time. Longest-prefix-wins is
-   * the general rule; it is a no-op for sections whose items don't nest.
+   * The page the admin is on: the one with the LONGEST path that matches, not
+   * every one whose path is a prefix of the URL. A sub-page can live under a
+   * sibling entry's path (/admin/events/archives under /admin/events), and a
+   * plain prefix test highlights both. Looked up among all reachable pages,
+   * hidden ones too: on a hidden page nothing is marked, not its sibling.
    */
-  const activeKeys = <T extends { key: string; to: string }>(items: T[]): Set<string> => {
-    const matches = items.filter((i) => isUnder(i.to));
-    if (matches.length === 0) return new Set();
-    const longest = matches.reduce((a, b) => (b.to.length > a.to.length ? b : a));
-    return new Set([longest.key]);
-  };
-  const activeSharing = activeKeys(sharingItems);
-  const activeAutomation = activeKeys(automationItems);
+  const currentPage = PAGE_SECTIONS
+    .flatMap((key) => menu.pages[key].map((page) => ({ id: pinId(key, page.key), to: page.to })))
+    .filter((page) => isUnder(page.to))
+    .reduce<{ id: string; to: string } | null>((a, b) => (a && a.to.length >= b.to.length ? a : b), null)?.id ?? null;
+  const isCurrent = (section: PageSection, page: string) => currentPage === pinId(section, page);
 
   const sections: SidebarSection[] = [
     {
@@ -449,7 +258,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       icon: Briefcase,
       groups: [{
         items: clientsItems.map((i) => ({
-          key: i.key, href: i.to, label: i.label, icon: i.icon, active: isUnder(i.to),
+          key: i.key, href: i.to, label: i.label, icon: i.icon, active: isCurrent('clients', i.key),
         })),
       }],
     },
@@ -460,7 +269,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       icon: Landmark,
       groups: [{
         items: accountingItems.map((i) => ({
-          key: i.key, href: i.to, label: i.label, icon: i.icon, active: isUnder(i.to),
+          key: i.key, href: i.to, label: i.label, icon: i.icon, active: isCurrent('accounting', i.key),
         })),
       }],
     },
@@ -473,7 +282,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       icon: Share2,
       groups: [{
         items: sharingItems.map((i) => ({
-          key: i.key, href: i.to, label: i.label, icon: i.icon, active: activeSharing.has(i.key),
+          key: i.key, href: i.to, label: i.label, icon: i.icon, active: isCurrent('sharing', i.key),
         })),
       }],
     },
@@ -484,14 +293,20 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
       icon: Workflow,
       groups: [{
         items: automationItems.map((i) => ({
-          key: i.key, href: i.to, label: i.label, icon: i.icon, active: activeAutomation.has(i.key),
+          key: i.key, href: i.to, label: i.label, icon: i.icon, active: isCurrent('automation', i.key),
         })),
       }],
     },
   ];
-  const activeSection = sections.find((sec) => sec.paths.some(isUnder)) ?? null;
+  // A section whose every page the admin hid has no list to take over with.
+  const activeSection = sections.find((sec) => sec.paths.some(isUnder) && !menu.emptied(sec.key)) ?? null;
+  const activePin = menu.main.find((item) => item.page && item.id === currentPage)?.id ?? null;
+  const onOpenPin = !isDrawer && openPin !== null && openPin === activePin;
+  // Decided on arrival, not on the click: the location still is the old one then.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setOpenPin((pin) => (pin === activePin ? pin : null)); }, [location.key]);
   const section = sections.find((sec) => sec.key === drill)
-    ?? (peekMain ? null : activeSection);
+    ?? (peekMain || onOpenPin ? null : activeSection);
   /**
    * The section a main-menu entry drills into in the drawer, or null when it
    * navigates. A section of one page navigates: a list of one is a detour.
@@ -785,17 +600,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
             </div>
           ) : (
             <div key="main" className={`space-y-1 ${peekMain ? 'animate-panel-in-left' : ''}`}>
-              {filteredNavigation.map((item) => {
-                const isActive = location.pathname === item.href ||
+              {/* Nothing until the layout is known: the built-in menu would
+                  show for a moment, with the entries this admin hid. */}
+              {!menu.isPending && menu.main.map(({ id, entry: item, page }) => {
+                const Icon = page?.icon ?? item.icon;
+                const href = page?.to ?? item.href;
+                // A pinned page is the more exact answer to "where am I".
+                const isActive = activePin ? activePin === id : location.pathname === item.href ||
                                (item.href !== '/admin/dashboard' && location.pathname.startsWith(item.href));
-                const label = t(item.nameKey);
-                const target = drillTarget(item.href);
+                const label = page?.label ?? t(item.nameKey);
+                const target = page ? null : drillTarget(item.href);
 
                 return (
-                  <NavLink
-                    key={item.nameKey}
-                    to={entryHref(item.href)}
-                    data-section-entry={sections.find((s) => s.paths.includes(item.href))?.key}
+                  <Link
+                    key={id}
+                    to={page ? href : entryHref(href)}
+                    aria-current={isActive ? 'page' : undefined}
+                    data-section-entry={page ? undefined : sections.find((s) => s.paths.includes(item.href))?.key}
                     onClick={(e) => {
                       // Opening a section's list leaves the page, and any
                       // unsaved form on it, alone: no leave guard yet. A
@@ -806,12 +627,17 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
                         setDrill(target.key);
                         return;
                       }
-                      guardedClick(e, entryHref(item.href), false, () => {
+                      guardedClick(e, page ? href : entryHref(href), false, () => {
+                        if (page) {
+                          if (!modified) setOpenPin(id);
+                          onClose();
+                          return;
+                        }
                         // Clicking the current section's entry while peeking
                         // at the main menu hands the sidebar back to section
                         // mode even if the URL doesn't change. (In the drawer
                         // a section of several pages drills instead, above.)
-                        if (activeSection?.paths.includes(item.href)) setPeekMain(false);
+                        if (activeSection?.paths.includes(item.href)) { setPeekMain(false); setOpenPin(null); }
                         onClose();
                       });
                     }}
@@ -823,7 +649,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
                         .tile-selected pattern used in the customizer. The accent
                         -dark token defaults to the legacy primary green so users
                         who haven't set CI colours yet see no migration regression. */}
-                    <item.icon className={iconClass(isActive)} />
+                    <Icon className={iconClass(isActive)} />
                     <span className={collapsed ? 'lg:hidden' : ''}>{label}</span>
                     {/* Marks the entries that open a list rather than a page. */}
                     {target && (
@@ -832,7 +658,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose, col
                         className={`ml-auto w-4 h-4 flex-shrink-0 ${isActive ? 'text-white' : 'text-faint'}`}
                       />
                     )}
-                  </NavLink>
+                  </Link>
                 );
               })}
             </div>

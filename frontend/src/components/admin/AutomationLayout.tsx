@@ -18,6 +18,7 @@ import { Workflow, CheckSquare, BellRing } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useFeatureFlags, type FeatureKey } from '../../contexts/FeatureFlagsContext';
 import { usePermissions } from '../../contexts/PermissionsContext';
+import { useSectionLanding } from './adminLayout/useSectionLanding';
 
 export interface AutomationNavItem {
   key: string;
@@ -88,10 +89,11 @@ export const AutomationLayout: React.FC = () => {
   const location = useLocation();
   const anyFlagOn = useAutomationSectionHasFlag();
   const enabledItems = useAutomationNavItems();
+  const landing = useSectionLanding('automation', enabledItems);
 
   const isSectionRoot = location.pathname.replace(/\/+$/, '') === '/admin/automation';
   if (isSectionRoot && enabledItems.length > 0) {
-    return <Navigate to={enabledItems[0].to} replace />;
+    return landing ? <Navigate to={landing} replace /> : null;
   }
 
   if (enabledItems.length === 0) {

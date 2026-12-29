@@ -211,14 +211,6 @@ router.get('/', async (req, res) => {
       // The instance time zone a date-only gallery expiry ends its day in
       // (utils/galleryExpiry): every view shows an expiry as its day there.
       expiry_time_zone: await require('../utils/galleryExpiry').getInstanceTimeZone(),
-      // CRM overview tile visibility (admin-only — these are surfaced
-      // via the public-settings endpoint because the dashboard reads
-      // them on mount and the value never depends on auth state. All
-      // four default ON; only explicit false hides the tile.
-      crm_overview_show_revenue: settingsObject.crm_overview_show_revenue !== false,
-      crm_overview_show_outstanding: settingsObject.crm_overview_show_outstanding !== false,
-      crm_overview_show_quotes: settingsObject.crm_overview_show_quotes !== false,
-      crm_overview_show_invoices: settingsObject.crm_overview_show_invoices !== false,
       // OIDC SSO (#798): the admin login page renders the "Sign in with
       // SSO" button from these. Issuer/client/secret are never public.
       oidc_enabled: settingsObject.oidc_enabled === true,

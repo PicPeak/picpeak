@@ -11777,8 +11777,6 @@
       "installmentDefaults": "Gatilhos padrão de parcelas",
       "contracts": "Contratos",
       "quotesTos": "Etapa de Termos de Serviço",
-      "dashboardOverview": "Visão geral do CRM no painel",
-      "dashboardOverviewHint": "Oculte blocos da visão geral do CRM no painel de controle. Todos os blocos são exibidos por padrão; desmarque para ocultar.",
       "documents": "Documentos de clientes",
       "documentsHint": "Documentos trocados com os clientes no portal. Os envios dos clientes ficam indisponíveis para eles até serem revisados."
     },
@@ -11912,18 +11910,6 @@
     "crm_contracts_number_format": {
       "label": "Formato do número do contrato",
       "help": "Marcadores suportados: {YEAR}, {MONTH}, {SEQ:04d}. Exemplo: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
-    },
-    "crm_overview_show_revenue": {
-      "label": "Blocos de receita (30 / 90 / 365 dias)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Bloco de pagamentos em aberto"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Funil de orçamentos (por status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Funil de faturas (por status)"
     },
     "crm_contracts_notify_each_signature": {
       "label": "Enviar e-mail para mim sempre que um signatário assinar (não só quando todos tiverem assinado)"
@@ -13940,5 +13926,49 @@
     },
     "featureTitle": "Licenças de utilização de imagens",
     "featureDescription": "Permita que clientes comerciais solicitem licenças personalizadas de utilização de imagens a partir das galerias, envie orçamentos, fixe os termos e disponibilize confirmações em PDF."
+  },
+  "adminLayout": {
+    "customize": "Personalizar",
+    "title": "Personalizar menu e painel",
+    "subtitle": "Coloque no topo o que você mais usa e oculte o que não precisa.",
+    "scope": "Qual disposição",
+    "scopeOwn": "Minha disposição",
+    "scopeOwnHint": "Só você vê.",
+    "scopeDefault": "Padrão para todos",
+    "scopeDefaultHint": "Para cada administrador sem uma disposição própria.",
+    "ownWins": "Você tem uma disposição própria, por isso as alterações aqui não aparecem no seu menu nem no seu painel.",
+    "menuTab": "Menu",
+    "reset": "Restaurar padrão",
+    "resetOwnConfirm": "Seu menu e painel voltam ao padrão. Sua própria disposição é excluída.",
+    "resetDefaultConfirm": "O menu e o painel padrão voltam a ser como o PicPeak os fornece. Administradores com disposição própria mantêm a deles.",
+    "resetDone": "Disposição restaurada",
+    "saved": "Disposição salva",
+    "saveFailed": "Não foi possível salvar a disposição",
+    "mainMenu": "Menu principal",
+    "mainMenuHint": "Arraste para ordenar e use o olho para ocultar. Uma página oculta continua abrindo pela busca e por links.",
+    "sections": "Páginas de cada seção",
+    "sectionsHint": "Uma seção abre na primeira página dela. Fixe uma página para tê-la também no menu principal.",
+    "sectionEmpty": "Não visível: todas as páginas estão ocultas",
+    "alwaysShown": "Sempre visível",
+    "show": "Mostrar",
+    "hide": "Ocultar",
+    "showItem": "Mostrar “{{name}}”",
+    "pin": "Fixar no menu principal",
+    "unpin": "Remover do menu principal",
+    "pinItem": "Fixar “{{name}}” no menu principal",
+    "library": "Adicionar itens",
+    "libraryEmpty": "Tudo o que você pode usar está no seu painel. Os itens que você remover ficam guardados aqui.",
+    "addItem": "Adicionar “{{name}}” ao painel",
+    "remove": "Remover do painel",
+    "removeItem": "Remover “{{name}}” do painel",
+    "conditional": "Só aparece quando há algo pendente",
+    "dashboardEmpty": "Não há nada no seu painel no momento",
+    "dashboardEmptyHint": "Escolha o que você quer ver aqui.",
+    "dnd": {
+      "picked": "“{{name}}” selecionado, posição {{position}} de {{total}}.",
+      "over": "“{{name}}” sobre a posição {{position}} de {{total}}.",
+      "dropped": "“{{name}}” colocado na posição {{position}} de {{total}}.",
+      "cancelled": "Movimento cancelado, “{{name}}” voltou ao seu lugar."
+    }
   }
 }

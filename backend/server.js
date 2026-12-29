@@ -867,6 +867,7 @@ app.use('/api/admin', require('./src/routes/adminShortUrls'));
 app.use('/api/admin', require('./src/routes/adminFolders'));
 app.use('/api/admin', require('./src/routes/adminDelivery'));
 app.use('/api/admin/feature-flags', require('./src/routes/adminFeatureFlags'));
+app.use('/api/admin/ui-layout', require('./src/routes/adminLayout'));
 app.use('/api/admin/whatsapp', require('./src/routes/adminWhatsapp'));
 app.use('/api/admin/database-backup', require('./src/routes/adminDatabaseBackup'));
 app.use('/api/admin/feedback', require('./src/routes/adminFeedback'));
