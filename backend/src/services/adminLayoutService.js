@@ -21,9 +21,10 @@ const logger = require('../utils/logger');
 const DEFAULT_KEY = 'admin_ui_default_layout';
 const ALWAYS_VISIBLE = 'settings';
 const MAX_ITEMS = 200;
-const MAX_SECTIONS = 20;
 const ITEM_ID = /^[a-z0-9][a-z0-9.:_-]{0,79}$/i;
-const SECTION_KEY = /^[a-z][a-z0-9-]{0,39}$/i;
+// The menu sections whose pages can be arranged: PAGE_SECTIONS in the
+// frontend's components/admin/adminLayout/layout.ts.
+const SECTIONS = ['sharing', 'clients', 'accounting', 'automation'];
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -56,10 +57,9 @@ function parseLayout(input) {
   }
   if (input.sections !== undefined) {
     if (!isObject(input.sections)) throw new ValidationError('sections must be an object');
-    const keys = Object.keys(input.sections);
-    if (keys.length > MAX_SECTIONS || !keys.every((key) => SECTION_KEY.test(key))) {
-      throw new ValidationError('sections has an invalid key');
-    }
+    // Others are dropped, not refused: a layout restored from a newer version
+    // keeps the parts this one knows.
+    const keys = SECTIONS.filter((key) => input.sections[key] !== undefined);
     layout.sections = Object.fromEntries(keys.map((key) => [key, parseList(input.sections[key], key)]));
   }
   if (input.dashboard !== undefined) layout.dashboard = parseList(input.dashboard, 'dashboard');
@@ -80,13 +80,13 @@ function readStored(value, what) {
 
 async function mergeStored(trx, { table, key, column, extra = {}, layout, what }) {
   // The row first, so that two first saves meet on it instead of one failing.
-  await trx(table).insert({ ...key, ...extra, [column]: '{}', updated_at: new Date() }).onConflict(Object.keys(key)).ignore();
+  await trx(table).insert({ ...key, ...extra, [column]: '{}', updated_at: new Date().toISOString() }).onConflict(Object.keys(key)).ignore();
   const query = trx(table).where(key).first();
   if (trx.client.config.client === 'pg') query.forUpdate();
   const stored = readStored((await query)[column], what) || {};
   const next = { ...stored, ...layout };
   if (stored.sections || layout.sections) next.sections = { ...stored.sections, ...layout.sections };
-  await trx(table).where(key).update({ [column]: JSON.stringify(parseLayout(next)), updated_at: new Date() });
+  await trx(table).where(key).update({ [column]: JSON.stringify(parseLayout(next)), updated_at: new Date().toISOString() });
 }
 
 class AdminLayoutService {

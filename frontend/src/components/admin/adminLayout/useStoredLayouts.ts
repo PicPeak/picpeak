@@ -24,6 +24,9 @@ export function useStoredLayouts(): {
     queryKey,
     queryFn: () => adminLayoutService.get(),
     staleTime: 5 * 60_000,
+    // The main menu waits for this: after one failure the built-in one shows,
+    // and the next page that reads the layout asks again.
+    retry: false,
   });
   return {
     layouts: data ?? NONE,

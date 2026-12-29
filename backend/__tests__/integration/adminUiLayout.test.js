@@ -81,7 +81,6 @@ describe('own layout', () => {
     ['an item twice', { main: [{ id: 'clients' }, { id: 'clients' }] }],
     ['an id that is not one', { dashboard: [{ id: '<b>' }] }],
     ['a list that is not one', { sections: { clients: 'bills' } }],
-    ['a section key that is not one', { sections: { 'a.b': [] } }],
     ['hidden that is not a boolean', { main: [{ id: 'clients', hidden: 'yes' }] }],
     ['too many items', { main: Array.from({ length: 201 }, (_, i) => ({ id: `i${i}` })) }],
     ['a list instead of a layout', []],
@@ -91,8 +90,17 @@ describe('own layout', () => {
   });
 
   it('drops keys it does not know', async () => {
-    const res = await request(app).patch(MOUNT).set(as(owner)).send({ main: [{ id: 'clients', label: 'x' }], extra: 1 });
-    expect(res.body.own).toEqual({ main: [{ id: 'clients' }] });
+    const res = await request(app).patch(MOUNT).set(as(owner)).send({
+      main: [{ id: 'clients', label: 'x' }], sections: { clients: [{ id: 'bills' }], studio: [{ id: 'a' }] }, extra: 1,
+    });
+    expect(res.body.own).toEqual({ main: [{ id: 'clients' }], sections: { clients: [{ id: 'bills' }] } });
+  });
+
+  it('knows every menu section the frontend can arrange', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../../frontend/src/components/admin/adminLayout/layout.ts'), 'utf8');
+    const keys = [...source.match(/PAGE_SECTIONS = \[(.+?)\]/)[1].matchAll(/'(.+?)'/g)].map((match) => match[1]);
+    const sections = Object.fromEntries(keys.map((key) => [key, [{ id: 'a' }]]));
+    expect((await request(app).patch(MOUNT).set(as(owner)).send({ sections })).body.own).toEqual({ sections });
   });
 
   it('reads an unreadable stored layout as none', async () => {
