@@ -27,7 +27,7 @@ const fsp = require('fs').promises;
 const crypto = require('crypto');
 const { Transform } = require('stream');
 const archiver = require('archiver');
-const { buildZipFile, canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
+const { buildZipFile, isLocalStorage, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const photoEdits = require('./photoEdits');
@@ -591,22 +591,20 @@ class DownloadJobService {
       heartbeat.unref();
 
       let manifest = null;
-      let usedFastZip = false;
-      // Only use the upfront-entry fast-zip writer for untransformed, unpriced
-      // local originals so rendered/watermarked/preview buffers are never held
+      // Decide engine upfront before rendering any edits: only use the
+      // upfront-entry fast-zip writer for untransformed, unpriced local
+      // originals so rendered/watermarked/preview buffers are never held
       // simultaneously in heap RAM (archiver streams those one-by-one).
-      const canProbeFastZip = Boolean(
-        canUseFastZipWriter()
-        && isLocalStorageUnstubbed(storage)
+      const usedFastZip = Boolean(
+        isLocalStorage(storage)
         && !previewOnly
         && !box
         && !(watermarkSettings && watermarkSettings.enabled)
         && !isGalleryPriced(event),
       );
-      if (canProbeFastZip) {
+      if (usedFastZip) {
         const zipEntries = [];
         const fastFinalNames = new Map();
-        let fallbackToArchiver = false;
         for (let i = 0; i < rows.length; i += 1) {
           progress.signal.throwIfAborted();
           let photo = rows[i];
@@ -618,11 +616,7 @@ class DownloadJobService {
             const key = resolvePhotoStorageKey(event, photo);
             if (key) {
               const localPath = resolveLocalStorageFile(storage, key);
-              if (!localPath) {
-                fallbackToArchiver = true;
-                break;
-              }
-              if (!await progress.wait(storage.stat(key))) {
+              if (!localPath || !await progress.wait(storage.stat(key))) {
                 throw new Error('Photo missing in storage');
               }
               entryPath = localPath;
@@ -644,7 +638,7 @@ class DownloadJobService {
           progress.touch();
         }
 
-        if (!fallbackToArchiver && zipEntries.length > 0) {
+        if (zipEntries.length > 0) {
           progress.signal.throwIfAborted();
           const result = await progress.wait(buildZipFile(tmpPath, zipEntries, {
             store: true,
@@ -670,9 +664,6 @@ class DownloadJobService {
               manifest = candidate;
             }
           }
-          usedFastZip = true;
-        } else if (!fallbackToArchiver && zipEntries.length === 0) {
-          usedFastZip = true;
         }
       }
 

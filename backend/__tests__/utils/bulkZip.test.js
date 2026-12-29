@@ -310,4 +310,62 @@ describe('bulkZip pure-JS engine', () => {
     const parsed = await readZipEntries(outZip);
     expect(Object.keys(parsed)).toEqual(['ok.txt']);
   });
+
+  test('createZipStream destroys stalled client on small STORE writes and DEFLATE writes within idleMs', async () => {
+    const { Writable } = require('stream');
+    // Stalled Writable that accepts the first write (never invoking its callback)
+    // so writableNeedDrain stays false on <16 KiB chunks.
+    const makeStalledSink = () => new Writable({
+      highWaterMark: 64 * 1024,
+      write(_chunk, _enc, _cb) {
+        // Intentionally never call _cb() to simulate a client that stopped reading
+      },
+    });
+
+    const smallJpg = path.join(tmpDir, 'stall-10k.jpg');
+    await fsp.writeFile(smallJpg, Buffer.alloc(10 * 1024, 0x42));
+    const sinkStore = makeStalledSink();
+    const zsStore = createZipStream(sinkStore, {
+      options: { store: true },
+      idleMs: 120,
+    });
+    const t0 = Date.now();
+    zsStore.addFile('stall-10k.jpg', smallJpg);
+    await zsStore.finalize();
+    expect(sinkStore.destroyed).toBe(true);
+    expect(zsStore.isStopped()).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(1500);
+
+    const bigTxt = path.join(tmpDir, 'stall-deflate.txt');
+    await fsp.writeFile(bigTxt, Buffer.from('compressible text '.repeat(4000), 'utf8'));
+    const sinkDeflate = makeStalledSink();
+    const zsDeflate = createZipStream(sinkDeflate, {
+      options: { level: 5 },
+      idleMs: 120,
+    });
+    const t1 = Date.now();
+    zsDeflate.addFile('stall-deflate.txt', bigTxt);
+    await zsDeflate.finalize();
+    expect(sinkDeflate.destroyed).toBe(true);
+    expect(zsDeflate.isStopped()).toBe(true);
+    expect(Date.now() - t1).toBeLessThan(1500);
+  });
+
+  test('sanitizeZipPath strips trailing slashes and bulkZip deduplicates post-sanitization collisions', async () => {
+    expect(sanitizeZipPath('dir/file.jpg/')).toBe('dir/file.jpg');
+    expect(sanitizeZipPath('IMG_1:2.jpg')).toBe('2.jpg');
+
+    const outZip = path.join(tmpDir, 'dedup-sanitized.zip');
+    const res = await buildZipFile(outZip, [
+      { name: 'IMG_1:2.jpg', data: Buffer.from('first', 'utf8') },
+      { name: '2.jpg', data: Buffer.from('second', 'utf8') },
+      { name: 'folder/pic.jpg/', data: Buffer.from('third', 'utf8') },
+    ], { store: true });
+
+    expect(res.entries.map((e) => e.name)).toEqual(['2.jpg', '2_1.jpg', 'folder/pic.jpg']);
+    const parsed = await readZipEntries(outZip);
+    expect(parsed['2.jpg'].data.toString('utf8')).toBe('first');
+    expect(parsed['2_1.jpg'].data.toString('utf8')).toBe('second');
+    expect(parsed['folder/pic.jpg'].data.toString('utf8')).toBe('third');
+  });
 });

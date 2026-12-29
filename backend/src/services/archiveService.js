@@ -1,5 +1,5 @@
 const archiver = require('archiver');
-const { buildZipFile, canUseFastZipWriter, resolveLocalStorageFile } = require('../utils/bulkZip');
+const { buildZipFile, isLocalStorage, resolveLocalStorageFile } = require('../utils/bulkZip');
 const { objectsToCsv } = require('../utils/spreadsheetSafe');
 const fs = require('fs');
 const fsp = require('fs').promises;
@@ -583,7 +583,7 @@ async function buildArchive(event, lease) {
     const lutsEntry = lutRows.length ? { name: LUTS_FILE, buffer: Buffer.from(JSON.stringify(lutRows), 'utf8') } : null;
 
     let totalBytes = 0;
-    const localPhotoPaths = canUseFastZipWriter()
+    const localPhotoPaths = isLocalStorage(storage)
       ? photoEntries.map((entry) => resolveLocalStorageFile(storage, entry.key))
       : null;
     const canUseFastZip = Boolean(localPhotoPaths && localPhotoPaths.every(Boolean));

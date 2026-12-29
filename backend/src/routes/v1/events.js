@@ -91,7 +91,7 @@ const { buildContentDisposition, sanitizeForZipEntry } = require('../../utils/fi
 const { resolvePhotoContentType } = require('../../utils/photoContentType');
 const { pipeStreamToResponse } = require('../../utils/streamResponse');
 const { createArchiveStreamGuard, paceArchive } = require('../../utils/archiveStreamGuard');
-const { canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, createZipStream } = require('../../utils/bulkZip');
+const { isLocalStorage, resolveLocalStorageFile, createZipStream } = require('../../utils/bulkZip');
 const { recordSingleDownload } = require('../../services/apiDownloadNotifications');
 const { parseResolution } = require('../../utils/downloadResolutions');
 const { renderPhotoForDownload, isVideo } = require('../../services/downloadRendition');
@@ -1949,7 +1949,7 @@ router.get(
       // CPU for nothing.
       const storage = getStorage();
       let pacer = null;
-      if (canUseFastZipWriter() && isLocalStorageUnstubbed(storage)) {
+      if (isLocalStorage(storage)) {
         zipStream = createZipStream(res, {
           options: { store: true },
           maxBytes: zipLimits.maxBytes,
@@ -2056,8 +2056,12 @@ router.get(
             continue;
           }
           if (cancelled || zipStream.isStopped()) break;
-          zipStream.addFile(entryNames[i], localPath, await zipEntryDateFor(photos[i], timeZone));
-          appended += 1;
+          try {
+            zipStream.addFile(entryNames[i], localPath, await zipEntryDateFor(photos[i], timeZone));
+            appended += 1;
+          } catch {
+            missingIds.push(photo.id);
+          }
           continue;
         }
 

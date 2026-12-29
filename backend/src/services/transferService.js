@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const archiver = require('archiver');
 const { createArchiveStreamGuard } = require('../utils/archiveStreamGuard');
-const { canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, createZipStream } = require('../utils/bulkZip');
+const { isLocalStorage, resolveLocalStorageFile, createZipStream } = require('../utils/bulkZip');
 
 const { db } = require('../database/db');
 const { joinLivePhotos, livePhotos, wherePhotoLive, wherePhotoProcessed } = require('../utils/photoVisibility');
@@ -883,7 +883,7 @@ async function streamTransferArchive(transfer, res) {
 
   const archiveName = `${sanitizeForZipEntry(transfer.title || 'transfer') || 'transfer'}.zip`;
   const storage = getStorage();
-  const useFastZip = canUseFastZipWriter() && isLocalStorageUnstubbed(storage);
+  const useFastZip = isLocalStorage(storage);
   let zipStream = null;
   let archive = null;
   let guard = null;
@@ -1083,7 +1083,7 @@ async function streamUploadsArchive(transfer, res) {
 
   const archiveName = `${sanitizeForZipEntry(transfer.title || 'uploads') || 'uploads'}.zip`;
   const storage = getStorage();
-  const useFastZip = canUseFastZipWriter() && isLocalStorageUnstubbed(storage);
+  const useFastZip = isLocalStorage(storage);
   let zipStream = null;
   let archive = null;
   let guard = null;

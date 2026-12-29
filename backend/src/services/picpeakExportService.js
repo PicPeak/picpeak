@@ -18,8 +18,7 @@ const fsp = require('fs').promises;
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const archiver = require('archiver');
-const { buildZipFile, canUseFastZipWriter } = require('../utils/bulkZip');
+const { buildZipFile } = require('../utils/bulkZip');
 
 async function collectDirEntries(dir, prefix, out) {
   const entries = await fsp.readdir(dir, { withFileTypes: true });
@@ -408,35 +407,15 @@ async function createPicpeak({ includePhotos = false, includeFiles = true, outDi
     const filePath = path.join(targetDir, `picpeak-backup-${stamp}.picpeak`);
 
     try {
-      if (canUseFastZipWriter()) {
-        const zipEntries = [{ name: 'manifest.json', path: path.join(staging, 'manifest.json') }];
-        await collectDirEntries(dataDir, 'data', zipEntries);
-        for (const f of files) {
-          zipEntries.push({
-            name: path.posix.join('files', f.rel.split(path.sep).join('/')),
-            path: f.abs,
-          });
-        }
-        await buildZipFile(filePath, zipEntries, { level: 9, skipMissing: false });
-      } else {
-        await new Promise((resolve, reject) => {
-          const output = fs.createWriteStream(filePath);
-          const archive = archiver('zip', { zlib: { level: 9 } });
-          output.on('close', resolve);
-          output.on('error', reject);
-          archive.on('error', reject);
-          // Surface archiver warnings (e.g. a file vanished mid-run) instead of
-          // silently shipping an incomplete archive.
-          archive.on('warning', (err) => reject(err));
-          archive.pipe(output);
-          archive.file(path.join(staging, 'manifest.json'), { name: 'manifest.json' });
-          archive.directory(dataDir, 'data');
-          for (const f of files) {
-            archive.file(f.abs, { name: path.posix.join('files', f.rel.split(path.sep).join('/')) });
-          }
-          archive.finalize();
+      const zipEntries = [{ name: 'manifest.json', path: path.join(staging, 'manifest.json') }];
+      await collectDirEntries(dataDir, 'data', zipEntries);
+      for (const f of files) {
+        zipEntries.push({
+          name: path.posix.join('files', f.rel.split(path.sep).join('/')),
+          path: f.abs,
         });
       }
+      await buildZipFile(filePath, zipEntries, { level: 9, skipMissing: false });
     } catch (err) {
       // Archiver failed → the partial .picpeak holds plaintext secrets and is
       // useless; remove our own temp out dir so it isn't orphaned. A

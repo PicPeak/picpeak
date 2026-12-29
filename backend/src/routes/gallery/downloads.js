@@ -64,7 +64,7 @@ const { getInstanceTimeZone } = require('../../utils/galleryExpiry');
 const { getStorage } = require('../../services/storage');
 const { parseByteRange } = require('../../utils/byteRange');
 const { createArchiveStreamGuard, streamingArchiveAdmission, paceArchive } = require('../../utils/archiveStreamGuard');
-const { canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, createZipStream } = require('../../utils/bulkZip');
+const { isLocalStorage, resolveLocalStorageFile, createZipStream } = require('../../utils/bulkZip');
 const {
   downloadLimitOf, currentDownloadLimit, grantDownloads, checkDownloads, downloadLimitError,
   settleWhenDone, responseDelivered, refuseDownload, isPreviewOnly, clientOnlyError, galleryActor,
@@ -728,8 +728,7 @@ async function streamPhotoArchive(req, res, {
     // on `archiver` for exact per-entry settlement, and S3, buffered-render
     // routes (resize/watermark/preview/priced), or stubbed storages keep `archiver`.
     const hasQuota = Array.isArray(quota.newIds) && quota.newIds.length > 0;
-    const useFastZip = canUseFastZipWriter()
-      && isLocalStorageUnstubbed(storage)
+    const useFastZip = isLocalStorage(storage)
       && !hasQuota
       && !previewOnly
       && !box

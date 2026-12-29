@@ -3,14 +3,13 @@
 /**
  * Pure-JS high-performance ZIP builder and HTTP streaming ZIP writer.
  *
- * Uses Node's native C/SIMD `zlib.crc32()` (with a pure-JS fallback for older
- * runtimes), direct ZIP/ZIP64 binary framing, a single reused I/O buffer, and
- * smart per-entry STORE vs. DEFLATE selection so already-compressed photos and
- * videos are never needlessly re-compressed.
+ * Uses Node's native C/SIMD `zlib.crc32()`, direct ZIP/ZIP64 binary framing,
+ * a single reused I/O buffer, and smart per-entry STORE vs. DEFLATE selection
+ * so already-compressed photos and videos are never needlessly re-compressed.
  *
  * Local-filesystem builds (`LocalFsStorage` or external file paths) and
  * rendered in-memory Buffers use `buildZipFile` / `createZipStream`; S3 streams
- * and stubbed test storages fall back cleanly to `archiver`.
+ * and transformed/quota-limited paths fall back cleanly to `archiver`.
  */
 
 const fs = require('fs');
@@ -18,8 +17,7 @@ const fsp = fs.promises;
 const path = require('path');
 const zlib = require('zlib');
 const logger = require('./logger');
-
-const originalCreateWriteStream = fs.createWriteStream;
+const { uniquifyZipNames } = require('./filenameSanitizer');
 
 // ZIP format signatures (APPNOTE 6.3.x)
 const SIG_LFH = 0x04034b50;
@@ -79,29 +77,7 @@ const PRECOMPRESSED_EXTENSIONS = new Set([
   '.woff', '.woff2',
 ]);
 
-// Fallback CRC32 table only used if running on Node < 22.2 without zlib.crc32.
-let fallbackCrcTable = null;
-function crc32Fallback(buf, prev = 0) {
-  if (!fallbackCrcTable) {
-    fallbackCrcTable = new Uint32Array(256);
-    for (let i = 0; i < 256; i += 1) {
-      let c = i;
-      for (let k = 0; k < 8; k += 1) {
-        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-      }
-      fallbackCrcTable[i] = c >>> 0;
-    }
-  }
-  let crc = (prev ^ 0xffffffff) >>> 0;
-  for (let i = 0; i < buf.length; i += 1) {
-    crc = fallbackCrcTable[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-const computeCrc32 = typeof zlib.crc32 === 'function'
-  ? (buf, prev = 0) => zlib.crc32(buf, prev) >>> 0
-  : crc32Fallback;
+const computeCrc32 = (buf, prev = 0) => zlib.crc32(buf, prev) >>> 0;
 
 /**
  * Return true when an archive entry's filename indicates an already-compressed
@@ -113,27 +89,26 @@ function shouldStoreEntry(name) {
   return PRECOMPRESSED_EXTENSIONS.has(ext);
 }
 
-function canUseFastZipWriter() {
-  return fs.createWriteStream === originalCreateWriteStream;
-}
-
-function isLocalStorageUnstubbed(storage) {
+/**
+ * Return true when `storage` is a local-filesystem backend exposing the public
+ * `resolveLocalPath(key)` helper.
+ */
+function isLocalStorage(storage) {
   return Boolean(
     storage
     && storage.kind?.() === 'local'
-    && typeof storage._resolve === 'function'
-    && !Object.prototype.hasOwnProperty.call(storage, 'get'),
+    && typeof storage.resolveLocalPath === 'function',
   );
 }
 
 /**
- * Return the absolute filesystem path for a storage key ONLY when backed by
- * a real `LocalFsStorage` instance (never for S3 or stubbed test storages).
+ * Return the absolute filesystem path for a storage key on a local-filesystem
+ * backend, or `null` for non-local backends or rejected/unsafe keys.
  */
 function resolveLocalStorageFile(storage, key) {
-  if (!isLocalStorageUnstubbed(storage)) return null;
+  if (!isLocalStorage(storage)) return null;
   try {
-    return storage._resolve(key);
+    return storage.resolveLocalPath(key);
   } catch {
     return null;
   }
@@ -229,7 +204,6 @@ function sanitizeZipPath(filepath) {
   } while (cur !== prev);
 
   if (!cur) return '';
-  const trailingSlash = cur.endsWith('/');
   const safeParts = [];
   for (const part of cur.split('/')) {
     if (!part || part === '.') continue;
@@ -240,16 +214,19 @@ function sanitizeZipPath(filepath) {
     safeParts.push(part);
   }
   if (safeParts.length === 0) return '';
-  return trailingSlash ? `${safeParts.join('/')}/` : safeParts.join('/');
+  return safeParts.join('/');
 }
 
-function sanitizeAndValidateEntryName(rawName) {
+function sanitizeAndValidateEntryName(rawName, seenNames = null) {
   if (typeof rawName !== 'string') {
     throw new TypeError('entry name must be a non-empty string value');
   }
-  const sanitized = sanitizeZipPath(rawName);
+  let sanitized = sanitizeZipPath(rawName);
   if (!sanitized) {
     throw new RangeError(`entry name must be a non-empty string value (got "${rawName}")`);
+  }
+  if (seenNames) {
+    sanitized = uniquifyZipNames([sanitized], seenNames)[0];
   }
   const nameBuf = Buffer.from(sanitized, 'utf8');
   if (nameBuf.length > ZIP64_U16_LIMIT) {
@@ -579,12 +556,13 @@ async function buildZipFile(outputPath, entries, options = {}) {
   let succeeded = false;
   const records = [];
   const skipped = [];
+  const seenNames = new Map();
 
   try {
     for (let idx = 0; idx < entries.length; idx += 1) {
       config.signal?.throwIfAborted();
       const rawEntry = entries[idx];
-      const { name, nameBuf } = sanitizeAndValidateEntryName(rawEntry.name);
+      const { name, nameBuf } = sanitizeAndValidateEntryName(rawEntry.name, seenNames);
       const dosTimeDate = dateMsToDos(rawEntry.dateMs);
       const method = effectiveMethodFor(name, config);
       const hasData = rawEntry.data !== undefined && rawEntry.data !== null;
@@ -870,18 +848,12 @@ function createZipStream(res, {
   const onResError = () => {
     if (!stopped) stop(null, { destroyRes: false });
   };
-  const onIdleTimeout = () => {
-    if (!res.writableNeedDrain || res.destroyed) return;
-    logger.warn('Streamed archive response ended: client stopped reading', { idleMs });
-    res.destroy();
-  };
 
   const cleanupListeners = () => {
     if (res && typeof res.removeListener === 'function') {
       res.removeListener('drain', onDrain);
       res.removeListener('close', onClose);
       res.removeListener('error', onResError);
-      res.removeListener('timeout', onIdleTimeout);
     }
   };
 
@@ -906,15 +878,10 @@ function createZipStream(res, {
     }
   }
 
-  if (!stopped) {
-    if (typeof res.on === 'function') {
-      res.on('drain', onDrain);
-      res.on('close', onClose);
-      res.on('error', onResError);
-    }
-    if (idleMs > 0 && typeof res.setTimeout === 'function') {
-      res.setTimeout(idleMs, onIdleTimeout);
-    }
+  if (!stopped && typeof res.on === 'function') {
+    res.on('drain', onDrain);
+    res.on('close', onClose);
+    res.on('error', onResError);
   }
 
   const writeSlice = (slice, isReusableBuf = false) => new Promise((resolve, reject) => {
@@ -950,14 +917,28 @@ function createZipStream(res, {
     }
 
     let settled = false;
+    let idleTimer = null;
     const finish = (ok, err) => {
       if (settled) return;
       settled = true;
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
       cancelPendingWrite = null;
       wakeRoomWaiters();
       if (err) reject(err);
       else resolve(ok);
     };
+    if (idleMs > 0) {
+      idleTimer = setTimeout(() => {
+        idleTimer = null;
+        if (settled || stopped) return;
+        logger.warn('Streamed archive response ended: client stopped reading', { idleMs });
+        stop(null, { destroyRes: true });
+      }, idleMs);
+      if (typeof idleTimer.unref === 'function') idleTimer.unref();
+    }
     cancelPendingWrite = () => finish(false);
     try {
       res.write(payload, (err) => finish(!err, err));
@@ -1153,13 +1134,28 @@ function createZipStream(res, {
                 if (isRealWritable) {
                   await new Promise((resolve) => {
                     let done = false;
+                    let endTimer = null;
                     const settle = () => {
                       if (done) return;
                       done = true;
+                      if (endTimer) {
+                        clearTimeout(endTimer);
+                        endTimer = null;
+                      }
                       res.removeListener('close', settle);
                       res.removeListener('error', settle);
                       resolve();
                     };
+                    if (idleMs > 0) {
+                      endTimer = setTimeout(() => {
+                        endTimer = null;
+                        if (done || stopped) return;
+                        logger.warn('Streamed archive response ended: client stopped reading', { idleMs });
+                        stop(null, { destroyRes: true });
+                        settle();
+                      }, idleMs);
+                      if (typeof endTimer.unref === 'function') endTimer.unref();
+                    }
                     res.once('close', settle);
                     res.once('error', settle);
                     res.end(settle);
@@ -1188,10 +1184,12 @@ function createZipStream(res, {
     })();
   };
 
+  const seenNames = new Map();
+
   return {
     addFile(name, filePath, date) {
       if (stopped || finalized) return;
-      const { name: sanitized, nameBuf } = sanitizeAndValidateEntryName(name);
+      const { name: sanitized, nameBuf } = sanitizeAndValidateEntryName(name, seenNames);
       queue.push({
         kind: 'file',
         name: sanitized,
@@ -1204,7 +1202,7 @@ function createZipStream(res, {
     },
     addBuffer(name, data, date) {
       if (stopped || finalized) return;
-      const { name: sanitized, nameBuf } = sanitizeAndValidateEntryName(name);
+      const { name: sanitized, nameBuf } = sanitizeAndValidateEntryName(name, seenNames);
       const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
       pendingBufferBytes += buf.length;
       queue.push({
@@ -1252,8 +1250,7 @@ module.exports = {
   buildZipFile,
   createZipStream,
   shouldStoreEntry,
-  canUseFastZipWriter,
-  isLocalStorageUnstubbed,
+  isLocalStorage,
   resolveLocalStorageFile,
   toDateMs,
   sanitizeZipPath,

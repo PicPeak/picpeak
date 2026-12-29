@@ -19,7 +19,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const archiver = require('archiver');
-const { buildZipFile, canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
+const { buildZipFile, isLocalStorage, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
 const { db } = require('../database/db');
 const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
@@ -439,24 +439,22 @@ class DownloadZipService {
       });
 
       // Build zip — store only since photos are already compressed.
-      // Only use the upfront-entry fast-zip writer for untransformed, unpriced
-      // local originals so rendered/watermarked/preview buffers are never held
+      // Decide engine upfront before rendering any edits: only use the
+      // upfront-entry fast-zip writer for untransformed, unpriced local
+      // originals so rendered/watermarked/preview buffers are never held
       // simultaneously in heap RAM (archiver streams those one-by-one).
-      let usedFastZip = false;
-      const canProbeFastZip = Boolean(
-        canUseFastZipWriter()
-        && isLocalStorageUnstubbed(storage)
+      const usedFastZip = Boolean(
+        isLocalStorage(storage)
         && !standardBox
         && !(effectiveSettings && effectiveSettings.enabled)
         && !isGalleryPriced(event),
       );
-      if (canProbeFastZip) {
+      if (usedFastZip) {
         const zipEntries = [];
         const fastFinalNames = new Map();
         const fastFinalName = (name) => uniquifyZipNames([name], fastFinalNames)[0];
         const uniqueTypes = new Set(photos.map(p => p.type)).size;
         const hasMultipleTypes = uniqueTypes > 1;
-        let fallbackToArchiver = false;
         const buildAbort = new AbortController();
         failBuild = (err) => {
           cancelled = true;
@@ -478,16 +476,11 @@ class DownloadZipService {
           }
 
           const storageKey = resolvePhotoStorageKey(event, photo);
-          if (storageKey && storage.kind() === 'local' && !(await storage.stat(storageKey).catch(() => null))) {
-            logger.warn('Skipping photo in pre-zip', { photoId: photo.id, error: 'missing in storage' });
-            continue;
-          }
-
           if (storageKey) {
             const localPath = resolveLocalStorageFile(storage, storageKey);
-            if (!localPath) {
-              fallbackToArchiver = true;
-              break;
+            if (!localPath || !(await storage.stat(storageKey).catch(() => null))) {
+              logger.warn('Skipping photo in pre-zip', { photoId: photo.id, error: 'missing in storage' });
+              continue;
             }
             zipEntries.push({
               name: fastFinalName(archiveName),
@@ -503,19 +496,16 @@ class DownloadZipService {
           }
         }
 
-        if (!fallbackToArchiver) {
-          if (cancelled || this.versions.get(eventId) !== version) {
-            throw new Error('Build invalidated');
-          }
-          await buildZipFile(tmpPath, zipEntries, {
-            store: true,
-            skipMissing: true,
-            signal: buildAbort.signal,
-          });
-          if (cancelled || this.versions.get(eventId) !== version) {
-            throw new Error('Build invalidated');
-          }
-          usedFastZip = true;
+        if (cancelled || this.versions.get(eventId) !== version) {
+          throw new Error('Build invalidated');
+        }
+        await buildZipFile(tmpPath, zipEntries, {
+          store: true,
+          skipMissing: false,
+          signal: buildAbort.signal,
+        });
+        if (cancelled || this.versions.get(eventId) !== version) {
+          throw new Error('Build invalidated');
         }
       }
 
