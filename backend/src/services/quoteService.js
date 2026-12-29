@@ -2020,14 +2020,19 @@ async function recordResponse({
       if (JSON.stringify(normalizeConfigSnaps(existingLines)) !== expectedLineSig) return null;
       const revTokenRow = await executor('quote_action_tokens')
         .where({ quote_id: existing.id })
+        .andWhere((q) => q.whereNull('used_action').orWhereNotIn('used_action', ['revoked', 'superseded']))
         .orderBy('id', 'desc')
-        .first('token');
+        .first('token', 'expires_at');
+      const revExpires = toMillis(revTokenRow?.expires_at);
+      const validRevToken = revTokenRow && revExpires != null && revExpires > Date.now()
+        ? revTokenRow.token
+        : null;
       return {
         status: existing.status,
         lockedAt: existing.response_locked_at,
         revisionQuoteId: existing.id,
         revisionNumber: ensureInt(existing.revision_number, revisionNumber),
-        revisionToken: revTokenRow?.token || null,
+        revisionToken: validRevToken,
       };
     };
 
