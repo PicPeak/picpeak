@@ -175,6 +175,32 @@ test('an invoice cancelled first and reissued later gets its released costs back
   expect(Number((await on(elsewhere)).billed_invoice_id)).toBe(Number(next));
 });
 
+test.each(['cancelled', 'edited off'])('a released cost billed on a second invoice and %s there does not go back to the first', async (how) => {
+  const invoices = require('../../src/services/invoiceService');
+  const { auditedUpdate } = require('../../src/services/accountingHistory');
+  const a = await invoice('2026-04-10', 30000);
+  const lineA = await line(a, 30000);
+  const docId = idOf(await db('inbound_documents').insert({
+    source: 'upload', status: 'billed', parse_status: 'pending', parse_method: 'none', currency: 'CHF', disposition: 'rebill',
+    total_amount_minor: 20000, invoice_date: '2026-04-01', customer_account_id: customerId, billed_invoice_id: a,
+    billed_invoice_line_item_id: lineA, created_at: iso(NOW), updated_at: iso(NOW),
+  }).returning('id'));
+  const billedOn = async () => Number((await db('inbound_documents').where({ id: docId }).first()).billed_invoice_id);
+  await invoices.cancelInvoice(a, adminId);
+  const b = await invoice('2026-04-20', 30000);
+  const lineB = await line(b, 30000);
+  const move = (values, source) => auditedUpdate(db, 'inbound_documents', { id: docId }, values, { source });
+  await move({ billed_invoice_id: b, billed_invoice_line_item_id: lineB }, 'inbound.billPending');
+  if (how === 'cancelled') await invoices.cancelInvoice(b, adminId);
+  else await move({ billed_invoice_id: null, billed_invoice_line_item_id: null }, 'invoice.update');
+
+  await invoices.reissueInvoice(a, adminId);
+  expect(await billedOn()).toBe(0);
+  if (how === 'edited off') return;
+  const { id } = await invoices.reissueInvoice(b, adminId);
+  expect(await billedOn()).toBe(Number(id));
+});
+
 test('card sales that cannot be read do not take down the tax report', async () => {
   await invoice('2026-03-31', 100000);
   await db.schema.renameTable('photo_purchase_orders', 'photo_purchase_orders_away');

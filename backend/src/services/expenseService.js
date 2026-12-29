@@ -1156,29 +1156,32 @@ async function followReplacedLines(trx, invoiceId, previousLineIds, idMap, audit
  * Documents an invoice's cancellation released (releaseRebillsForCancelledInvoice)
  * and that are still pending for the same customer, with the line they were on.
  * The release clears that line on the document, so it is read from the
- * accounting history.
+ * accounting history. Only the document's last change of invoice counts: one
+ * that was on another invoice since does not come back to this one.
  */
 async function releasedRebillLinksOf(conn, invoice) {
   const pending = await conn('inbound_documents')
     .where({ customer_account_id: invoice.customer_account_id }).whereNull('billed_invoice_id')
     .whereIn('disposition', CUSTOMER_DISPOSITIONS).pluck('id');
   if (!pending.length) return [];
-  const wanted = new Set(pending.map(Number));
   // The history is fenced per document type; the documents themselves were
   // read with the caller's own access above.
   const rows = await withTrustedCrmAccess('released re-bills of a reissued invoice', () => conn('accounting_change_history')
-    .where({ entity_type: 'inbound_document', source: REBILL_RELEASE_SOURCE })
-    .orderBy('id', 'desc').select('entity_id', 'changes'));
-  const links = new Map();
+    .where({ entity_type: 'inbound_document' }).whereIn('entity_id', pending)
+    .orderBy('id', 'desc').select('entity_id', 'source', 'changes'));
+  const seen = new Set();
+  const links = [];
   for (const row of rows) {
     const id = Number(row.entity_id);
-    if (!wanted.has(id) || links.has(id)) continue;
+    if (seen.has(id)) continue;
     const changes = typeof row.changes === 'string' ? JSON.parse(row.changes) : row.changes;
+    if (!changes?.billed_invoice_id) continue;
+    seen.add(id);
     const lineId = changes.billed_invoice_line_item_id?.from;
-    if (Number(changes.billed_invoice_id?.from) !== Number(invoice.id) || lineId == null) continue;
-    links.set(id, { table: 'inbound_documents', id, lineId: Number(lineId) });
+    if (row.source !== REBILL_RELEASE_SOURCE || Number(changes.billed_invoice_id.from) !== Number(invoice.id) || lineId == null) continue;
+    links.push({ table: 'inbound_documents', id, lineId: Number(lineId) });
   }
-  return [...links.values()];
+  return links;
 }
 
 /**

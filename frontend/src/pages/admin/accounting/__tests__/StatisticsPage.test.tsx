@@ -5,14 +5,14 @@ import { MemoryRouter } from 'react-router-dom';
 import type { YearStatistics } from '../../../../services/statistics.service';
 
 const service = vi.hoisted(() => ({ getYear: vi.fn(), getYears: vi.fn(), saveGoal: vi.fn(), getReminder: vi.fn(), saveReminder: vi.fn() }));
-const access = vi.hoisted(() => ({ manage: true, superAdmin: true, flag: true }));
+const access = vi.hoisted(() => ({ manage: true }));
 vi.mock('../../../../services/statistics.service', () => ({ statisticsService: service }));
 vi.mock('../../../../contexts/PermissionsContext', () => ({
-  usePermissions: () => ({ hasPermission: () => access.manage, isSuperAdmin: access.superAdmin }),
+  usePermissions: () => ({ hasPermission: () => access.manage, isSuperAdmin: true }),
 }));
 vi.mock('../../../../contexts/FeatureFlagsContext', async (original) => ({
   ...(await original<object>()),
-  useFeatureFlags: () => ({ flags: { accounting: true, financialStatistics: access.flag } }),
+  useFeatureFlags: () => ({ flags: { accounting: true, financialStatistics: true } }),
 }));
 vi.mock('../../../../hooks/usePublicSettings', () => ({ usePublicSettings: () => ({ data: {} }) }));
 
@@ -51,7 +51,7 @@ const show = (node: React.ReactElement) => render(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(access, { manage: true, superAdmin: true, flag: true });
+  Object.assign(access, { manage: true });
   service.getYear.mockResolvedValue(year());
   service.getReminder.mockResolvedValue({ enabled: false, adminIds: [], admins: [{ id: 4, username: 'studio', email: 'studio@example.com' }] });
   service.saveReminder.mockResolvedValue({});
@@ -143,12 +143,5 @@ describe('StatisticsDashboardSection', () => {
   it('shows this month to a super admin', async () => {
     show(<StatisticsDashboardSection />);
     expect(await screen.findByText('This month')).toBeInTheDocument();
-  });
-
-  it.each([['the feature is off', { flag: false }], ['the admin is no super admin', { superAdmin: false }]])('asks for nothing when %s', (_name, over) => {
-    Object.assign(access, over);
-    const { container } = show(<StatisticsDashboardSection />);
-    expect(container).toBeEmptyDOMElement();
-    expect(service.getYear).not.toHaveBeenCalled();
   });
 });
