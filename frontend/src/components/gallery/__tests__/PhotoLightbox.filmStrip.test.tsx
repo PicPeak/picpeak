@@ -321,6 +321,19 @@ describe('lightbox hold-to-scrub', () => {
     expect(submitFeedback).toHaveBeenCalledWith('g', '109', expect.objectContaining({ feedback_type: 'rating', rating: 3 }));
   });
 
+  it('anchors the physical slide track to the left even in an RTL gallery', () => {
+    stubViewport(false);
+    const { container } = render(
+      <div dir="rtl">
+        <PhotoLightbox photos={makePhotos(3)} initialIndex={1} onClose={vi.fn()} slug="g" />
+      </div>,
+      { wrapper: LightboxQueryWrapper },
+    );
+    const track = container.querySelector('[style*="width: 300%"]');
+    expect(track).toHaveAttribute('dir', 'ltr');
+    expect(track).toHaveClass('left-0');
+  });
+
   it('leaves the carousel centred and swipeable when a scrub interrupts a committing swipe', () => {
     stubViewport(false);
     const { container } = render(<PhotoLightbox photos={makePhotos(50)} initialIndex={10} onClose={vi.fn()} slug="g" />, { wrapper: LightboxQueryWrapper });
