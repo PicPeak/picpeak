@@ -194,6 +194,40 @@ describe('utils/ingestMetadata', () => {
     expect(guestMeta.credit).toEqual({});
   });
 
+  test('XMP tiff:Artist beats dc:creator when IFD0 Artist is absent, and dc:creator beats IFD0 Copyright', async () => {
+    const plain = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    }).jpeg().toBuffer();
+    const xmpWithArtist = '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+      + '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+      + '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+      + '<rdf:Description'
+      + ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+      + ' xmlns:tiff="http://ns.adobe.com/tiff/1.0/"'
+      + ' tiff:Artist="Xmp Artist">'
+      + '<dc:creator><rdf:Seq><rdf:li>Xmp Creator</rdf:li></rdf:Seq></dc:creator>'
+      + '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+    const hdr = Buffer.from('http://ns.adobe.com/xap/1.0/\0', 'latin1');
+    const body = Buffer.concat([hdr, Buffer.from(xmpWithArtist, 'utf8')]);
+    const app1 = Buffer.alloc(4 + body.length);
+    app1[0] = 0xff;
+    app1[1] = 0xe1;
+    app1.writeUInt16BE(2 + body.length, 2);
+    body.copy(app1, 4);
+    const artistFile = path.join(tmpDir, 'xmp-artist-wins.jpg');
+    await fsp.writeFile(artistFile, Buffer.concat([plain.subarray(0, 2), app1, plain.subarray(2)]));
+
+    const artistMeta = await readIngestMetadata(artistFile);
+    expect(artistMeta.credit).toEqual({ credit_name: 'Xmp Artist', credit_source: 'exif' });
+    expect(JSON.parse(artistMeta.exif.exif_json)).toEqual({});
+
+    // dc:creator beats IFD0 Copyright when neither IFD0 nor XMP has Artist
+    const creatorVsCopyright = path.join(tmpDir, 'xmp-creator-vs-copyright.jpg');
+    await fsp.writeFile(creatorVsCopyright, await buildSampleJpeg({ withXmp: true }));
+    const creatorMeta = await readIngestMetadata(creatorVsCopyright);
+    expect(creatorMeta.credit).toEqual({ credit_name: 'XMP Creator', credit_source: 'exif' });
+  });
+
   test('finds EXIF behind >64 KiB leading APP2 segments (issue #2617)', async () => {
     const file = path.join(tmpDir, 'late-exif.jpg');
     await fsp.writeFile(file, await buildSampleJpeg({ padBeforeExifBytes: 80000 }));

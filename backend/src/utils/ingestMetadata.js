@@ -175,6 +175,7 @@ async function readIngestMetadata(localPath, {
         logger.debug(`Could not read XMP credit from ${path.basename(String(localPath))}: ${error.message}`);
       }
       name = creditFromMetadata({
+        Artist: xmpRaw && xmpRaw.Artist,
         creator: xmpRaw && xmpRaw.creator,
         Copyright: raw && raw.Copyright,
       });
