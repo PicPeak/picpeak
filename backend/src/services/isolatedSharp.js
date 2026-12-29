@@ -245,23 +245,6 @@ async function execute(entry) {
     const result = mode === 'inprocess' ? await inProcess(manifest) : await viaWorker(entry, mode, manifest);
     if (entry.done) throw entry.failure;
     if (['metadata', 'metadataBatch'].includes(entry.job.terminal)) return decode(result.value);
-    if (entry.job.terminal === 'multiTier') {
-      if (!Array.isArray(result.tiers) || result.tiers.length !== entry.job.tiers.length) {
-        throw refusal('Invalid image worker response', 'IMAGE_WORKER_FAILED');
-      }
-      const tiers = [];
-      let totalOutputBytes = 0;
-      for (let i = 0; i < result.tiers.length; i += 1) {
-        const tierPath = `${output}-${i}`;
-        const tierStat = await fs.stat(tierPath);
-        totalOutputBytes += tierStat.size;
-        if (totalOutputBytes > policy.outputBytes) throw refusal(`Image output exceeds ${policy.outputBytes / MiB} MiB`);
-        const data = await fs.readFile(tierPath);
-        if (entry.done) throw entry.failure;
-        tiers.push({ data, info: decode(result.tiers[i]) });
-      }
-      return { tiers, thumbHash: result.thumbHash || null };
-    }
     const stat = await fs.stat(output);
     if (stat.size > policy.outputBytes) throw refusal(`Image output exceeds ${policy.outputBytes / MiB} MiB`);
     if (entry.job.terminal === 'toFile') {
@@ -278,6 +261,22 @@ async function execute(entry) {
     }
     const buffer = await fs.readFile(output);
     if (entry.done) throw entry.failure;
+    if (result.thumbHashError) {
+      logger.debug(`Worker ThumbHash resize failed: ${result.thumbHashError}`);
+    }
+    if (entry.job.includeThumbHash) {
+      let thumbHash = null;
+      if (result.thumbRaw && result.thumbRaw.width > 0 && result.thumbRaw.height > 0) {
+        try {
+          const { rgbaToThumbHash } = require('../utils/thumbHashMath');
+          const rgba = await fs.readFile(`${output}.thumb`);
+          thumbHash = Buffer.from(rgbaToThumbHash(result.thumbRaw.width, result.thumbRaw.height, rgba)).toString('base64');
+        } catch (err) {
+          logger.debug(`ThumbHash encoding failed: ${err?.message || err}`);
+        }
+      }
+      return { data: buffer, info: decode(result.info), thumbHash };
+    }
     return entry.job.resolveWithObject ? { data: buffer, info: decode(result.info) } : buffer;
   } finally {
     clearTimeout(entry.timer);
@@ -363,16 +362,20 @@ function sharp(input, options = {}) {
   const { signal, interactive, ...nativeOptions } = options;
   const queueing = { signal, interactive };
   chain.metadata = () => submit({ input, options: nativeOptions, steps: [], terminal: 'metadata' }, queueing);
-  chain.toBuffer = (outputOptions = {}) => submit({ input, options: nativeOptions, steps, terminal: 'toBuffer', resolveWithObject: outputOptions.resolveWithObject === true }, queueing);
+  chain.toBuffer = (outputOptions = {}) => submit({
+    input,
+    options: nativeOptions,
+    steps,
+    terminal: 'toBuffer',
+    resolveWithObject: outputOptions.resolveWithObject === true,
+    includeThumbHash: outputOptions.includeThumbHash === true,
+  }, queueing);
   chain.toFile = target => submit({ input, options: nativeOptions, steps, terminal: 'toFile', target }, queueing);
   return chain;
 }
 // Bounded header admission batches avoid one job per small upload.
 sharp.metadataBatch = (entries, { signal, interactive, validate = false } = {}) =>
   submit({ entries, validate, terminal: 'metadataBatch' }, { signal, interactive });
-// Single-decode multi-tier thumbnail generation + optional fused ThumbHash inside the isolated worker.
-sharp.multiTier = (input, { options = {}, tiers, focalWindow = null, includeThumbHash = false, signal, interactive } = {}) =>
-  submit({ input, options, tiers, focalWindow, includeThumbHash, steps: [], terminal: 'multiTier' }, { signal, interactive });
 sharp.nodeFlags = NODE_FLAGS;
 /** Decide the isolation mode now, so its warning lands in the startup log. */
 sharp.prepare = () => resolveMode(configuration());

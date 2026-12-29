@@ -99,8 +99,7 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
   // failClosed: a mark that cannot be applied refuses the download. The
   // caller skips the photo or answers 500; the clean original never goes out
   // in its place.
-  // Guest downloads preserve EXIF/XMP/IPTC (issue #1649).
-  const mark = (input, extra = {}) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata: true, failClosed: true, ...extra });
+  const mark = (input) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata: true, failClosed: true });
 
   const render = async (localPath) => {
     if (!wantsResize) {
@@ -121,13 +120,6 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
       // keepMetadata: a download carries the photo's EXIF/XMP/IPTC (issue
       // 1649); the gallery-view rendition the same function makes does not.
       return mark(localPath);
-    }
-    // Single-decode fused resize + watermark inside isolatedSharp (works even
-    // when keepMetadata is true, avoiding a double JPEG decode+encode). Only
-    // take this path when there is actually a mark to draw so an empty label
-    // with no logo never bypasses capToBox.
-    if (wantsWatermark && !isRawFilename(sourceName) && (watermarkSettings.logoPath || watermarkService.watermarkLabel(watermarkSettings))) {
-      return mark(localPath, { resizeBox: box });
     }
     const buffer = await capToBox(localPath, box, sourceName);
     return wantsWatermark ? mark(buffer) : buffer;

@@ -972,6 +972,42 @@ async function generateThumbnail(imagePath, options = {}) {
       throw new Error('Invalid image metadata - file may be incomplete');
     }
 
+    let sharpInstance = sharp(imagePath, {
+      // Set by the on-demand tier routes: refused, not queued, under a flood.
+      interactive: options.interactive,
+      limitInputPixels: 268402689, // ~16k x 16k max
+      sequentialRead: true,
+      failOn: 'none'
+    });
+
+    // Apply EXIF orientation before resizing (#1185). Without this a photo
+    // whose Orientation tag is not 1 — routine for portrait shots on bodies
+    // that tag rather than rotate the sensor data — is resized from the raw
+    // pixels and comes out sideways. sharp's default metadata strip below removes
+    // the tag, so the browser has no hint left to correct it either, which is
+    // why this cannot be left to the client.
+    //
+    // Unconditional, unlike resizeToBox and generatePreviewImage. Those open
+    // multi-frame sources with `animated: true` and must not rotate them,
+    // because `.rotate()` flattens to the first frame. This one never passes
+    // that option, so it already produces a still — guarding on `pages` here
+    // would protect an animation that was being discarded anyway, and leave
+    // the thumbnail in raw orientation while the stored dimensions describe
+    // the rotated one.
+    sharpInstance = sharpInstance.rotate();
+
+    // No keepMetadata()/withMetadata() on purpose: sharp strips EXIF, GPS,
+    // XMP and IPTC from the output by default (privacy). Do not pass
+    // withMetadata(false) here — in sharp 0.35 that KEEPS the metadata.
+    //
+    // A source with an embedded profile still gets an explicit sRGB transform
+    // (not attached). sharp's implicit conversion processes a 16-bit tagged
+    // source in P3 and then relabels those numbers as sRGB, which shifts the
+    // colours; withMetadata() used to hide that by transforming explicitly.
+    // An untagged source is left alone: the explicit transform would assume
+    // P3 for a 16-bit one and get it wrong the other way.
+    if (metadata.hasProfile) sharpInstance = sharpInstance.withIccProfile('srgb', { attach: false });
+
     // options.width/height override the admin setting for responsive tiers
     // (#1095). The configured `fit` is kept deliberately: the grid renders
     // with object-cover, so every tier must be cropped the same way or the
@@ -982,7 +1018,7 @@ async function generateThumbnail(imagePath, options = {}) {
     // `position` takes gravities, not a point, so the window is cut out
     // first and the resize below then only scales it (as generateHeroImage
     // does). No point — every photo from before 348 — keeps the centre crop,
-    // byte for byte. Oriented dimensions: .rotate() runs first.
+    // byte for byte. Oriented dimensions: .rotate() above runs first.
     let focal = options.focal;
     if (focal === undefined && options.meta) {
       focal = await detectFocalPoint(imagePath, { interactive: options.interactive });
@@ -994,87 +1030,39 @@ async function generateThumbnail(imagePath, options = {}) {
     const focalWindow = settings.fit === 'cover'
       ? focalCoverWindow(orientedWidth, orientedHeight, boxWidth, boxHeight, focal)
       : null;
+    if (focalWindow) sharpInstance = sharpInstance.extract(focalWindow);
+    sharpInstance = sharpInstance.resize(boxWidth, boxHeight, {
+      withoutEnlargement: true,
+      fit: settings.fit,
+      position: 'center'
+    });
 
-    let buffer = null;
-    let fusedThumbHash = null;
-    if (
-      options.meta
-      && typeof sharp.multiTier === 'function'
-      && (settings.fit === 'inside' || settings.fit === 'cover')
-      && ['jpeg', 'png', 'webp'].includes(settings.format)
-    ) {
-      try {
-        const res = await sharp.multiTier(imagePath, {
-          options: {
-            limitInputPixels: 268402689,
-            sequentialRead: true,
-            failOn: 'none',
-          },
-          tiers: [{
-            width: boxWidth,
-            height: boxHeight,
-            fit: settings.fit,
-            format: settings.format,
-            quality: Math.max(1, Math.min(100, settings.quality || DEFAULT_THUMBNAIL_QUALITY)),
-          }],
-          focalWindow,
-          includeThumbHash: true,
-          interactive: options.interactive,
-        });
-        buffer = res.tiers?.[0]?.data || null;
-        if (buffer && buffer.length > 0 && res.thumbHash) {
-          fusedThumbHash = res.thumbHash;
-        }
-      } catch (multiErr) {
-        if (isResourceError(multiErr)) throw multiErr;
-        logger.debug(`Isolated multiTier thumbnail failed for ${sourceBasename}, falling back to single sharp pipeline: ${multiErr.message}`);
-        buffer = null;
-        fusedThumbHash = null;
-      }
+    if (settings.format === 'jpeg') {
+      sharpInstance = sharpInstance.jpeg({
+        quality: settings.quality,
+        progressive: true,
+        mozjpeg: true
+      });
+    } else if (settings.format === 'png') {
+      sharpInstance = sharpInstance.png({
+        quality: settings.quality,
+        compressionLevel: 9,
+        progressive: true
+      });
+    } else if (settings.format === 'webp') {
+      sharpInstance = sharpInstance.webp({
+        quality: settings.quality,
+        effort: 4
+      });
     }
 
-    if (!buffer) {
-      let sharpInstance = sharp(imagePath, {
-        // Set by the on-demand tier routes: refused, not queued, under a flood.
-        interactive: options.interactive,
-        limitInputPixels: 268402689, // ~16k x 16k max
-        sequentialRead: true,
-        failOn: 'none'
-      });
-
-      // Apply EXIF orientation before resizing (#1185).
-      sharpInstance = sharpInstance.rotate();
-
-      // No keepMetadata()/withMetadata() on purpose: sharp strips EXIF, GPS,
-      // XMP and IPTC from the output by default (privacy).
-      if (metadata.hasProfile) sharpInstance = sharpInstance.withIccProfile('srgb', { attach: false });
-
-      if (focalWindow) sharpInstance = sharpInstance.extract(focalWindow);
-      sharpInstance = sharpInstance.resize(boxWidth, boxHeight, {
-        withoutEnlargement: true,
-        fit: settings.fit,
-        position: 'center'
-      });
-
-      if (settings.format === 'jpeg') {
-        sharpInstance = sharpInstance.jpeg({
-          quality: settings.quality,
-          progressive: true,
-          mozjpeg: true
-        });
-      } else if (settings.format === 'png') {
-        sharpInstance = sharpInstance.png({
-          quality: settings.quality,
-          compressionLevel: 9,
-          progressive: true
-        });
-      } else if (settings.format === 'webp') {
-        sharpInstance = sharpInstance.webp({
-          quality: settings.quality,
-          effort: 4
-        });
-      }
-
+    let buffer;
+    let fusedThumbHash;
+    if (options.meta) {
+      const rendered = await sharpInstance.toBuffer({ resolveWithObject: true, includeThumbHash: true });
+      buffer = Buffer.isBuffer(rendered) ? rendered : rendered?.data;
+      fusedThumbHash = rendered && typeof rendered === 'object' ? rendered.thumbHash : undefined;
+    } else {
       buffer = await sharpInstance.toBuffer();
     }
     if (!buffer || buffer.length === 0) {
@@ -1085,10 +1073,13 @@ async function generateThumbnail(imagePath, options = {}) {
     if (options.stillCurrent && !(await options.stillCurrent())) return null;
 
     await publishDerivative(() => storage.put(thumbnailRelKey, buffer, { contentType: contentTypeFor(settings.format) }), thumbnailRelKey);
-    // Tile placeholder (issue 1733): reuse the fused ThumbHash from the
-    // isolated worker so we skip an extra sharp decode of the thumbnail buffer.
+    // Tile placeholder (issue 1733): for a caller that writes the photo row.
+    // Computed inside the isolated worker in the same pass above; falls back
+    // only if a test replaces isolatedSharp with plain sharp.
     if (options.meta) {
-      options.meta.thumbHash = fusedThumbHash || await require('./thumbHash').computeThumbHash(buffer);
+      options.meta.thumbHash = fusedThumbHash !== undefined
+        ? fusedThumbHash
+        : await require('./thumbHash').computeThumbHash(buffer);
     }
 
     return thumbnailRelKey;
