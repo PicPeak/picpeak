@@ -949,7 +949,8 @@ async function streamTransferArchive(transfer, res) {
           throw new Error('Photo file missing on disk');
         }
 
-        if (zipStream && localPath) {
+        if (zipStream) {
+          if (!localPath) throw new Error('Photo file missing on disk');
           if (isStopped()) break;
           zipStream.addFile(name, localPath, await zipEntryDateFor(photo, timeZone));
         } else if (storageKey) {

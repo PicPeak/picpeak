@@ -132,7 +132,11 @@ function isLocalStorageUnstubbed(storage) {
  */
 function resolveLocalStorageFile(storage, key) {
   if (!isLocalStorageUnstubbed(storage)) return null;
-  return storage._resolve(key);
+  try {
+    return storage._resolve(key);
+  } catch {
+    return null;
+  }
 }
 
 /** Convert an optional Date/number into a finite Unix epoch ms or undefined. */
@@ -1146,7 +1150,23 @@ function createZipStream(res, {
               const trailer = buildCentralDirectoryAndEocd(records, cdOffset, config.forceZip64);
               const ok = await emitBufferInChunks(trailer);
               if (ok && !stopped && !res.destroyed && !res.writableEnded) {
-                res.end();
+                if (isRealWritable) {
+                  await new Promise((resolve) => {
+                    let done = false;
+                    const settle = () => {
+                      if (done) return;
+                      done = true;
+                      res.removeListener('close', settle);
+                      res.removeListener('error', settle);
+                      resolve();
+                    };
+                    res.once('close', settle);
+                    res.once('error', settle);
+                    res.end(settle);
+                  });
+                } else {
+                  res.end();
+                }
               }
               break;
             }

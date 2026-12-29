@@ -19,7 +19,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const archiver = require('archiver');
-const { buildZipFile, canUseFastZipWriter, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
+const { buildZipFile, canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
 const { db } = require('../database/db');
 const { applyPhotoVisibilityFilter, livePhotos, wherePhotoProcessed } = require('../utils/photoVisibility');
 const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('./photoResolver');
@@ -438,11 +438,22 @@ class DownloadZipService {
         if (failBuild) failBuild(new Error('Build invalidated'));
       });
 
-      // Build zip — store only since photos are already compressed
+      // Build zip — store only since photos are already compressed.
+      // Only use the upfront-entry fast-zip writer for untransformed, unpriced
+      // local originals so rendered/watermarked/preview buffers are never held
+      // simultaneously in heap RAM (archiver streams those one-by-one).
       let usedFastZip = false;
-      const canProbeFastZip = Boolean(canUseFastZipWriter() && storage.kind?.() === 'local' && !Object.prototype.hasOwnProperty.call(storage, 'get'));
+      const canProbeFastZip = Boolean(
+        canUseFastZipWriter()
+        && isLocalStorageUnstubbed(storage)
+        && !standardBox
+        && !(effectiveSettings && effectiveSettings.enabled)
+        && !isGalleryPriced(event),
+      );
       if (canProbeFastZip) {
         const zipEntries = [];
+        const fastFinalNames = new Map();
+        const fastFinalName = (name) => uniquifyZipNames([name], fastFinalNames)[0];
         const uniqueTypes = new Set(photos.map(p => p.type)).size;
         const hasMultipleTypes = uniqueTypes > 1;
         let fallbackToArchiver = false;
@@ -460,22 +471,6 @@ class DownloadZipService {
           const entryName = entryNames[i];
           const archiveName = zipEntryPath(listed, entryName, hasMultipleTypes);
 
-          if (isGalleryPriced(event) && !isVideo(listed)) {
-            try {
-              const photoSettings = await resolveForcedWatermarkSettingsForPhoto(event, listed);
-              const preview = await renderPreviewForDownload(listed, photoSettings);
-              if (!preview) throw new Error('No sales preview of this photo');
-              zipEntries.push({
-                name: finalName(previewDownloadName(archiveName, preview.extension)),
-                data: preview.buffer,
-                dateMs: toDateMs(await zipEntryDateFor(listed, timeZone)),
-              });
-            } catch (err) {
-              logger.warn('Skipping photo in pre-zip', { photoId: listed.id, error: err.message });
-            }
-            continue;
-          }
-
           const photo = await photoEdits.deliveredForArchive(listed);
           if (!photo) {
             logger.warn('Skipping photo in pre-zip', { photoId: listed.id, error: 'its edit could not be rendered' });
@@ -488,34 +483,20 @@ class DownloadZipService {
             continue;
           }
 
-          let rendered = null;
-          try {
-            rendered = await renderPhotoForDownload(event, photo, standardBox, effectiveSettings);
-          } catch (err) {
-            logger.warn('Skipping photo in pre-zip', { photoId: photo.id, error: err.message });
-            continue;
-          }
-
-          if (rendered) {
-            zipEntries.push({
-              name: finalName(renderedDownloadType(rendered, photo, archiveName).name),
-              data: rendered,
-              dateMs: toDateMs(await zipEntryDateFor(photo, timeZone)),
-            });
-          } else if (storageKey) {
+          if (storageKey) {
             const localPath = resolveLocalStorageFile(storage, storageKey);
             if (!localPath) {
               fallbackToArchiver = true;
               break;
             }
             zipEntries.push({
-              name: finalName(archiveName),
+              name: fastFinalName(archiveName),
               path: localPath,
               dateMs: toDateMs(await zipEntryDateFor(photo, timeZone)),
             });
           } else {
             zipEntries.push({
-              name: finalName(archiveName),
+              name: fastFinalName(archiveName),
               path: resolvePhotoFilePath(event, photo),
               dateMs: toDateMs(await zipEntryDateFor(photo, timeZone)),
             });

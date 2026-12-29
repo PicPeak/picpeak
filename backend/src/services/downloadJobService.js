@@ -27,7 +27,7 @@ const fsp = require('fs').promises;
 const crypto = require('crypto');
 const { Transform } = require('stream');
 const archiver = require('archiver');
-const { buildZipFile, canUseFastZipWriter, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
+const { buildZipFile, canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const photoEdits = require('./photoEdits');
@@ -570,12 +570,14 @@ class DownloadJobService {
       let reportedCount = 0;
       let reportedRevision = progress.revision;
       let reporting = false;
+      let livePackagedCount = 0;
       const report = async (force = false) => {
         if (reporting || progress.signal.aborted) return;
+        const count = Math.max(packaged.length, livePackagedCount);
         if (!force && (progress.revision === reportedRevision
-            || (packaged.length - reportedCount < 10 && Date.now() - reportAt < PROGRESS_INTERVAL_MS))) return;
+            || (count - reportedCount < 10 && Date.now() - reportAt < PROGRESS_INTERVAL_MS))) return;
         reporting = true;
-        const revision = progress.revision, count = packaged.length;
+        const revision = progress.revision;
         try {
           // One conditional write checks cancellation AND reports progress;
           // at most once per ten entries or thirty seconds, not twice/photo.
@@ -590,51 +592,44 @@ class DownloadJobService {
 
       let manifest = null;
       let usedFastZip = false;
-      const canProbeFastZip = Boolean(canUseFastZipWriter() && storage.kind?.() === 'local' && !Object.prototype.hasOwnProperty.call(storage, 'get'));
+      // Only use the upfront-entry fast-zip writer for untransformed, unpriced
+      // local originals so rendered/watermarked/preview buffers are never held
+      // simultaneously in heap RAM (archiver streams those one-by-one).
+      const canProbeFastZip = Boolean(
+        canUseFastZipWriter()
+        && isLocalStorageUnstubbed(storage)
+        && !previewOnly
+        && !box
+        && !(watermarkSettings && watermarkSettings.enabled)
+        && !isGalleryPriced(event),
+      );
       if (canProbeFastZip) {
         const zipEntries = [];
+        const fastFinalNames = new Map();
         let fallbackToArchiver = false;
         for (let i = 0; i < rows.length; i += 1) {
           progress.signal.throwIfAborted();
           let photo = rows[i];
           const name = entryNames[i] || `photo-${photo.id}.jpg`;
-          let entryName = name;
-          let entryData = null;
           let entryPath = null;
           try {
-            const salesPreview = isGalleryPriced(event) && !isVideo(photo);
-            const settings = salesPreview
-              ? await progress.wait(resolveForcedWatermarkSettingsForPhoto(event, photo)) : watermarkSettings;
-            if (previewOnly || salesPreview) {
-              const preview = await progress.wait(renderPreviewForDownload(photo, settings));
-              if (!preview) throw new Error('No preview of this photo');
-              entryData = preview.buffer;
-              entryName = previewDownloadName(name, preview.extension);
-            } else {
-              photo = await progress.wait(photoEdits.deliveredPhoto(photo));
-              progress.touch();
-              const rendered = await progress.wait(renderPhotoForDownload(event, photo, box, settings));
-              if (rendered) {
-                entryData = rendered;
-                entryName = renderedDownloadType(rendered, photo, name).name;
-              } else {
-                const key = resolvePhotoStorageKey(event, photo);
-                if (key) {
-                  const localPath = resolveLocalStorageFile(storage, key);
-                  if (!localPath) {
-                    fallbackToArchiver = true;
-                    break;
-                  }
-                  if (!await progress.wait(storage.stat(key))) {
-                    throw new Error('Photo missing in storage');
-                  }
-                  entryPath = localPath;
-                } else {
-                  const localPath = resolvePhotoFilePath(event, photo);
-                  await progress.wait(fsp.access(localPath));
-                  entryPath = localPath;
-                }
+            photo = await progress.wait(photoEdits.deliveredPhoto(photo));
+            progress.touch();
+            const key = resolvePhotoStorageKey(event, photo);
+            if (key) {
+              const localPath = resolveLocalStorageFile(storage, key);
+              if (!localPath) {
+                fallbackToArchiver = true;
+                break;
               }
+              if (!await progress.wait(storage.stat(key))) {
+                throw new Error('Photo missing in storage');
+              }
+              entryPath = localPath;
+            } else {
+              const localPath = resolvePhotoFilePath(event, photo);
+              await progress.wait(fsp.access(localPath));
+              entryPath = localPath;
             }
           } catch (error) {
             progress.signal.throwIfAborted();
@@ -643,11 +638,9 @@ class DownloadJobService {
             await report();
             continue;
           }
-          entryName = uniquifyZipNames([entryName], finalNames)[0];
+          const entryName = uniquifyZipNames([name], fastFinalNames)[0];
           const entryDate = await zipEntryDateFor(photo, timeZone);
-          zipEntries.push(entryData !== null
-            ? { name: entryName, data: entryData, dateMs: toDateMs(entryDate), photoId: photo.id }
-            : { name: entryName, path: entryPath, dateMs: toDateMs(entryDate), photoId: photo.id });
+          zipEntries.push({ name: entryName, path: entryPath, dateMs: toDateMs(entryDate), photoId: photo.id });
           progress.touch();
         }
 
@@ -657,7 +650,11 @@ class DownloadJobService {
             store: true,
             skipMissing: true,
             signal: progress.signal,
-            onProgress: () => progress.touch(),
+            onProgress: ({ entryIndex }) => {
+              livePackagedCount = entryIndex + 1;
+              progress.touch();
+              report().catch((err) => progress.abort(err));
+            },
           }));
           if (result.entryCount > 0) {
             for (const entry of result.entries) {
