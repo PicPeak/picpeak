@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.8](https://github.com/PicPeak/picpeak/compare/v3.212.7...v3.212.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **photo-sales:** let the tiled watermark pad its logo tile ([#2907](https://github.com/PicPeak/picpeak/issues/2907)) ([b3f05a5](https://github.com/PicPeak/picpeak/commit/b3f05a5dded621fc0250840b391df17433316bea))
+
 ## [3.212.7](https://github.com/PicPeak/picpeak/compare/v3.212.6...v3.212.7) (2026-12-20)
 
 
