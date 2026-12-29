@@ -91,6 +91,7 @@ const { buildContentDisposition, sanitizeForZipEntry } = require('../../utils/fi
 const { resolvePhotoContentType } = require('../../utils/photoContentType');
 const { pipeStreamToResponse } = require('../../utils/streamResponse');
 const { createArchiveStreamGuard, paceArchive } = require('../../utils/archiveStreamGuard');
+const { isLocalStorage, resolveLocalStorageFile, createZipStream } = require('../../utils/bulkZip');
 const { recordSingleDownload } = require('../../services/apiDownloadNotifications');
 const { parseResolution } = require('../../utils/downloadResolutions');
 const { renderPhotoForDownload, isVideo } = require('../../services/downloadRendition');
@@ -1764,6 +1765,7 @@ router.get(
   async (req, res) => {
     let guard = null;
     let archive = null;
+    let zipStream = null;
     let cancelled = false;
     // Registered before the preflight: a client that leaves during the
     // selection queries or size stats has closed before any archive exists,
@@ -1772,6 +1774,7 @@ router.get(
       // Ended: the archive is fully written, nothing left to abort.
       if (res.writableEnded || cancelled) return;
       cancelled = true;
+      if (zipStream) zipStream.abort();
       if (guard) guard.destroyAll();
       if (archive) archive.abort();
     });
@@ -1924,16 +1927,6 @@ router.get(
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (cancelled || res.destroyed) return;
 
-      // Photos and videos are already compressed; deflating them again costs
-      // CPU for nothing.
-      archive = archiver('zip', { store: true });
-
-      // A read that fails after the headers went out can no longer become an
-      // error status. Aborting only the archive ends it cleanly — the client
-      // then holds a truncated ZIP delivered as a complete 200, or, when the
-      // failed read was still queued, a response that never ends at all.
-      // Destroying the response breaks the connection instead, which every
-      // HTTP client reports as a failed transfer.
       const abortArchive = (err, { level = 'error', ...details } = {}) => {
         if (cancelled) return;
         cancelled = true;
@@ -1943,37 +1936,73 @@ router.get(
           error: errorClass(err),
           ...details
         });
-        guard.destroyAll();
-        archive.unpipe(res);
-        archive.abort();
+        if (zipStream) zipStream.abort();
+        if (guard) guard.destroyAll();
+        if (archive) {
+          archive.unpipe(res);
+          archive.abort();
+        }
         res.destroy(err instanceof Error ? err : new Error('archive failed'));
       };
-      guard = createArchiveStreamGuard({ onFatalError: abortArchive });
-      archive.on('error', (err) => abortArchive(err));
-      // The preflight trusts recorded sizes, so a file replaced after import
-      // can still be larger than its row says. Count what actually goes out
-      // and stop at the cap. The 200 headers are already sent, so this can
-      // only break the transfer (the client sees a failed download, never a
-      // complete-looking truncated ZIP).
-      let streamedBytes = 0;
-      archive.on('data', (chunk) => {
-        streamedBytes += chunk.length;
-        if (streamedBytes > zipLimits.maxBytes) {
-          const err = new Error('archive over the size cap');
-          err.code = 'ZIP_TOO_LARGE';
-          abortArchive(err, { level: 'warn', streamedBytes, maxBytes: zipLimits.maxBytes });
-        }
-      });
-      // At most two entries waiting in archiver before the next photo is
-      // rendered or opened, and a client that stops reading is dropped.
-      const pacer = paceArchive(archive, res);
-      archive.pipe(res);
+
+      // Photos and videos are already compressed; deflating them again costs
+      // CPU for nothing.
+      const storage = getStorage();
+      let pacer = null;
+      if (isLocalStorage(storage)) {
+        zipStream = createZipStream(res, {
+          options: { store: true },
+          maxBytes: zipLimits.maxBytes,
+          maxPendingBufferBytes: 1024 * 1024,
+          onError: (err) => {
+            if (err && err.code === 'ZIP_TOO_LARGE') {
+              abortArchive(err, { level: 'warn', streamedBytes: err.streamedBytes, maxBytes: zipLimits.maxBytes });
+            } else {
+              abortArchive(err);
+            }
+          },
+        });
+      }
+      if (!zipStream) {
+        archive = archiver('zip', { store: true });
+
+        // A read that fails after the headers went out can no longer become an
+        // error status. Aborting only the archive ends it cleanly — the client
+        // then holds a truncated ZIP delivered as a complete 200, or, when the
+        // failed read was still queued, a response that never ends at all.
+        // Destroying the response breaks the connection instead, which every
+        // HTTP client reports as a failed transfer.
+        guard = createArchiveStreamGuard({ onFatalError: abortArchive });
+        archive.on('error', (err) => abortArchive(err));
+        // The preflight trusts recorded sizes, so a file replaced after import
+        // can still be larger than its row says. Count what actually goes out
+        // and stop at the cap. The 200 headers are already sent, so this can
+        // only break the transfer (the client sees a failed download, never a
+        // complete-looking truncated ZIP).
+        let streamedBytes = 0;
+        archive.on('data', (chunk) => {
+          streamedBytes += chunk.length;
+          if (streamedBytes > zipLimits.maxBytes) {
+            const err = new Error('archive over the size cap');
+            err.code = 'ZIP_TOO_LARGE';
+            abortArchive(err, { level: 'warn', streamedBytes, maxBytes: zipLimits.maxBytes });
+          }
+        });
+        // At most two entries waiting in archiver before the next photo is
+        // rendered or opened, and a client that stops reading is dropped.
+        pacer = paceArchive(archive, res);
+        archive.pipe(res);
+      }
 
       const missingIds = [];
       let appended = 0;
       for (let i = 0; i < photos.length; i += 1) {
-        if (!await pacer.room()) break;
-        if (!await guard.acquire()) break;
+        if (zipStream) {
+          if (!await zipStream.room()) break;
+        } else {
+          if (!await pacer.room()) break;
+          if (!await guard.acquire()) break;
+        }
         // An edited photo as its render, drawn here when missing; one that
         // cannot be rendered is listed as missing, never sent as its original.
         const photo = await photoEdits.deliveredForArchive(photos[i]);
@@ -1998,11 +2027,46 @@ router.get(
           }
         }
         if (rendered) {
-          // Tracked like a storage read, so destroyAll() reclaims it on an
-          // abort instead of leaving archiver holding the buffer. The pacer
-          // above, not the guard, is what keeps renders behind the client.
-          pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: await zipEntryDateFor(photos[i], timeZone) });
-          appended += 1;
+          const entryDate = await zipEntryDateFor(photos[i], timeZone);
+          if (zipStream) {
+            if (cancelled || zipStream.isStopped()) break;
+            try {
+              zipStream.addBuffer(entryNames[i], rendered, entryDate);
+              appended += 1;
+            } catch {
+              missingIds.push(photo.id);
+            }
+          } else {
+            // Tracked like a storage read, so destroyAll() reclaims it on an
+            // abort instead of leaving archiver holding the buffer. The pacer
+            // above, not the guard, is what keeps renders behind the client.
+            pacer.append(guard.track(Readable.from([rendered])), { name: entryNames[i], date: entryDate });
+            appended += 1;
+          }
+          continue;
+        }
+
+        if (zipStream) {
+          const location = locateOriginal(event, photo);
+          const localPath = location
+            ? (location.key ? resolveLocalStorageFile(storage, location.key) : location.filePath)
+            : null;
+          if (!localPath) {
+            missingIds.push(photo.id);
+            continue;
+          }
+          const size = await statOriginal(location);
+          if (size === null) {
+            missingIds.push(photo.id);
+            continue;
+          }
+          if (cancelled || zipStream.isStopped()) break;
+          try {
+            zipStream.addFile(entryNames[i], localPath, await zipEntryDateFor(photos[i], timeZone));
+            appended += 1;
+          } catch {
+            missingIds.push(photo.id);
+          }
           continue;
         }
 
@@ -2017,11 +2081,13 @@ router.get(
       if (cancelled) return;
 
       if (missingIds.length) {
-        pacer.append(
-          'These photo ids are not in this archive — their file was missing from '
-          + `storage, or could not be prepared:\n${missingIds.join('\n')}\n`,
-          { name: manifestName }
-        );
+        const manifestText = 'These photo ids are not in this archive — their file was missing from '
+          + `storage, or could not be prepared:\n${missingIds.join('\n')}\n`;
+        if (zipStream) {
+          zipStream.addBuffer(manifestName, Buffer.from(manifestText, 'utf8'));
+        } else {
+          pacer.append(manifestText, { name: manifestName });
+        }
       }
 
       // On close, not finish: a client can hang up as soon as it has read
@@ -2041,13 +2107,18 @@ router.get(
         }, event.id, downloadActor(req));
       });
 
-      // finalize() settles on the archive's end or error, and an aborted
-      // archive may emit neither. The response closing ends the wait too, so
-      // the handler can never be left parked on a dead archive.
-      const finalized = archive.finalize();
-      finalized.catch(() => {}); // handled by abortArchive
-      await Promise.race([finalized, new Promise((resolve) => res.once('close', resolve))]);
+      if (zipStream) {
+        await zipStream.finalize();
+      } else {
+        // finalize() settles on the archive's end or error, and an aborted
+        // archive may emit neither. The response closing ends the wait too, so
+        // the handler can never be left parked on a dead archive.
+        const finalized = archive.finalize();
+        finalized.catch(() => {}); // handled by abortArchive
+        await Promise.race([finalized, new Promise((resolve) => res.once('close', resolve))]);
+      }
     } catch (error) {
+      if (zipStream) zipStream.abort();
       if (guard) guard.destroyAll();
       if (archive) {
         archive.unpipe(res);

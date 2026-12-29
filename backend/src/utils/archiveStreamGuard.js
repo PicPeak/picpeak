@@ -189,14 +189,17 @@ function paceArchive(archive, res, { maxPending = ARCHIVE_MAX_PENDING_ENTRIES, i
   };
   const stop = () => {
     stopped = true;
+    res.removeListener('drain', wake);
     wake();
   };
   archive.on('entry', () => {
     pending = Math.max(0, pending - 1);
     wake();
   });
+  res.on('drain', wake);
   archive.once('error', stop);
   res.once('close', stop);
+  res.once('finish', () => res.removeListener('drain', wake));
   // The socket goes idle when the client stops reading and the send buffers
   // fill; destroying the response runs the route's 'close' cleanup. Idle with
   // nothing waiting to be sent is the server's own work (a slow render
@@ -209,7 +212,7 @@ function paceArchive(archive, res, { maxPending = ARCHIVE_MAX_PENDING_ENTRIES, i
   });
   return {
     async room() {
-      while (!stopped && pending >= maxPending) {
+      while (!stopped && (pending >= maxPending || res.writableNeedDrain)) {
         await new Promise((resolve) => { waiters.push(resolve); });
       }
       return !stopped;
