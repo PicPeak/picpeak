@@ -144,6 +144,51 @@ test('cancel & reissue keeps passed-on costs apart from earned revenue', async (
   expect(s.pendingRebillMinor).toBe(0);
 });
 
+test('an invoice cancelled first and reissued later gets its released costs back', async () => {
+  const invoices = require('../../src/services/invoiceService');
+  const other = idOf(await db('customer_accounts').insert({ email: 'other@example.com', password_hash: 'x' }).returning('id'));
+  const cover = await invoice('2026-04-10', 100000);
+  const lineIds = [];
+  for (const position of [1, 2, 3]) {
+    lineIds.push(idOf(await db('invoice_line_items').insert({
+      invoice_id: cover, position, quantity: 1, description: `L${position}`, unit_price_minor: 30000, line_total_minor: 30000,
+    }).returning('id')));
+  }
+  const doc = async (lineId) => idOf(await db('inbound_documents').insert({
+    source: 'upload', status: 'billed', parse_status: 'pending', parse_method: 'none', currency: 'CHF', disposition: 'rebill',
+    total_amount_minor: 20000, invoice_date: '2026-04-01', customer_account_id: customerId, billed_invoice_id: cover,
+    billed_invoice_line_item_id: lineId, created_at: iso(NOW), updated_at: iso(NOW),
+  }).returning('id'));
+  const [kept, moved, elsewhere] = [await doc(lineIds[0]), await doc(lineIds[1]), await doc(lineIds[2])];
+  await invoices.cancelInvoice(cover, adminId);
+  expect(await db('inbound_documents').whereNotNull('billed_invoice_id')).toHaveLength(0);
+  // Since then: one given to another customer, one billed on another invoice.
+  await db('inbound_documents').where({ id: moved }).update({ customer_account_id: other });
+  const next = await invoice('2026-04-20', 20000);
+  await db('inbound_documents').where({ id: elsewhere }).update({ billed_invoice_id: next, billed_invoice_line_item_id: await line(next, 20000) });
+
+  const { id } = await invoices.reissueInvoice(cover, adminId);
+  const [first] = await db('invoice_line_items').where({ invoice_id: id }).orderBy('position');
+  const on = async (docId) => db('inbound_documents').where({ id: docId }).first();
+  expect([Number((await on(kept)).billed_invoice_id), Number((await on(kept)).billed_invoice_line_item_id)]).toEqual([Number(id), Number(first.id)]);
+  expect((await on(moved)).billed_invoice_id).toBeNull();
+  expect(Number((await on(elsewhere)).billed_invoice_id)).toBe(Number(next));
+});
+
+test('card sales that cannot be read do not take down the tax report', async () => {
+  await invoice('2026-03-31', 100000);
+  await db.schema.renameTable('photo_purchase_orders', 'photo_purchase_orders_away');
+  try {
+    const report = await taxReport.getTaxReport({ from: '2026-01-01', to: '2026-12-31', currency: 'CHF' });
+    expect(report.grandTotalNet).toBe(100000);
+    expect(report.photoSales).toBeNull();
+    // The statistics count them as revenue, so they say it failed instead.
+    await expect(statistics.getYear({ year: 2026, now: NOW })).rejects.toThrow();
+  } finally {
+    await db.schema.renameTable('photo_purchase_orders_away', 'photo_purchase_orders');
+  }
+});
+
 test('an own expense counts on its date, an old one on the day it was entered', async () => {
   const dated = await expenses.createExpense({ kind: 'amount', chfAmountMinor: 1200, expenseDate: '2026-02-28' }, adminId);
   expect(dated.expenseDate).toBe('2026-02-28');
@@ -251,9 +296,13 @@ describe('routes', () => {
     const ok = await put({ revenueGoalMinor: 100, profitGoalMinor: null, holidays: [{ from: '2026-07-01', to: '2026-07-07', label: 'Sea' }] });
     expect(ok.status).toBe(200);
     expect(ok.body.goal).toEqual({ year: 2026, currency: 'CHF', revenueGoalMinor: 100, profitGoalMinor: null, holidays: [{ from: '2026-07-01', to: '2026-07-07', label: 'Sea' }] });
-    expect((await put({ holidays: [{ from: '2026-07-09', to: '2026-07-07' }] })).status).toBe(400);
-    expect((await put({ holidays: [{ from: '2025-07-01', to: '2025-07-07' }] })).status).toBe(400);
-    expect((await put({ holidays: [{ from: '2026-01-01', to: '2026-12-31' }] })).status).toBe(400);
+    // Saved whole: leaving a field out must not clear it.
+    expect((await put({ revenueGoalMinor: 200 })).status).toBe(400);
+    expect((await statistics.getGoal(2026)).revenueGoalMinor).toBe(100);
+    const goals = { revenueGoalMinor: 100, profitGoalMinor: null };
+    expect((await put({ ...goals, holidays: [{ from: '2026-07-09', to: '2026-07-07' }] })).status).toBe(400);
+    expect((await put({ ...goals, holidays: [{ from: '2025-07-01', to: '2025-07-07' }] })).status).toBe(400);
+    expect((await put({ ...goals, holidays: [{ from: '2026-01-01', to: '2026-12-31' }] })).status).toBe(400);
     expect((await put({ revenueGoalMinor: -5 })).status).toBe(400);
   });
 

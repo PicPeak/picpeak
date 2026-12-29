@@ -51,7 +51,8 @@ router.put('/reminder', requirePermission('accounting.manage'),
 
 router.put('/goals/:year', requirePermission('accounting.manage'),
   [param('year').isInt(yearRange).toInt(), amountRule('revenueGoalMinor'), amountRule('profitGoalMinor'),
-    body('holidays').optional().isArray({ max: 100 })],
+    // A goal is saved whole: a field left out would otherwise clear it.
+    body(['revenueGoalMinor', 'profitGoalMinor', 'holidays']).exists(), body('holidays').isArray({ max: 100 })],
   handleAsync(async (req, res) => {
     validateRequest(req);
     return successResponse(res, { goal: await statistics.saveGoal(Number(req.params.year), req.body, req.admin) });

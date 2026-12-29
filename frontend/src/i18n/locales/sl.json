@@ -11472,6 +11472,7 @@
     "nextYear": "Naslednje leto",
     "currency": "Valuta",
     "revenue": "Prihodki",
+    "skontoHint": "Popusti za predčasno plačilo niso odšteti, enako kot v davčnem poročilu.",
     "costs": "Stroški",
     "profit": "Dobiček",
     "total": "Skupaj",

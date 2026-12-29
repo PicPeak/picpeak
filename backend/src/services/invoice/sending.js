@@ -620,8 +620,9 @@ async function reissueInvoice(id, adminId) {
   // contract as cancelInvoice.
   let stornoId = null;
   const { rebillLinksOf, moveRebillsToReissue } = require('../expenseService');
-  // Before the Storno, which releases them.
-  const rebillLinks = await rebillLinksOf(db, id);
+  // Before the Storno, which releases them. Of an invoice cancelled earlier
+  // (or a reissue that failed after its Storno) the released ones are found too.
+  const rebillLinks = await rebillLinksOf(db, original);
   if (original.status !== 'cancelled') {
     stornoId = await db.transaction(async (trx) => createStorno(id, adminId, trx));
     try {

@@ -15719,6 +15719,7 @@
     "nextYear": "Następny rok",
     "currency": "Waluta",
     "revenue": "Przychody",
+    "skontoHint": "Rabaty za wcześniejszą płatność nie są odliczane, tak jak w raporcie podatkowym.",
     "costs": "Koszty",
     "profit": "Zysk",
     "total": "Razem",

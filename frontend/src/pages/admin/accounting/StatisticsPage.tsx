@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button, Card, EmptyState, ErrorState, Loading, Notice, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, Tabs } from '../../../components/common';
+import { Button, Card, EmptyState, ErrorState, InfoHint, Loading, Notice, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, Tabs } from '../../../components/common';
 import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
 import { PeriodChart, type ChartSeries } from '../../../components/admin/charts/PeriodChart';
 import { useLeaveGuard } from '../../../contexts/UnsavedChangesContext';
@@ -183,7 +183,7 @@ export const StatisticsPage: React.FC = () => {
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Figure label={t('statistics.revenue', 'Revenue')} value={money(revenue)} sub={compare(sum((m) => m.revenueMinor, compared), sum((m) => m.previousRevenueMinor, compared))} />
+          <Figure label={t('statistics.revenue', 'Revenue')} hint={t('statistics.skontoHint', 'Early-payment discounts are not deducted, as in the tax report.')} value={money(revenue)} sub={compare(sum((m) => m.revenueMinor, compared), sum((m) => m.previousRevenueMinor, compared))} />
           <Figure label={t('statistics.costs', 'Costs')} value={money(costs)} />
           <Figure label={t('statistics.profit', 'Profit')} value={money(revenue - costs)} sub={compare(sum((m) => m.profitMinor, compared), sum((m) => m.previousProfitMinor, compared))} />
         </div>
@@ -369,9 +369,9 @@ export const StatisticsPage: React.FC = () => {
   );
 };
 
-const Figure: React.FC<{ label: string; value: string; sub?: string }> = ({ label, value, sub }) => (
+const Figure: React.FC<{ label: string; value: string; sub?: string; hint?: string }> = ({ label, value, sub, hint }) => (
   <Card padding="md">
-    <p className="text-sm text-soft">{label}</p>
+    <p className="relative text-sm text-soft">{label}{hint && <InfoHint text={hint} className="ml-1.5" />}</p>
     <p className="mt-1 text-2xl font-bold text-heading break-words">{value}</p>
     {sub && <p className="mt-1 text-xs text-muted">{sub}</p>}
   </Card>

@@ -596,8 +596,14 @@ async function getTaxReport({ from, to, currency, includeCosts = true } = {}) {
 
     // Photo sales paid by card have no invoice and no recorded VAT. They stand
     // on their own beside the report and are in none of its totals. Null when
-    // there are none in the period.
-    const cardSales = await listCardPhotoSales({ from, to, currency: cur });
+    // there are none in the period. A failure here must not take down the
+    // report, as with the costs above.
+    let cardSales = [];
+    try {
+      cardSales = await listCardPhotoSales({ from, to, currency: cur });
+    } catch (err) {
+      logger.error?.(`taxReport: card photo sales failed (report still returned): ${err.message}`);
+    }
     const photoSales = cardSales.length ? {
       count: cardSales.length,
       totalMinor: cardSales.reduce((sum, o) => sum + o.amountMinor, 0),

@@ -14003,6 +14003,7 @@
     "nextYear": "Próximo ano",
     "currency": "Moeda",
     "revenue": "Receita",
+    "skontoHint": "Os descontos por pagamento antecipado não são deduzidos, tal como no relatório fiscal.",
     "costs": "Custos",
     "profit": "Lucro",
     "total": "Total",

@@ -15795,6 +15795,7 @@
     "nextYear": "Next year",
     "currency": "Currency",
     "revenue": "Revenue",
+    "skontoHint": "Early-payment discounts are not deducted, as in the tax report.",
     "costs": "Costs",
     "profit": "Profit",
     "total": "Total",

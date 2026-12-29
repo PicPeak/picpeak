@@ -700,13 +700,13 @@ Zur Weiterleitung an das Inkasso / für die Betreibung.`,
       body_text: 'Your goal for {{month_name}} {{year}}{{#if missing_revenue}}\n\n{{missing_revenue}} of revenue is still missing in {{month_name}} to stay on track for your yearly goal.{{/if}}{{#if missing_profit}}\n\n{{missing_profit}} of profit is still missing in {{month_name}} to stay on track for your yearly goal.{{/if}}\n\nBased on the invoices issued, card sales and costs recorded so far. Amounts in other currencies are not included.\n\nOpen statistics: {{statistics_link}}',
     },
     de: {
-      subject: 'Dein Ziel für {{month_name}}: das fehlt noch',
-      body_html: `<h2>Dein Ziel für {{month_name}} {{year}}</h2>
-{{#if missing_revenue}}<p>Im {{month_name}} fehlen noch <strong>{{missing_revenue}}</strong> Umsatz, damit du für dein Jahresziel auf Kurs bleibst.</p>{{/if}}
-{{#if missing_profit}}<p>Im {{month_name}} fehlen noch <strong>{{missing_profit}}</strong> Gewinn, damit du für dein Jahresziel auf Kurs bleibst.</p>{{/if}}
+      subject: 'Ihr Ziel für {{month_name}}: das fehlt noch',
+      body_html: `<h2>Ihr Ziel für {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p>Im {{month_name}} fehlen noch <strong>{{missing_revenue}}</strong> Umsatz, damit Sie für Ihr Jahresziel auf Kurs bleiben.</p>{{/if}}
+{{#if missing_profit}}<p>Im {{month_name}} fehlen noch <strong>{{missing_profit}}</strong> Gewinn, damit Sie für Ihr Jahresziel auf Kurs bleiben.</p>{{/if}}
 <p style="font-size: 13px; color: #666;">Berechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.</p>
 <p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Statistik öffnen</a></p>`,
-      body_text: 'Dein Ziel für {{month_name}} {{year}}{{#if missing_revenue}}\n\nIm {{month_name}} fehlen noch {{missing_revenue}} Umsatz, damit du für dein Jahresziel auf Kurs bleibst.{{/if}}{{#if missing_profit}}\n\nIm {{month_name}} fehlen noch {{missing_profit}} Gewinn, damit du für dein Jahresziel auf Kurs bleibst.{{/if}}\n\nBerechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.\n\nStatistik öffnen: {{statistics_link}}',
+      body_text: 'Ihr Ziel für {{month_name}} {{year}}{{#if missing_revenue}}\n\nIm {{month_name}} fehlen noch {{missing_revenue}} Umsatz, damit Sie für Ihr Jahresziel auf Kurs bleiben.{{/if}}{{#if missing_profit}}\n\nIm {{month_name}} fehlen noch {{missing_profit}} Gewinn, damit Sie für Ihr Jahresziel auf Kurs bleiben.{{/if}}\n\nBerechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.\n\nStatistik öffnen: {{statistics_link}}',
     },
   },
   // Album shipment (issue 2422): the customer of an album order, when the

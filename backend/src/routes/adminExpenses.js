@@ -66,7 +66,9 @@ router.use(adminAuth);
 
 // A real calendar day, yyyy-mm-dd. Empty clears it: the entry day counts again.
 const expenseDateRule = body('expenseDate').optional({ values: 'falsy' })
-  .matches(/^\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true });
+  .matches(/^\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true })
+  // A year ahead covers something paid in advance; more is a typo.
+  .bail().custom((day) => Date.parse(day) <= Date.now() + 366 * 24 * 3600 * 1000).withMessage('Expense date is too far ahead');
 
 const toInt = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : undefined; };
 

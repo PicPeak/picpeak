@@ -16,7 +16,7 @@ export const StatisticsDashboardSection: React.FC = () => {
   const { data, isError, isFetching, refetch } = useQuery({
     queryKey: ['statistics', 'year', null, null],
     queryFn: () => statisticsService.getYear(),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   if (!data && !isError) return null;
 
