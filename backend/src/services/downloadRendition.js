@@ -83,10 +83,9 @@ async function capToBox(localPath, box, sourceName) {
  * @param {object}  photo
  * @param {object?} box                {width,height} or null for original size
  * @param {object?} watermarkSettings  effective settings, or null to skip
- * @param {object?} options            { keepMetadata = true }
  * @returns {Promise<Buffer|null>}     null = serve the stored bytes unchanged
  */
-async function renderPhotoForDownload(event, photo, box, watermarkSettings, options = {}) {
+async function renderPhotoForDownload(event, photo, box, watermarkSettings) {
   // A video ships as stored: neither the cap nor the image watermark applies,
   // and the fail-closed mark would refuse every video of a watermarked gallery.
   if (isVideo(photo)) return null;
@@ -94,15 +93,14 @@ async function renderPhotoForDownload(event, photo, box, watermarkSettings, opti
   const wantsWatermark = !!(watermarkSettings && watermarkSettings.enabled);
   if (!wantsResize && !wantsWatermark) return null;
 
-  // Guest downloads preserve EXIF/XMP/IPTC by default (issue #1649).
-  const keepMetadata = options.keepMetadata !== false;
   const storageKey = resolvePhotoStorageKey(event, photo);
 
   const sourceName = photo.original_filename || photo.filename;
   // failClosed: a mark that cannot be applied refuses the download. The
   // caller skips the photo or answers 500; the clean original never goes out
   // in its place.
-  const mark = (input, extra = {}) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata, failClosed: true, ...extra });
+  // Guest downloads preserve EXIF/XMP/IPTC (issue #1649).
+  const mark = (input, extra = {}) => watermarkService.applyWatermark(input, watermarkSettings, { keepMetadata: true, failClosed: true, ...extra });
 
   const render = async (localPath) => {
     if (!wantsResize) {

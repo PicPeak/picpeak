@@ -146,15 +146,15 @@ async function run(job) {
   };
   if (job.terminal === 'multiTier') {
     if (!Array.isArray(job.tiers) || job.tiers.length === 0 || job.tiers.length > 12) {
-      throw new Error('Invalid multi-tier thumbnail specification');
+      throw refusal('Invalid multi-tier thumbnail specification');
     }
     if (!metadata.width || !metadata.height) {
-      throw new Error('Invalid image metadata - file may be incomplete');
+      throw refusal('Invalid image metadata - file may be incomplete');
     }
     const allowedFormats = new Set(['jpeg', 'png', 'webp']);
     const allowedFits = new Set(['inside', 'cover']);
     const tiers = job.tiers.map((t) => {
-      if (!t || typeof t !== 'object') throw new Error('Invalid tier entry');
+      if (!t || typeof t !== 'object') throw refusal('Invalid tier entry');
       const width = t.width;
       const height = t.height;
       if (!Number.isSafeInteger(width) || width <= 0 || width > policy.maxDimension ||
@@ -163,10 +163,10 @@ async function run(job) {
           'IMAGE_RESOURCE_LIMIT', { imageLimit: 'dimension', imageMax: policy.maxDimension });
       }
       const fit = t.fit || 'inside';
-      if (!allowedFits.has(fit)) throw new Error('Unsupported tier fit mode');
+      if (!allowedFits.has(fit)) throw refusal('Unsupported tier fit mode');
       const format = t.format || 'jpeg';
-      if (!allowedFormats.has(format)) throw new Error('Unsupported tier output format');
-      const quality = Number.isInteger(t.quality) ? Math.max(1, Math.min(100, t.quality)) : 80;
+      if (!allowedFormats.has(format)) throw refusal('Unsupported tier output format');
+      const quality = Number.isFinite(t.quality) ? Math.max(1, Math.min(100, Math.round(t.quality))) : 80;
       outputLimit(width, height, false);
       return { width, height, fit, format, quality };
     });
@@ -175,7 +175,7 @@ async function run(job) {
     const firstRatio = tiers[0].width / tiers[0].height;
     const allSameCover = tiers.every((t) => t.fit === 'cover' && Math.abs((t.width / t.height) - firstRatio) < 0.01);
     if (!allInside && !allSameCover) {
-      throw new Error('Mixed tier fit modes or cover aspect ratios are not supported in multiTier');
+      throw refusal('Mixed tier fit modes or cover aspect ratios are not supported in multiTier');
     }
 
     const turned = metadata.orientation >= 5 && metadata.orientation <= 8;
@@ -189,7 +189,7 @@ async function run(job) {
           !Number.isSafeInteger(fw.width) || !Number.isSafeInteger(fw.height) ||
           fw.left < 0 || fw.top < 0 || fw.width <= 0 || fw.height <= 0 ||
           fw.left + fw.width > orientedW || fw.top + fw.height > orientedH) {
-        throw new Error('Invalid focal crop window');
+        throw refusal('Invalid focal crop window');
       }
       focalWindow = { left: fw.left, top: fw.top, width: fw.width, height: fw.height };
     }
@@ -201,19 +201,36 @@ async function run(job) {
       if (t.height > maxH) maxH = t.height;
     }
 
+    // Enforce output pixel and combined decoded-byte caps on the shared base
+    // buffer before decoding so opposing-aspect tiers cannot bypass limits.
+    outputLimit(maxW, maxH, false);
+    const effectiveBasePixels = Math.min(maxW * maxH, sourcePixels);
+    if (policy.decodedBytes && totalDecoded + (effectiveBasePixels * 4) > policy.decodedBytes) {
+      throw refusal(`Combined image buffers exceed ${policy.decodedBytes / MiB} MiB decoded (IMAGE_MAX_DECODED_MIB)`,
+        'IMAGE_RESOURCE_LIMIT', { imageLimit: 'decoded', imageMax: policy.decodedBytes / MiB });
+    }
+
     // Build ONE base pipeline so the source image is decoded only once,
     // shrunk on load directly to the largest requested tier.
     let base = sharp(input, options).rotate();
     if (metadata.hasProfile) base = base.withIccProfile('srgb', { attach: false });
     if (focalWindow) base = base.extract(focalWindow);
     base = base.resize(maxW, maxH, { fit: allInside ? 'inside' : 'cover', position: 'center', withoutEnlargement: true });
-    const { data: baseRaw, info: baseInfo } = await base.raw().toBuffer({ resolveWithObject: true });
 
     const encodeTier = (inst, tier) => {
       if (tier.format === 'jpeg') return inst.jpeg({ quality: tier.quality, progressive: true, mozjpeg: true });
       if (tier.format === 'png') return inst.png({ quality: tier.quality, compressionLevel: 9, progressive: true });
       return inst.webp({ quality: tier.quality, effort: 4 });
     };
+
+    // Single-tier without ThumbHash: encode directly without materialising baseRaw.
+    if (tiers.length === 1 && !job.includeThumbHash) {
+      const { data, info } = await encodeTier(base, tiers[0]).toBuffer({ resolveWithObject: true });
+      fs.writeFileSync(`${job.output}-0`, data, { flag: 'wx', mode: 0o600 });
+      return { tiers: [serializable(info)], thumbHash: null };
+    }
+
+    const { data: baseRaw, info: baseInfo } = await base.raw().toBuffer({ resolveWithObject: true });
 
     // Encode tiers sequentially to keep peak RSS bounded under ulimit -v.
     const tierInfos = [];

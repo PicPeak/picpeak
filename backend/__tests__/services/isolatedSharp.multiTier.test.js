@@ -78,20 +78,20 @@ describe('isolatedSharp.multiTier', () => {
   });
 
   test('rejects invalid tier specs, out-of-bounds focalWindow, mixed fits, and oversized dimensions', async () => {
-    await expect(sharp.multiTier(samplePath, { tiers: [] })).rejects.toMatchObject({ code: 'SHARP_PROCESSING_FAILED' });
+    await expect(sharp.multiTier(samplePath, { tiers: [] })).rejects.toMatchObject({ code: 'IMAGE_RESOURCE_LIMIT' });
     await expect(sharp.multiTier(samplePath, {
       tiers: [{ width: 400, height: 400, fit: 'inside', format: 'avif', quality: 80 }],
-    })).rejects.toMatchObject({ code: 'SHARP_PROCESSING_FAILED' });
+    })).rejects.toMatchObject({ code: 'IMAGE_RESOURCE_LIMIT' });
     await expect(sharp.multiTier(samplePath, {
       tiers: [
         { width: 400, height: 400, fit: 'inside', format: 'jpeg', quality: 80 },
         { width: 200, height: 200, fit: 'cover', format: 'jpeg', quality: 80 },
       ],
-    })).rejects.toMatchObject({ code: 'SHARP_PROCESSING_FAILED' });
+    })).rejects.toMatchObject({ code: 'IMAGE_RESOURCE_LIMIT' });
     await expect(sharp.multiTier(samplePath, {
       tiers: [{ width: 400, height: 400, fit: 'cover', format: 'jpeg', quality: 80 }],
       focalWindow: { left: 1000, top: 0, width: 500, height: 500 },
-    })).rejects.toMatchObject({ code: 'SHARP_PROCESSING_FAILED' });
+    })).rejects.toMatchObject({ code: 'IMAGE_RESOURCE_LIMIT' });
     await expect(sharp.multiTier(samplePath, {
       tiers: [{ width: 999999, height: 999999, fit: 'inside', format: 'jpeg', quality: 80 }],
     })).rejects.toMatchObject({ code: 'IMAGE_RESOURCE_LIMIT' });

@@ -972,42 +972,6 @@ async function generateThumbnail(imagePath, options = {}) {
       throw new Error('Invalid image metadata - file may be incomplete');
     }
 
-    let sharpInstance = sharp(imagePath, {
-      // Set by the on-demand tier routes: refused, not queued, under a flood.
-      interactive: options.interactive,
-      limitInputPixels: 268402689, // ~16k x 16k max
-      sequentialRead: true,
-      failOn: 'none'
-    });
-
-    // Apply EXIF orientation before resizing (#1185). Without this a photo
-    // whose Orientation tag is not 1 — routine for portrait shots on bodies
-    // that tag rather than rotate the sensor data — is resized from the raw
-    // pixels and comes out sideways. sharp's default metadata strip below removes
-    // the tag, so the browser has no hint left to correct it either, which is
-    // why this cannot be left to the client.
-    //
-    // Unconditional, unlike resizeToBox and generatePreviewImage. Those open
-    // multi-frame sources with `animated: true` and must not rotate them,
-    // because `.rotate()` flattens to the first frame. This one never passes
-    // that option, so it already produces a still — guarding on `pages` here
-    // would protect an animation that was being discarded anyway, and leave
-    // the thumbnail in raw orientation while the stored dimensions describe
-    // the rotated one.
-    sharpInstance = sharpInstance.rotate();
-
-    // No keepMetadata()/withMetadata() on purpose: sharp strips EXIF, GPS,
-    // XMP and IPTC from the output by default (privacy). Do not pass
-    // withMetadata(false) here — in sharp 0.35 that KEEPS the metadata.
-    //
-    // A source with an embedded profile still gets an explicit sRGB transform
-    // (not attached). sharp's implicit conversion processes a 16-bit tagged
-    // source in P3 and then relabels those numbers as sRGB, which shifts the
-    // colours; withMetadata() used to hide that by transforming explicitly.
-    // An untagged source is left alone: the explicit transform would assume
-    // P3 for a 16-bit one and get it wrong the other way.
-    if (metadata.hasProfile) sharpInstance = sharpInstance.withIccProfile('srgb', { attach: false });
-
     // options.width/height override the admin setting for responsive tiers
     // (#1095). The configured `fit` is kept deliberately: the grid renders
     // with object-cover, so every tier must be cropped the same way or the
@@ -1018,9 +982,7 @@ async function generateThumbnail(imagePath, options = {}) {
     // `position` takes gravities, not a point, so the window is cut out
     // first and the resize below then only scales it (as generateHeroImage
     // does). No point — every photo from before 348 — keeps the centre crop,
-    // byte for byte. Oriented dimensions: .rotate() above runs first.
-    // Precompute focal window early so the isolated multiTier fast path
-    // applies the exact same crop/ICC/format semantics as the fallback path.
+    // byte for byte. Oriented dimensions: .rotate() runs first.
     let focal = options.focal;
     if (focal === undefined && options.meta) {
       focal = await detectFocalPoint(imagePath, { interactive: options.interactive });
@@ -1072,6 +1034,21 @@ async function generateThumbnail(imagePath, options = {}) {
     }
 
     if (!buffer) {
+      let sharpInstance = sharp(imagePath, {
+        // Set by the on-demand tier routes: refused, not queued, under a flood.
+        interactive: options.interactive,
+        limitInputPixels: 268402689, // ~16k x 16k max
+        sequentialRead: true,
+        failOn: 'none'
+      });
+
+      // Apply EXIF orientation before resizing (#1185).
+      sharpInstance = sharpInstance.rotate();
+
+      // No keepMetadata()/withMetadata() on purpose: sharp strips EXIF, GPS,
+      // XMP and IPTC from the output by default (privacy).
+      if (metadata.hasProfile) sharpInstance = sharpInstance.withIccProfile('srgb', { attach: false });
+
       if (focalWindow) sharpInstance = sharpInstance.extract(focalWindow);
       sharpInstance = sharpInstance.resize(boxWidth, boxHeight, {
         withoutEnlargement: true,
@@ -3042,89 +3019,6 @@ async function resizeToBox(inputBuffer, box, options = {}) {
   }
 }
 
-/**
- * Decode once and generate multiple responsive thumbnail tiers (plus optional
- * fused ThumbHash) inside the isolated `sharpWorker` process, falling back to
- * sequential `generateThumbnail` per width if `sharp.multiTier` is unavailable.
- */
-async function generateThumbnailTiers(imagePath, widths = THUMBNAIL_WIDTHS, options = {}) {
-  const uniqueWidths = [...new Set(widths.filter((w) => Number.isInteger(w) && w > 0))];
-  if (!uniqueWidths.length) return [];
-  const storage = getStorage();
-  const sourceBasename = path.basename(imagePath);
-  const outputBasename = options.outputBasename || sourceBasename;
-  const settings = options.settings || await getThumbnailSettings();
-  const canonicalWidth = settings.width || DEFAULT_THUMBNAIL_WIDTH;
-  const tierKey = (w) => path.posix.join('thumbnails', `thumb_${w !== canonicalWidth ? `w${w}_` : ''}${outputBasename}`);
-
-  let focal = options.focal;
-  if (
-    typeof sharp.multiTier === 'function'
-    && (settings.fit === 'inside' || settings.fit === 'cover')
-    && ['jpeg', 'png', 'webp'].includes(settings.format)
-  ) {
-    let multiRes = null;
-    try {
-      if (focal === undefined && options.meta) {
-        focal = await detectFocalPoint(imagePath, { interactive: options.interactive });
-        options.meta.focal = focal;
-      }
-      let focalWindow = null;
-      if (settings.fit === 'cover' && focal) {
-        const metadata = await sharp(imagePath, { interactive: options.interactive }).metadata();
-        const { width: orientedWidth, height: orientedHeight } = orientedDimensions(metadata);
-        focalWindow = focalCoverWindow(orientedWidth, orientedHeight, canonicalWidth, settings.height, focal);
-      }
-      const tiers = uniqueWidths.map((w) => ({
-        width: w,
-        height: Math.round(w * (settings.height / canonicalWidth)),
-        fit: settings.fit,
-        format: settings.format,
-        quality: Math.max(1, Math.min(100, settings.quality || DEFAULT_THUMBNAIL_QUALITY)),
-      }));
-      multiRes = await sharp.multiTier(imagePath, {
-        options: {
-          limitInputPixels: 268402689,
-          sequentialRead: true,
-          failOn: 'none',
-        },
-        tiers,
-        focalWindow,
-        includeThumbHash: Boolean(options.meta),
-        interactive: options.interactive,
-      });
-    } catch (multiErr) {
-      if (isResourceError(multiErr)) throw multiErr;
-      logger.debug(`Isolated multiTier failed for ${sourceBasename}, falling back to sequential sharp: ${multiErr.message}`);
-      multiRes = null;
-    }
-
-    if (multiRes && Array.isArray(multiRes.tiers) && multiRes.tiers.length === uniqueWidths.length) {
-      const keys = [];
-      for (let i = 0; i < uniqueWidths.length; i += 1) {
-        const buf = multiRes.tiers[i]?.data;
-        if (!buf || buf.length === 0) throw new Error(`Empty thumbnail tier for width ${uniqueWidths[i]}`);
-        const relKey = tierKey(uniqueWidths[i]);
-        if (options.stillCurrent && !(await options.stillCurrent())) return keys;
-        await publishDerivative(() => storage.put(relKey, buf, { contentType: contentTypeFor(settings.format) }), relKey);
-        keys.push(relKey);
-      }
-      if (options.meta) {
-        options.meta.thumbHash = multiRes.thumbHash
-          || (multiRes.tiers[0]?.data ? await require('./thumbHash').computeThumbHash(multiRes.tiers[0].data) : null);
-      }
-      return keys;
-    }
-  }
-
-  const keys = [];
-  for (const width of uniqueWidths) {
-    const height = Math.round(width * (settings.height / canonicalWidth));
-    keys.push(await generateThumbnail(imagePath, { ...options, ...(focal !== undefined ? { focal } : {}), width, height, settings }));
-  }
-  return keys;
-}
-
 module.exports = {
   getThumbnailSettings,
   orientedDimensions,
@@ -3142,7 +3036,6 @@ module.exports = {
   resizeToBox,
   RESIZE_PRESERVES_FORMAT,
   generateThumbnail,
-  generateThumbnailTiers,
   detectFocalPoint,
   isThumbnailValid: isRenditionValid,
   ensureThumbnail,

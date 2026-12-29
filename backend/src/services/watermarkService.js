@@ -290,7 +290,7 @@ class WatermarkService {
       standIn = await heifStandIn(imagePath);
       decoding = false;
       const source = standIn ? standIn.path : imagePath;
-      let image = sharp(source, { failOn: 'none' }).rotate();
+      let image = sharp(source).rotate();
 
       // Deliberately NOT `await image.metadata()`: .rotate() does not change
       // what metadata() reports — a 400x200 source tagged orientation 6 still
@@ -298,7 +298,7 @@ class WatermarkService {
       // use below is positioning (watermark scale, font size, composite
       // extent), so it has to be the DISPLAYED size or the mark lands against
       // the wrong axis.
-      const rawMetadata = await sharp(source, { failOn: 'none' }).metadata();
+      const rawMetadata = await sharp(source).metadata();
       const oriented = orientedDimensions(rawMetadata);
       let targetMainWidth = oriented.width;
       let targetMainHeight = oriented.height;
@@ -326,7 +326,8 @@ class WatermarkService {
           const logoStat = await fs.stat(settings.logoPath).catch(() => null);
           const rawSize = Number(settings.size);
           const safeSize = Number.isFinite(rawSize) && rawSize > 0 ? Math.min(100, rawSize) : 15;
-          const rawOpacity = Number(settings.opacity);
+          const hasOpacity = settings.opacity !== undefined && settings.opacity !== null && settings.opacity !== '';
+          const rawOpacity = hasOpacity ? Number(settings.opacity) : NaN;
           const safeOpacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(100, rawOpacity)) : 50;
           const targetWidth = Math.max(1, Math.floor(metadata.width * (safeSize / 100)));
           const logoCacheKey = logoStat
@@ -396,7 +397,14 @@ class WatermarkService {
         if (failClosed && settings.logoPath) throw new Error('The watermark logo could not be applied');
         if (didResize) {
           if (keepMetadata) image = image.keepMetadata();
-          return await image.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+          const format = metadata.format || 'jpeg';
+          if (format === 'png') {
+            return await image.png({ quality: 100, compressionLevel: 6 }).toBuffer();
+          }
+          if (format === 'webp') {
+            return await image.webp({ quality: 95, lossless: false }).toBuffer();
+          }
+          return await image.jpeg({ quality: 100, mozjpeg: true }).toBuffer();
         }
         return isBuffer ? imagePath : await fs.readFile(imagePath);
       }
