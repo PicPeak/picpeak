@@ -1,4 +1,5 @@
 const archiver = require('archiver');
+const { buildZipFile, canUseFastZipWriter, resolveLocalStorageFile } = require('../utils/bulkZip');
 const { objectsToCsv } = require('../utils/spreadsheetSafe');
 const fs = require('fs');
 const fsp = require('fs').promises;
@@ -582,7 +583,25 @@ async function buildArchive(event, lease) {
     const lutsEntry = lutRows.length ? { name: LUTS_FILE, buffer: Buffer.from(JSON.stringify(lutRows), 'utf8') } : null;
 
     let totalBytes = 0;
-    await new Promise((resolve, reject) => {
+    const localPhotoPaths = canUseFastZipWriter()
+      ? photoEntries.map((entry) => resolveLocalStorageFile(storage, entry.key))
+      : null;
+    const canUseFastZip = Boolean(localPhotoPaths && localPhotoPaths.every(Boolean));
+    if (canUseFastZip) {
+      const zipEntries = [];
+      for (let i = 0; i < photoEntries.length; i += 1) {
+        zipEntries.push({ name: dedupedNames[i], path: localPhotoPaths[i] });
+      }
+      for (const f of feedbackEntries) {
+        zipEntries.push({ name: f.name, data: f.buffer });
+      }
+      if (photosManifestEntry) {
+        zipEntries.push({ name: photosManifestEntry.name, data: photosManifestEntry.buffer });
+      }
+      if (lutsEntry) zipEntries.push({ name: lutsEntry.name, data: lutsEntry.buffer });
+      const result = await buildZipFile(tmpArchive, zipEntries, { level: 9 });
+      totalBytes = result.totalBytes;
+    } else await new Promise((resolve, reject) => {
       const output = fs.createWriteStream(tmpArchive);
       const archive = archiver('zip', { zlib: { level: 9 } });
       // Bound and reclaim the storage reads, as the download builders do:

@@ -64,6 +64,7 @@ const { getInstanceTimeZone } = require('../../utils/galleryExpiry');
 const { getStorage } = require('../../services/storage');
 const { parseByteRange } = require('../../utils/byteRange');
 const { createArchiveStreamGuard, streamingArchiveAdmission, paceArchive } = require('../../utils/archiveStreamGuard');
+const { canUseFastZipWriter, isLocalStorageUnstubbed, resolveLocalStorageFile, createZipStream } = require('../../utils/bulkZip');
 const {
   downloadLimitOf, currentDownloadLimit, grantDownloads, checkDownloads, downloadLimitError,
   settleWhenDone, responseDelivered, refuseDownload, isPreviewOnly, clientOnlyError, galleryActor,
@@ -695,6 +696,7 @@ async function streamPhotoArchive(req, res, {
   // Hoisted so the catch can reclaim reads opened before a failure.
   let guard = null;
   let admission = null;
+  let zipStream = null;
   // The client hung up. An aborted archive rejects finalize() with ABORTED,
   // and the catch would then try to send JSON over a response whose ZIP
   // headers already went out — ERR_HTTP_HEADERS_SENT, unhandled, on an
@@ -717,43 +719,82 @@ async function streamPhotoArchive(req, res, {
     // The guest left while the grant was being recorded: nothing to stream.
     if (res.destroyed || res.closed) return;
 
+    // Global setting OR the gallery's own flag, with the gallery's text.
+    const effectiveSettings = await resolveWatermarkSettings(req.event);
+    const storage = getStorage();
+
+    // Pure-JS streaming ZIP (single reusable 64 KiB buffer + native zlib.crc32)
+    // for unlimited local-disk original downloads. Quota-limited galleries stay
+    // on `archiver` for exact per-entry settlement, and S3, buffered-render
+    // routes (resize/watermark/preview/priced), or stubbed storages keep `archiver`.
+    const hasQuota = Array.isArray(quota.newIds) && quota.newIds.length > 0;
+    const useFastZip = canUseFastZipWriter()
+      && isLocalStorageUnstubbed(storage)
+      && !hasQuota
+      && !previewOnly
+      && !box
+      && !effectiveSettings
+      && !isGalleryPriced(req.event);
+
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 
-    const archive = archiver('zip', { zlib: { level: 5 } });
-    // A throw here used to escape the event emitter as an uncaught exception.
-    const failArchive = (err) => {
-      if (cancelled) return;
-      cancelled = true;
-      abortStreamingArchive({ archive, guard, res, err, eventId: req.event.id, route });
-    };
-    archive.on('error', failArchive);
-
-    // Reclaim storage reads on every exit (#1399 follow-up). A guest closing
-    // the tab mid-download used to leave every appended-but-undrained read
-    // parked on its socket for the life of the process.
-    guard = createArchiveStreamGuard({
-      // A queued read that dies takes the archive with it: archiver has no
-      // listener on it yet, so it would otherwise sit in the queue and stall
-      // the download forever.
-      onFatalError: failArchive,
-    });
-    res.on('close', () => {
-      if (!res.writableFinished) {
+    let archive = null;
+    let pacer = null;
+    if (useFastZip) {
+      zipStream = createZipStream(res, {
+        options: { store: true },
+        onError: (err) => {
+          if (cancelled) return;
+          cancelled = true;
+          logger.error('Gallery archive aborted after a failed read', {
+            eventId: req.event.id,
+            route,
+            error: err?.code || err?.name || 'Error',
+          });
+          if (!res.destroyed) res.destroy(err instanceof Error ? err : undefined);
+        },
+      });
+    }
+    if (zipStream) {
+      res.on('close', () => {
+        if (!res.writableFinished) {
+          cancelled = true;
+          zipStream.abort();
+        }
+      });
+    } else {
+      // Photos and videos are already compressed; deflating them again costs CPU for nothing.
+      archive = archiver('zip', { store: true });
+      // A throw here used to escape the event emitter as an uncaught exception.
+      const failArchive = (err) => {
+        if (cancelled) return;
         cancelled = true;
-        abortStreamingArchive({ archive, guard, res, eventId: req.event.id, route });
-      }
-    });
-    release.track(archive);
-    const pacer = paceArchive(archive, res);
+        abortStreamingArchive({ archive, guard, res, err, eventId: req.event.id, route });
+      };
+      archive.on('error', failArchive);
 
-    archive.pipe(res);
+      // Reclaim storage reads on every exit (#1399 follow-up). A guest closing
+      // the tab mid-download used to leave every appended-but-undrained read
+      // parked on its socket for the life of the process.
+      guard = createArchiveStreamGuard({
+        // A queued read that dies takes the archive with it: archiver has no
+        // listener on it yet, so it would otherwise sit in the queue and stall
+        // the download forever.
+        onFatalError: failArchive,
+      });
+      res.on('close', () => {
+        if (!res.writableFinished) {
+          cancelled = true;
+          abortStreamingArchive({ archive, guard, res, eventId: req.event.id, route });
+        }
+      });
+      release.track(archive);
+      pacer = paceArchive(archive, res);
 
-    // Global setting OR the gallery's own flag, with the gallery's text.
-    const effectiveSettings = await resolveWatermarkSettings(req.event);
+      archive.pipe(res);
+    }
 
-    // Add photos to archive — managed photos via storage backend, external via local path.
-    const storage = getStorage();
     // #493: resolve a unique display filename per photo up-front so collisions
     // get a deterministic `_1` suffix before the entries hit the archive.
     const useOriginal = await getUseOriginalFilenames();
@@ -770,9 +811,10 @@ async function streamPhotoArchive(req, res, {
     const appendedIds = [];
     for (let i = 0; i < photos.length; i += 1) {
       // A cancelled download stops rendering; nothing appended now ships.
-      if (cancelled) break;
-      // Render the next entry only once archiver has written the earlier ones.
-      if (!await pacer.room()) break;
+      if (cancelled || (zipStream && zipStream.isStopped())) break;
+      // Render the next entry only once earlier entries have been written.
+      if (zipStream && !await zipStream.room()) break;
+      if (pacer && !await pacer.room()) break;
       // The row as listed: a preview shows its applied revision. Only a
       // full-size entry is the edit's render, resolved below.
       let photo = photos[i];
@@ -812,6 +854,9 @@ async function streamPhotoArchive(req, res, {
         // below like any unreadable photo, never sent as its original.
         photo = await photoEdits.deliveredPhoto(photo);
         const storageKey = resolvePhotoStorageKey(req.event, photo);
+        const localPath = storageKey
+          ? resolveLocalStorageFile(storage, storageKey)
+          : resolvePhotoFilePath(req.event, photo);
         // Verify the source exists BEFORE appending — but only for local
         // sources: fs.createReadStream is lazy, so its error fires outside
         // this try/catch and the archive 'error' handler then kills the
@@ -824,7 +869,7 @@ async function streamPhotoArchive(req, res, {
           if (!srcStat) {
             throw new Error(`Photo missing in storage: ${storageKey}`);
           }
-        } else if (!storageKey && !fs.existsSync(resolvePhotoFilePath(req.event, photo))) {
+        } else if (!storageKey && !fs.existsSync(localPath)) {
           throw new Error('Photo file missing on disk');
         }
 
@@ -833,7 +878,15 @@ async function streamPhotoArchive(req, res, {
         // untransformed case still streams from storage rather than buffering.
         const rendered = await renderPhotoForDownload(req.event, photo, box, photoSettings);
         // photoId rides along to archiver's 'entry' event (releaseUnshipped).
-        if (rendered) {
+        if (zipStream) {
+          if (cancelled || zipStream.isStopped()) break;
+          const entryDate = await zipEntryDateFor(photo, timeZone);
+          if (rendered) {
+            zipStream.addBuffer(uniqueName(renderedDownloadType(rendered, photo, archiveEntryName).name), rendered, entryDate);
+          } else {
+            zipStream.addFile(uniqueName(archiveEntryName), localPath, entryDate);
+          }
+        } else if (rendered) {
           // A capped HEIC/AVIF/RAW comes back as JPEG: name it so.
           pacer.append(rendered, { name: uniqueName(renderedDownloadType(rendered, photo, archiveEntryName).name), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
         } else if (storageKey) {
@@ -844,7 +897,7 @@ async function streamPhotoArchive(req, res, {
           // append, not file(): file() stats in parallel and can reorder
           // entries, and the limit's settlement relies on append order.
           if (!await guard.acquire()) break;
-          pacer.append(guard.track(fs.createReadStream(resolvePhotoFilePath(req.event, photo))), { name: uniqueName(archiveEntryName), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
+          pacer.append(guard.track(fs.createReadStream(localPath)), { name: uniqueName(archiveEntryName), photoId: photo.id, date: await zipEntryDateFor(photo, timeZone) });
         }
         appendedIds.push(photo.id);
         release.appended(photo.id);
@@ -868,7 +921,11 @@ async function streamPhotoArchive(req, res, {
       });
     }
     if (cancelled) return;
-    await finalizeOrClose(archive, res);
+    if (zipStream) {
+      await zipStream.finalize();
+    } else {
+      await finalizeOrClose(archive, res);
+    }
     // A failed or abandoned archive is not a download.
     if (cancelled) return;
 
@@ -893,6 +950,7 @@ async function streamPhotoArchive(req, res, {
       }
     }
   } catch (error) {
+    if (zipStream) zipStream.abort();
     if (guard) guard.destroyAll();
     if (admission) admission();
     // Nothing to say to a client that already left, and the headers are gone.

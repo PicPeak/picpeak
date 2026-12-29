@@ -27,6 +27,7 @@ const fsp = require('fs').promises;
 const crypto = require('crypto');
 const { Transform } = require('stream');
 const archiver = require('archiver');
+const { buildZipFile, canUseFastZipWriter, resolveLocalStorageFile, toDateMs } = require('../utils/bulkZip');
 const { db } = require('../database/db');
 const { getStorage } = require('./storage');
 const photoEdits = require('./photoEdits');
@@ -587,9 +588,100 @@ class DownloadJobService {
       heartbeat = setInterval(() => { report().catch((error) => progress.abort(error)); }, PROGRESS_INTERVAL_MS);
       heartbeat.unref();
 
-      await progress.wait(new Promise((resolve, reject) => {
+      let manifest = null;
+      let usedFastZip = false;
+      const canProbeFastZip = Boolean(canUseFastZipWriter() && storage.kind?.() === 'local' && !Object.prototype.hasOwnProperty.call(storage, 'get'));
+      if (canProbeFastZip) {
+        const zipEntries = [];
+        let fallbackToArchiver = false;
+        for (let i = 0; i < rows.length; i += 1) {
+          progress.signal.throwIfAborted();
+          let photo = rows[i];
+          const name = entryNames[i] || `photo-${photo.id}.jpg`;
+          let entryName = name;
+          let entryData = null;
+          let entryPath = null;
+          try {
+            const salesPreview = isGalleryPriced(event) && !isVideo(photo);
+            const settings = salesPreview
+              ? await progress.wait(resolveForcedWatermarkSettingsForPhoto(event, photo)) : watermarkSettings;
+            if (previewOnly || salesPreview) {
+              const preview = await progress.wait(renderPreviewForDownload(photo, settings));
+              if (!preview) throw new Error('No preview of this photo');
+              entryData = preview.buffer;
+              entryName = previewDownloadName(name, preview.extension);
+            } else {
+              photo = await progress.wait(photoEdits.deliveredPhoto(photo));
+              progress.touch();
+              const rendered = await progress.wait(renderPhotoForDownload(event, photo, box, settings));
+              if (rendered) {
+                entryData = rendered;
+                entryName = renderedDownloadType(rendered, photo, name).name;
+              } else {
+                const key = resolvePhotoStorageKey(event, photo);
+                if (key) {
+                  const localPath = resolveLocalStorageFile(storage, key);
+                  if (!localPath) {
+                    fallbackToArchiver = true;
+                    break;
+                  }
+                  if (!await progress.wait(storage.stat(key))) {
+                    throw new Error('Photo missing in storage');
+                  }
+                  entryPath = localPath;
+                } else {
+                  const localPath = resolvePhotoFilePath(event, photo);
+                  await progress.wait(fsp.access(localPath));
+                  entryPath = localPath;
+                }
+              }
+            }
+          } catch (error) {
+            progress.signal.throwIfAborted();
+            logger.warn('Skipping photo in download job', { jobId: id, photoId: photo.id, error: error.message });
+            progress.touch();
+            await report();
+            continue;
+          }
+          entryName = uniquifyZipNames([entryName], finalNames)[0];
+          const entryDate = await zipEntryDateFor(photo, timeZone);
+          zipEntries.push(entryData !== null
+            ? { name: entryName, data: entryData, dateMs: toDateMs(entryDate), photoId: photo.id }
+            : { name: entryName, path: entryPath, dateMs: toDateMs(entryDate), photoId: photo.id });
+          progress.touch();
+        }
+
+        if (!fallbackToArchiver && zipEntries.length > 0) {
+          progress.signal.throwIfAborted();
+          const result = await progress.wait(buildZipFile(tmpPath, zipEntries, {
+            store: true,
+            skipMissing: true,
+            signal: progress.signal,
+            onProgress: () => progress.touch(),
+          }));
+          if (result.entryCount > 0) {
+            for (const entry of result.entries) {
+              packaged.push({ photoId: entry.photoId, name: entry.name });
+            }
+            const candidate = result.entries.map((entry) => ({
+              photoId: entry.photoId,
+              start: entry.offset,
+              end: entry.endOffset,
+            }));
+            const { readEntryManifest } = require('./downloadJobDelivery');
+            if (readEntryManifest({ entry_manifest: JSON.stringify(candidate) }, packaged.map((entry) => entry.photoId), result.totalBytes)) {
+              manifest = candidate;
+            }
+          }
+          usedFastZip = true;
+        } else if (!fallbackToArchiver && zipEntries.length === 0) {
+          usedFastZip = true;
+        }
+      }
+
+      if (!usedFastZip) await progress.wait(new Promise((resolve, reject) => {
         const output = fs.createWriteStream(tmpPath);
-        const archive = archiver('zip', { zlib: { level: 0 } });
+        const archive = archiver('zip', { store: true });
         let failure;
         let completeEntry;
         const fail = (error) => {
@@ -680,7 +772,7 @@ class DownloadJobService {
       }));
       if (!packaged.length) throw new Error('No photos could be packaged');
       const stat = await progress.wait(fsp.stat(tmpPath));
-      const manifest = await progress.wait(buildEntryManifest(tmpPath, packaged, stat.size));
+      if (!manifest) manifest = await progress.wait(buildEntryManifest(tmpPath, packaged, stat.size));
       await report(true);
       progress.signal.throwIfAborted();
       const row = await progress.wait(db('download_jobs').where({ id, status: 'building' }).first());
