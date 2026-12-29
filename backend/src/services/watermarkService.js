@@ -198,8 +198,8 @@ class WatermarkService {
    * a tile that is).
    */
   async salesTile(metadata, label, logoBuffer, logoMetadata, settings) {
-    const width = Math.max(48, Math.min(metadata.width, Math.round(metadata.width / 3)));
-    const height = Math.max(32, Math.min(metadata.height, Math.round(width * 0.62)));
+    const width = Math.min(metadata.width, Math.max(48, Math.round(metadata.width / 3)));
+    const height = Math.min(metadata.height, Math.max(32, Math.round(width * 0.62)));
     const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
     if (logoBuffer && logoMetadata) {
       const fit = await sharp(logoBuffer)
