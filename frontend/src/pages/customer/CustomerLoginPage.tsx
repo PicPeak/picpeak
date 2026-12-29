@@ -1,4 +1,3 @@
-import { LanguageSelector } from '../../components/common/LanguageSelector';
 /**
  * Customer login page (#354).
  *
@@ -10,6 +9,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 
 import { Button, Input, Card, Notice, ReCaptcha, PoweredBy } from '../../components/common';
 import { useCustomerAuth } from '../../contexts/CustomerAuthContext';

@@ -7447,8 +7447,6 @@
     "copyFailed": "Link konnte nicht kopiert werden"
   },
   "legal": {
-    "missingGallery": "Diese Galerie wurde nicht gefunden. Der Link ist möglicherweise falsch oder die Galerie ist abgelaufen oder archiviert. Wenden Sie sich an den Veranstalter, wenn Sie einen Fehler vermuten.",
-    "missingPage": "Die gewünschte Seite existiert nicht oder wurde verschoben.",
     "impressum": "Impressum",
     "agb": "AGB",
     "datenschutz": "Datenschutzerklärung",

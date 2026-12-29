@@ -1,4 +1,3 @@
-import { LanguageSelector } from '../../components/common/LanguageSelector';
 /**
  * Customer surface shell (#354).
  *
@@ -19,6 +18,7 @@ import { LanguageSelector } from '../../components/common/LanguageSelector';
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 import { toast } from 'react-toastify';
 import { customerService } from '../../services/customer.service';
 import {
@@ -322,7 +322,7 @@ export const CustomerLayout: React.FC = () => {
         <footer className="py-4 px-4 text-center text-xs text-muted-theme">
           <p>
             {settingsData?.branding_footer_text
-              || `© ${new Date().getFullYear()} ${companyName}. All rights reserved.`}
+              || (<>© {new Date().getFullYear()} <bdi>{companyName}</bdi>. {t('gallery.allRightsReserved', 'All rights reserved')}.</>)}
           </p>
         </footer>
       </div>

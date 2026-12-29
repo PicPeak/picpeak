@@ -1,4 +1,3 @@
-import { LanguageSelector } from '../../components/common/LanguageSelector';
 /**
  * Customer accept-invite page (#354).
  *
@@ -21,6 +20,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Lock, MapPin, Phone, User as UserIcon, CheckCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 
 import { Button, Input, Card, Loading, CountrySelect, Notice } from '../../components/common';
 import {

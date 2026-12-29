@@ -1,4 +1,3 @@
-import { LanguageSelector } from '../../components/common/LanguageSelector';
 /**
  * Customer password reset (#354 follow-up).
  *
@@ -15,6 +14,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Lock, CheckCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 
 import { Button, Input, Card, Loading, Notice } from '../../components/common';
 import { customerService } from '../../services/customer.service';

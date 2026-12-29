@@ -11,14 +11,15 @@
  *     uses `tile-selected`; non-selected blocks use the same
  *     `bg-neutral-50 dark:bg-neutral-700` palette as the email tabs.
  *     Inactive blocks render `opacity-50`.
- *   - Right: edit panel with language tabs (EN/DE/RU/PT/NL/FR/PL) at the
+ *   - Right: edit panel with language tabs (EN/DE/RU/PT/NL/FR) at the
  *     top, then Section + Name + Description + Body fields. Active
  *     toggle + Save + Delete actions. New-block mode renders the same
  *     form with empty values and an enabled Section dropdown.
  *
  * Schema: contract_blocks carries body_text + body_text_<locale> for
- * each supported block language. Translation completeness shown in
- * the sidebar pill (e.g. "3/7") matches the email-templates display.
+ * each of the six locales (migration 130 seeded EN+DE; migration 131
+ * added RU/PT/NL/FR as nullable). Translation completeness shown in
+ * the sidebar pill (e.g. "3/6") matches the email-templates display.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -50,9 +51,17 @@ const BODY_FIELD_BY_LOCALE: Record<string, keyof ContractBlock> = {
   pl: 'bodyTextPl',
 };
 
-// The API reads and writes the same body fields. A UI locale without
-// a corresponding field would silently lose its text on save.
-const BLOCK_LANGUAGES = SUPPORTED_LANGUAGES.filter(({ code }) => BODY_FIELD_BY_LOCALE[code]);
+/** Payload-key version of the same map — what the create/update API
+ *  expects on POST/PUT. EN uses `bodyText`, others use `bodyText<Lang>`. */
+const PAYLOAD_KEY_BY_LOCALE: Record<string, string> = {
+  en: 'bodyText',
+  de: 'bodyTextDe',
+  ru: 'bodyTextRu',
+  pt: 'bodyTextPt',
+  nl: 'bodyTextNl',
+  fr: 'bodyTextFr',
+  pl: 'bodyTextPl',
+};
 
 /** Selection state — either editing an existing block or composing
  *  a new one. Null = empty right panel (initial state). */
@@ -171,11 +180,11 @@ export const BlockLibraryPage: React.FC = () => {
     return g;
   }, [blocks, hideInactive]);
 
-  // Count populated bodies for the sidebar pill (e.g. "3/7" = three
-  // locales have body text, four are blank). Mirrors the email
+  // Count populated bodies for the sidebar pill (e.g. "3/6" = three
+  // locales have body text, three are blank). Mirrors the email
   // templates' translationCount badge.
   const translationCount = (b: ContractBlock) =>
-    BLOCK_LANGUAGES.filter((lang) => {
+    SUPPORTED_LANGUAGES.filter((lang) => {
       const field = BODY_FIELD_BY_LOCALE[lang.code];
       return field && !!(b[field] as string | null | undefined)?.toString().trim();
     }).length;
@@ -187,8 +196,8 @@ export const BlockLibraryPage: React.FC = () => {
       description: description.trim() || null,
       isActive: selection?.mode === 'edit' ? selection.block.isActive : true,
     };
-    for (const lang of BLOCK_LANGUAGES) {
-      const key = BODY_FIELD_BY_LOCALE[lang.code];
+    for (const lang of SUPPORTED_LANGUAGES) {
+      const key = PAYLOAD_KEY_BY_LOCALE[lang.code];
       const val = (bodies[lang.code] || '').trim();
       // EN is required; other locales are sent only when non-empty
       // so clearing a textarea reliably nulls the column.
@@ -344,7 +353,7 @@ export const BlockLibraryPage: React.FC = () => {
                                   </span>
                                 )}
                                 <span className="text-xs px-2 py-0.5 rounded-full bg-fill text-body">
-                                  {count}/{BLOCK_LANGUAGES.length}
+                                  {count}/{SUPPORTED_LANGUAGES.length}
                                 </span>
                               </div>
                             </div>
@@ -431,7 +440,7 @@ export const BlockLibraryPage: React.FC = () => {
 
                 {/* Language tabs — identical pill row to EmailConfigPage. */}
                 <div className="flex flex-wrap gap-1 mb-4 p-1 bg-inset rounded-lg">
-                  {BLOCK_LANGUAGES.map((lang) => {
+                  {SUPPORTED_LANGUAGES.map((lang) => {
                     const filled = !!(bodies[lang.code] || '').trim();
                     return (
                       <button
@@ -503,7 +512,7 @@ export const BlockLibraryPage: React.FC = () => {
 
                   <div>
                     <label className="block text-sm font-medium text-body mb-1">
-                      {t('contracts.blocks.dialog.body', 'Body')} ({BLOCK_LANGUAGES.find((l) => l.code === editingLang)?.name || editingLang})
+                      {t('contracts.blocks.dialog.body', 'Body')} ({SUPPORTED_LANGUAGES.find((l) => l.code === editingLang)?.name || editingLang})
                     </label>
                     <textarea
                       rows={14}
