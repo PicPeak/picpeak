@@ -601,6 +601,9 @@ export const adminService = {
       'installment_plan_updated': 'Installment plan updated',
       // Accounting — Expenses + Hours + Incoming invoices.
       'expense_created': 'Expense created',
+      'financial_goal_updated': `Goals for ${md.year || ''} updated`,
+      'goal_reminder_updated': 'Goal reminder settings updated',
+      'goal_reminder_sent': 'Goal reminder sent',
       'expense_updated': 'Expense updated',
       'expense_paid': 'Expense marked paid',
       'expense_invoiced': 'Expense invoiced',

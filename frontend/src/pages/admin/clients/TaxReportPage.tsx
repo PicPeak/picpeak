@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Calculator, Download, FileDown, FileSpreadsheet, AlertCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button, Card, Loading, LocalizedDateInput, Badge } from '../../../components/common';
+import { Button, Card, Loading, LocalizedDateInput, Badge, Notice } from '../../../components/common';
 
 // Lightweight native select styled to match Input — the common barrel
 // doesn't export a Select component, and the form pieces here are
@@ -490,6 +490,13 @@ export const TaxReportPage: React.FC = () => {
           </Card>
         )}
       </div>
+
+      {/* Card photo sales have no invoice, so they are in none of the totals. */}
+      {report?.photoSales && (
+        <Notice tone="neutral" title={t('taxReport.photoSales.title', 'Photo sales by card: {{amount}}', { amount: formatMinor(report.photoSales.totalMinor, report.currency, intlLocale) })}>
+          {t('taxReport.photoSales.body', '{{orders}} order(s), gross. They have no invoice and no recorded VAT, so they are not part of the totals here or of the accountant export. Check with your accountant how to declare them.', { orders: report.photoSales.count })}
+        </Notice>
+      )}
 
       {/* Non-fatal: the revenue report loaded but the cost side errored. */}
       {report?.costsError && (

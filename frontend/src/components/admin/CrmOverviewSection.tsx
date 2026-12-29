@@ -86,7 +86,7 @@ export const CrmOverviewSection: React.FC<CrmOverviewSectionProps> = ({ items, h
         return (
           <StatCard
             icon={<TrendingUp className="w-5 h-5" />}
-            label={t('crmOverview.revenue.month', 'Revenue · last 30 days')}
+            label={t('crmOverview.revenue.month', 'Paid revenue · last 30 days')}
             value={formatMoney(d.revenue.monthMinor, cur)}
           />
         );
@@ -94,7 +94,7 @@ export const CrmOverviewSection: React.FC<CrmOverviewSectionProps> = ({ items, h
         return (
           <StatCard
             icon={<TrendingUp className="w-5 h-5" />}
-            label={t('crmOverview.revenue.quarter', 'Revenue · last 90 days')}
+            label={t('crmOverview.revenue.quarter', 'Paid revenue · last 90 days')}
             value={formatMoney(d.revenue.quarterMinor, cur)}
           />
         );
@@ -103,8 +103,8 @@ export const CrmOverviewSection: React.FC<CrmOverviewSectionProps> = ({ items, h
           <StatCard
             icon={<TrendingUp className="w-5 h-5" />}
             label={revYearMode === 'calendar'
-              ? t('crmOverview.revenue.yearCalendar', 'Revenue · this year')
-              : t('crmOverview.revenue.year', 'Revenue · last 365 days')}
+              ? t('crmOverview.revenue.yearCalendar', 'Paid revenue · this year')
+              : t('crmOverview.revenue.year', 'Paid revenue · last 365 days')}
             value={formatMoney(
               revYearMode === 'calendar' ? d.revenue.calendarYearMinor : d.revenue.yearMinor,
               cur,
@@ -137,7 +137,7 @@ export const CrmOverviewSection: React.FC<CrmOverviewSectionProps> = ({ items, h
                 {t('crmOverview.viewAll', 'View all')} →
               </Link>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3">
               <StatCard
                 icon={<Clock className="w-5 h-5 text-warning-text" />}
                 label={t('quotes.status.draft', 'Drafts')}
@@ -189,7 +189,7 @@ export const CrmOverviewSection: React.FC<CrmOverviewSectionProps> = ({ items, h
                 {t('crmOverview.viewAll', 'View all')} →
               </Link>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
               <StatCard
                 icon={<Clock className="w-5 h-5 text-warning-text" />}
                 label={t('bills.status.scheduled', 'Scheduled')}
@@ -243,15 +243,15 @@ interface StatCardProps {
 }
 const StatCard: React.FC<StatCardProps> = ({ icon, label, value, sub, to, onClick }) => {
   const inner = (
-    <Card padding="md" className="h-full">
-      <div className="flex items-start gap-3">
-        <div className="shrink-0 mt-0.5">{icon}</div>
-        <div className="min-w-0">
-          <div className="text-xs uppercase tracking-wider text-muted">{label}</div>
-          <div className="text-2xl font-bold tabular-nums mt-1">{value}</div>
-          {sub && <div className="text-xs text-muted mt-1">{sub}</div>}
-        </div>
+    // The value gets the whole tile width: these columns are narrow, and a
+    // long label or amount must wrap rather than leave the tile.
+    <Card padding="sm" className="h-full">
+      <div className="flex items-start gap-2">
+        <div className="shrink-0">{icon}</div>
+        <div className="min-w-0 pt-0.5 text-xs uppercase tracking-wide text-muted break-words hyphens-auto">{label}</div>
       </div>
+      <div className="text-2xl font-bold tabular-nums mt-2 break-words">{value}</div>
+      {sub && <div className="text-xs text-muted mt-1">{sub}</div>}
     </Card>
   );
   if (to) {

@@ -54,6 +54,7 @@ import { NewsletterListPage } from './pages/admin/newsletters/NewsletterListPage
 import { NewsletterDetailPage } from './pages/admin/newsletters/NewsletterDetailPage';
 import { GiftsPage } from './pages/admin/clients/GiftsPage';
 import { TaxReportPage } from './pages/admin/clients/TaxReportPage';
+import { StatisticsPage } from './pages/admin/accounting/StatisticsPage';
 import { HoursLoggingPage } from './pages/admin/clients/HoursLoggingPage';
 // E.6 — Calendar page lazy-loaded so the ~200 KB FullCalendar bundle
 // (carved into its own chunk in vite.config.ts) doesn't ship with the
@@ -467,6 +468,9 @@ const router = createBrowserRouter(
               {/* Treuhänder export moved onto the Tax page; keep
                   the old path working for bookmarks. */}
               <Route path="export" element={<Navigate to="/admin/accounting/tax-report" replace />} />
+            </Route>
+            <Route element={<RequireFeature flag="financialStatistics" />}>
+              <Route path="statistics" element={<StatisticsPage />} />
             </Route>
             {/* Chart of accounts (Layer A) moved into Settings →
                 Accounting; keep the old path working for bookmarks. */}

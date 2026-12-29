@@ -27,6 +27,7 @@ function makeChain(initialRows) {
     whereNotIn: jest.fn(function () { return this; }),
     whereBetween: jest.fn(function () { return this; }),
     whereRaw: jest.fn(function () { return this; }),
+    modify: jest.fn(function () { return this; }),
     orderBy: jest.fn(function () { return this; }),
     orderByRaw: jest.fn(function () { return this; }),
     select: jest.fn(function () { return Promise.resolve(this._rows); }),
@@ -41,6 +42,7 @@ const mockDbFn = jest.fn((tableName) => {
   if (tableName === 'invoice_payment_log') return makeChain([]);
   if (tableName === 'inbound_documents') return makeChain([]);
   if (tableName === 'expenses') return makeChain([]);
+  if (tableName === 'photo_purchase_orders') return makeChain([]);
   callCount += 1;
   if (callCount === 1) return makeChain(invoiceRowsForRun);
   return makeChain(replacementsRowsForRun);

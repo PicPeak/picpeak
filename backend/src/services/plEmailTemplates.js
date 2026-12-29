@@ -776,6 +776,15 @@ Zespół PicPeak</p>`,
 <p><strong>Ważne:</strong> jeśli przed przywracaniem utworzono kopię zapasową, można jej użyć do odzyskania danych.</p>`,
     body_text: 'Przywracanie nie powiodło się\n\nOperacja przywracania nie powiodła się i wymaga uwagi.\n\nSzczegóły:\n- Typ przywracania: {{restore_type}}\n- Błąd: {{error_message}}\n- Czas: {{timestamp}}\n\nSprawdź logi systemowe, aby poznać szczegóły, i podejmij odpowiednie działania.\n\nWażne: jeśli przed przywracaniem utworzono kopię zapasową, można jej użyć do odzyskania danych.',
   },
+  goal_reminder: {
+    subject: 'Twój cel na miesiąc {{month_name}}: ile jeszcze brakuje',
+    body_html: `<h2>Twój cel: {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p>Brakuje jeszcze <strong>{{missing_revenue}}</strong> przychodu w tym miesiącu, aby utrzymać tempo celu rocznego.</p>{{/if}}
+{{#if missing_profit}}<p>Brakuje jeszcze <strong>{{missing_profit}}</strong> zysku w tym miesiącu, aby utrzymać tempo celu rocznego.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Na podstawie dotychczas wystawionych faktur, sprzedaży kartą i zapisanych kosztów. Kwoty w innych walutach nie są uwzględnione.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Otwórz statystyki</a></p>`,
+    body_text: 'Twój cel: {{month_name}} {{year}}{{#if missing_revenue}}\n\nBrakuje jeszcze {{missing_revenue}} przychodu w tym miesiącu, aby utrzymać tempo celu rocznego.{{/if}}{{#if missing_profit}}\n\nBrakuje jeszcze {{missing_profit}} zysku w tym miesiącu, aby utrzymać tempo celu rocznego.{{/if}}\n\nNa podstawie dotychczas wystawionych faktur, sprzedaży kartą i zapisanych kosztów. Kwoty w innych walutach nie są uwzględnione.\n\nOtwórz statystyki: {{statistics_link}}',
+  },
   marks_changed: {
     subject: 'Zmienione oznaczenia: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} zdjęć)',
     body_html: `<h2>Zmienione oznaczenia</h2>

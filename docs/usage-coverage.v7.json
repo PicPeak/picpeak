@@ -1566,6 +1566,18 @@
         "DELETE /support-bundles/:id"
       ]
     },
+    "adminStatistics.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Revenue, cost and goal figures of the studio and its holidays; no usage telemetry is collected.",
+      "route_signatures": [
+        "GET /years",
+        "GET /reminder",
+        "PUT /reminder",
+        "PUT /goals/:year",
+        "GET /"
+      ]
+    },
     "adminTaxReport.js": {
       "decision": "partial",
       "signals": [
@@ -2664,6 +2676,11 @@
         "face_recognition"
       ],
       "reason": "Only effective configuration boolean; dependency rules apply, no flag values/history beyond this boolean."
+    },
+    "financialStatistics": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; the optional statistics and goals flag is not collected."
     },
     "galleries": {
       "signals": [

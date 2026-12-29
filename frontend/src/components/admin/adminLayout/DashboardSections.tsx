@@ -60,7 +60,7 @@ export const CrmSection: React.FC<{ items: DashboardItem[]; heading: boolean; re
       {runs(items, (item) => item.lane).map((run) => (
         run.kind === 'crm-tile'
           ? (
-            <div key={run.items[0].id} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div key={run.items[0].id} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
               <Each items={run.items} renderItem={renderItem} />
             </div>
           )

@@ -9,10 +9,11 @@ vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 let denied = new Set<string>();
+let isSuperAdmin = true;
 let flags: Record<string, boolean> = {};
 let layouts: AdminLayouts = { own: null, default: null };
 vi.mock('../../../../contexts/PermissionsContext', () => ({
-  usePermissions: () => ({ hasPermission: (p: string) => !denied.has(p), isLoading: false }),
+  usePermissions: () => ({ hasPermission: (p: string) => !denied.has(p), isSuperAdmin, isLoading: false }),
 }));
 vi.mock('../../../../contexts/FeatureFlagsContext', () => ({ useFeatureFlags: () => ({ flags, isLoading: false }) }));
 vi.mock('../useStoredLayouts', () => ({ useStoredLayouts: () => ({ layouts, isPending: false }) }));
@@ -20,7 +21,7 @@ vi.mock('../useStoredLayouts', () => ({ useStoredLayouts: () => ({ layouts, isPe
 import { DASHBOARD_ITEMS, useDashboardLayout } from '../dashboardItems';
 import { DashboardSections } from '../DashboardSections';
 
-const ALL_ON = { clients: true, bills: true, quotes: true, projects: true, workflows: true };
+const ALL_ON = { clients: true, bills: true, quotes: true, projects: true, workflows: true, accounting: true, financialStatistics: true };
 const shown = () => renderHook(() => useDashboardLayout()).result.current.items.map((item) => item.id);
 const byId = (id: string) => DASHBOARD_ITEMS.find((item) => item.id === id)!;
 const draw = (ids: string[]) => render(
@@ -30,7 +31,7 @@ const draw = (ids: string[]) => render(
 const rows = (container: HTMLElement) => [...container.firstElementChild!.children]
   .map((row) => [...row.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid')));
 
-afterEach(() => { cleanup(); denied = new Set(); flags = {}; layouts = { own: null, default: null }; });
+afterEach(() => { cleanup(); denied = new Set(); isSuperAdmin = true; flags = {}; layouts = { own: null, default: null }; });
 
 describe('which items there are', () => {
   it('has unique ids', () => {
@@ -46,8 +47,20 @@ describe('which items there are', () => {
   });
   it('drops what the role may not see', () => {
     flags = ALL_ON;
+    isSuperAdmin = false;
     denied = new Set(['bills.view', 'analytics.view', 'settings.view']);
     expect(shown()).toEqual(['projects', 'expiring', 'awaiting-delivery', 'approvals', 'crm-quotes']);
+  });
+  it('offers the statistics only with both switches on and to a super admin', () => {
+    flags = ALL_ON;
+    expect(shown()).toContain('statistics');
+    isSuperAdmin = false;
+    expect(shown()).not.toContain('statistics');
+    isSuperAdmin = true;
+    for (const off of ['accounting', 'financialStatistics']) {
+      flags = { ...ALL_ON, [off]: false };
+      expect(shown()).not.toContain('statistics');
+    }
   });
   it('follows the order and the hidden items of the layout', () => {
     layouts = { own: null, default: { dashboard: [{ id: 'activity' }, { id: 'stat-photos', hidden: true }] } };
@@ -58,12 +71,13 @@ describe('which items there are', () => {
 });
 
 describe('rows', () => {
-  it('lays the built-in order out as before: numbers, projects, two columns, CRM', () => {
+  it('lays the built-in order out as before: numbers, projects, two columns, statistics, CRM', () => {
     const { container } = draw(DASHBOARD_ITEMS.map((item) => item.id));
     expect(rows(container)).toEqual([
       ['stat-active', 'stat-expiring', 'stat-photos', 'stat-storage', 'stat-views', 'stat-downloads', 'stat-archived', 'stat-health'],
       ['projects'].slice(1), // a full-width item is the row itself
       ['expiring', 'awaiting-delivery', 'approvals', 'activity'],
+      ['statistics'].slice(1),
       ['crm-revenue-month', 'crm-revenue-quarter', 'crm-revenue-year', 'crm-outstanding', 'crm-quotes', 'crm-invoices'],
     ]);
   });

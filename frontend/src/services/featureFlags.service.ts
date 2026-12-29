@@ -37,6 +37,8 @@ export type FeatureKey =
   // billing surface don't get a new menu entry automatically; they
   // opt in when they're ready to generate tax reports.
   | 'taxReport'
+  // Statistics and yearly goals (migration 418), an Accounting sub-feature.
+  | 'financialStatistics'
   // Hours logging (migration 129). Master switch for the per-customer
   // Hours card on the customer detail page. Independent of `bills`
   // so admin can log hours without enabling the broader billing

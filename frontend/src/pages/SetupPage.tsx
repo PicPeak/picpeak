@@ -48,7 +48,7 @@ const COMMUNITY_LINKS: {
 // Accounting) when we PUT the selection, so we only send the raw ticks.
 const USAGE_GROUPS: { id: string; titleKey: string; features: FeatureKey[] }[] = [
   { id: 'crm', titleKey: 'setup.usageGroupCrm', features: ['quotes', 'contracts', 'bills', 'hoursLogging', 'customerPortal', 'calendar'] },
-  { id: 'accounting', titleKey: 'setup.usageGroupAccounting', features: ['taxReport', 'incomingInvoices', 'expenses'] },
+  { id: 'accounting', titleKey: 'setup.usageGroupAccounting', features: ['taxReport', 'incomingInvoices', 'expenses', 'financialStatistics'] },
   { id: 'automation', titleKey: 'setup.usageGroupAutomation', features: ['reminderEmails', 'slideshow', 'workflows', 'whatsapp', 'incomingMail'] },
   // The public website (issue 2618): a global feature, off unless chosen.
   { id: 'website', titleKey: 'setup.usageGroupWebsite', features: ['websiteBuilder'] },

@@ -529,6 +529,15 @@ const PT_EMAIL_TEMPLATES = {
 {{#if valid_until}}<p style="font-size: 13px; color: #666;">Este orçamento é válido até {{valid_until}}.</p>{{/if}}`,
     body_text: 'Orçamento {{quote_number}}\n\nOlá, {{customer_name}},\n\nSegue em anexo o orçamento {{quote_number}}. Total: {{total_amount}}.\n\n{{#if has_add_ons}}Este orçamento inclui adicionais opcionais. Escolha-os on-line antes de aceitar.\n\n{{/if}}Responder: {{response_url}}\nAceitar: {{accept_url}}\nRecusar: {{decline_url}}\n\n{{#if valid_until}}Válido até {{valid_until}}.{{/if}}',
   },
+  goal_reminder: {
+    subject: 'Sua meta de {{month_name}}: o que ainda falta',
+    body_html: `<h2>Sua meta de {{month_name}} de {{year}}</h2>
+{{#if missing_revenue}}<p>Ainda faltam <strong>{{missing_revenue}}</strong> de receita em {{month_name}} para manter o ritmo da sua meta anual.</p>{{/if}}
+{{#if missing_profit}}<p>Ainda faltam <strong>{{missing_profit}}</strong> de lucro em {{month_name}} para manter o ritmo da sua meta anual.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Com base nas faturas emitidas, nas vendas por cartão e nos custos registrados até agora. Valores em outras moedas não estão incluídos.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Abrir estatísticas</a></p>`,
+    body_text: 'Sua meta de {{month_name}} de {{year}}{{#if missing_revenue}}\n\nAinda faltam {{missing_revenue}} de receita em {{month_name}} para manter o ritmo da sua meta anual.{{/if}}{{#if missing_profit}}\n\nAinda faltam {{missing_profit}} de lucro em {{month_name}} para manter o ritmo da sua meta anual.{{/if}}\n\nCom base nas faturas emitidas, nas vendas por cartão e nos custos registrados até agora. Valores em outras moedas não estão incluídos.\n\nAbrir estatísticas: {{statistics_link}}',
+  },
   marks_changed: {
     subject: 'Marcações alteradas: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} fotos)',
     body_html: `<h2>Marcações alteradas</h2>

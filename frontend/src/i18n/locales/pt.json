@@ -3018,6 +3018,12 @@
         "title": "Várias categorias por foto",
         "description": "Uma foto pode estar em mais de uma categoria, por exemplo Fotos de grupo e Festa. Os convidados podem escolher vários filtros de categoria e ver as fotos que estão em todas elas. Desativado, cada foto mantém uma categoria, a primeira; as outras continuam guardadas.",
         "requires": "Requer Pastas separadas das categorias."
+      },
+      "financialStatistics": {
+        "title": "Estatísticas e metas",
+        "description": "Receita por origem, custos e lucro por mês e ano, com metas anuais que consideram suas férias e um e-mail de lembrete opcional. Abrange todo o estúdio, por isso só superadministradores veem os números.",
+        "sidebar": "Estatísticas",
+        "requiresAccounting": "Ative a Contabilidade primeiro — as estatísticas ficam na seção Contabilidade."
       }
     },
     "customerSurface": {
@@ -5214,6 +5220,9 @@
       "monthly_billing_items_queued": "Itens de faturamento mensal colocados na fila",
       "installment_plan_updated": "Plano de parcelamento atualizado",
       "expense_created": "Despesa criada",
+      "financial_goal_updated": "Metas de {{year}} atualizadas",
+      "goal_reminder_updated": "Configurações do lembrete de metas atualizadas",
+      "goal_reminder_sent": "Lembrete de metas enviado",
       "expense_updated": "Despesa atualizada",
       "expense_paid": "Despesa marcada como paga",
       "expense_invoiced": "Despesa faturada",
@@ -8419,7 +8428,11 @@
     },
     "cancelledFootnote_one": "{{count}} fatura cancelada — valor excluído dos totais (exibida para manter a trilha de auditoria).",
     "cancelledFootnote_other": "{{count}} faturas canceladas — valores excluídos dos totais (exibidas para manter a trilha de auditoria).",
-    "costsErrorTitle": "Não foi possível carregar os custos"
+    "costsErrorTitle": "Não foi possível carregar os custos",
+    "photoSales": {
+      "title": "Vendas de fotos no cartão: {{amount}}",
+      "body": "{{orders}} pedido(s), bruto. Não têm fatura nem imposto registrado, por isso não entram nos totais aqui nem na exportação para o contador. Consulte seu contador sobre como declará-los."
+    }
   },
   "search": {
     "groups": {
@@ -10100,7 +10113,8 @@
     "subnav": {
       "incomingInvoices": "Faturas recebidas",
       "expenses": "Despesas",
-      "taxReport": "Impostos"
+      "taxReport": "Impostos",
+      "statistics": "Estatísticas"
     },
     "taxTreatment": {
       "domestic": "Nacional (com IVA)",
@@ -10225,7 +10239,9 @@
       "proof": "Comprovante",
       "proofRequired": "É necessário um arquivo de comprovante.",
       "proofExisting": "Já há um comprovante anexado — envie um novo para substituí-lo.",
-      "viewProof": "Comprovante"
+      "viewProof": "Comprovante",
+      "date": "Data",
+      "dateFallback": "Sem data, conta no dia em que foi registrada."
     },
     "expenseKind": {
       "amount": "Valor",
@@ -13127,10 +13143,10 @@
     "title": "Visão geral do CRM",
     "loadError": "Não foi possível carregar as estatísticas do CRM. Verifique se você tem a permissão bills.view ou quotes.view e se o backend está na versão mais recente.",
     "revenue": {
-      "month": "Receita · últimos 30 dias",
-      "quarter": "Receita · últimos 90 dias",
-      "yearCalendar": "Receita · este ano",
-      "year": "Receita · últimos 365 dias",
+      "month": "Receita paga · últimos 30 dias",
+      "quarter": "Receita paga · últimos 90 dias",
+      "yearCalendar": "Receita paga · este ano",
+      "year": "Receita paga · últimos 365 dias",
       "toggleHint": "Toque para alternar o período"
     },
     "outstanding": "Pagamentos em aberto",
@@ -14010,5 +14026,104 @@
       "dropped": "“{{name}}” colocado na posição {{position}} de {{total}}.",
       "cancelled": "Movimento cancelado, “{{name}}” voltou ao seu lugar."
     }
+  },
+  "statistics": {
+    "title": "Estatísticas",
+    "intro": "Receita, custos e lucro por mês e ano. As faturas contam na data de emissão, sem imposto. É uma referência, não um documento fiscal.",
+    "tab": {
+      "year": "Ano",
+      "years": "Todos os anos",
+      "goals": "Metas"
+    },
+    "previousYear": "Ano anterior",
+    "nextYear": "Próximo ano",
+    "currency": "Moeda",
+    "revenue": "Receita",
+    "skontoHint": "Os descontos por pagamento antecipado não são deduzidos, tal como no relatório fiscal.",
+    "costs": "Custos",
+    "profit": "Lucro",
+    "total": "Total",
+    "month": "Mês",
+    "year": "Ano",
+    "compare": "{{change}} em relação a {{year}}",
+    "empty": "Ainda não há receita nem custos em {{year}}.",
+    "emptyYears": "Ainda não há receita nem custos.",
+    "loadFailed": "Não foi possível carregar as estatísticas.",
+    "completeViewRequired": "As estatísticas abrangem todo o estúdio. Sua conta só vê os próprios documentos, por isso elas não estão disponíveis para você. Fale com um superadministrador.",
+    "openDeposits": "Sinais recebidos, ainda não faturados: {{amount}}. Contam assim que estiverem em uma fatura.",
+    "pendingRebill": "Custos ainda a repassar aos clientes: {{amount}}",
+    "chfExpenses": "As despesas próprias são mantidas em CHF e não fazem parte dos valores em {{currency}}.",
+    "source": {
+      "services": "Serviços",
+      "prints": "Vendas de impressões",
+      "photoSales": "Vendas de fotos no cartão (bruto)",
+      "rebillMarkup": "Margem sobre custos repassados",
+      "rebilledCosts": "Custos repassados",
+      "incoming": "Faturas recebidas",
+      "expenses": "Despesas próprias"
+    },
+    "chart": {
+      "revenue": "Receita por mês",
+      "revenueHint": "Custos repassados não contam para a meta.",
+      "profit": "Custos e lucro por mês",
+      "revenueYear": "Meta de receita ao longo do ano",
+      "profitYear": "Meta de lucro ao longo do ano",
+      "revenuePerYear": "Receita por ano",
+      "profitPerYear": "Custos e lucro por ano"
+    },
+    "goal": {
+      "revenue": "Meta de receita",
+      "profit": "Meta de lucro",
+      "of": "de {{goal}}",
+      "reached": "Meta anual atingida",
+      "monthTarget": "Meta deste mês",
+      "monthActual": "Até agora neste mês",
+      "monthMissing": "Ainda falta neste mês",
+      "catchUp": "Necessário neste mês para recuperar",
+      "target": "Meta mensal",
+      "profitTarget": "Meta mensal de lucro",
+      "plan": "Plano",
+      "actual": "Alcançado até agora",
+      "ahead": "Meses anteriores ficaram acima do plano, por isso falta menos do que este mês sozinho sugere.",
+      "otherCurrency": "A meta de {{year}} está definida em {{currency}} e não aparece aqui."
+    },
+    "goals": {
+      "title": "Metas para {{year}}",
+      "hint": "A meta é distribuída pelos meses em que você trabalha. Deixe um campo vazio para não ter meta.",
+      "revenueHint": "Custos repassados a um cliente não contam, só a sua margem sobre eles.",
+      "profitHint": "Receita menos todos os custos registrados.",
+      "saved": "Metas salvas.",
+      "saveFailed": "Não foi possível salvar as metas.",
+      "readOnly": "Você pode ver as metas, mas sua função não pode alterá-las.",
+      "currencyChanged": "As metas foram definidas em {{old}} ({{amounts}}). Informe-as novamente em {{currency}}; até lá não há meta nem lembrete."
+    },
+    "holidays": {
+      "title": "Férias",
+      "hint": "Dias de folga reduzem a meta do mês, e os outros meses assumem um pouco mais. Um mês totalmente de folga não tem meta.",
+      "from": "Primeiro dia",
+      "to": "Último dia",
+      "label": "Nome (opcional)",
+      "outside": "Fora de {{year}}",
+      "order": "Termina antes de começar",
+      "remove": "Remover férias",
+      "add": "Adicionar férias",
+      "addMonth": "Adicionar um mês inteiro…",
+      "days": "Dias de folga: {{days}}",
+      "missing": "Informe o primeiro e o último dia de cada período de férias."
+    },
+    "reminder": {
+      "title": "Lembrete",
+      "enable": "Enviar um e-mail uma semana antes do fim do mês quando ainda faltar algo",
+      "hint": "No máximo um e-mail por mês, e nenhum quando você está no ritmo. Só superadministradores podem recebê-lo, pois mostra números de todo o estúdio.",
+      "recipients": "Enviar para",
+      "recipientMissing": "Escolha quem recebe o lembrete."
+    },
+    "dashboard": {
+      "title": "Este mês",
+      "open": "Abrir estatísticas"
+    },
+    "previousRevenue": "Receita {{year}}",
+    "compareMonths": "{{months}}: {{change}} em relação a {{year}}",
+    "otherCurrencies": "Apenas valores em {{currency}}. Também há receita em {{others}}: escolha a moeda acima."
   }
 }

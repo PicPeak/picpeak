@@ -972,6 +972,7 @@ app.use('/api/admin/booking', require('./src/routes/adminBooking'));
 app.use('/api/admin/deals',      require('./src/routes/adminDeals'));
 app.use('/api/admin/workflows',  require('./src/routes/adminWorkflows'));
 app.use('/api/admin/tax-report', require('./src/routes/adminTaxReport'));
+app.use('/api/admin/statistics', require('./src/routes/adminStatistics'));
 app.use('/api/admin/expenses',   require('./src/routes/adminExpenses'));
 app.use('/api/admin/ledger',     require('./src/routes/adminLedger'));
 // Read-only VAT-code registry for the invoice/quote editors — un-gated by the
