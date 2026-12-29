@@ -867,6 +867,7 @@ app.use('/api/admin', require('./src/routes/adminShortUrls'));
 app.use('/api/admin', require('./src/routes/adminFolders'));
 app.use('/api/admin', require('./src/routes/adminDelivery'));
 app.use('/api/admin/feature-flags', require('./src/routes/adminFeatureFlags'));
+app.use('/api/admin/ui-layout', require('./src/routes/adminLayout'));
 app.use('/api/admin/whatsapp', require('./src/routes/adminWhatsapp'));
 app.use('/api/admin/database-backup', require('./src/routes/adminDatabaseBackup'));
 app.use('/api/admin/feedback', require('./src/routes/adminFeedback'));
@@ -971,6 +972,7 @@ app.use('/api/admin/booking', require('./src/routes/adminBooking'));
 app.use('/api/admin/deals',      require('./src/routes/adminDeals'));
 app.use('/api/admin/workflows',  require('./src/routes/adminWorkflows'));
 app.use('/api/admin/tax-report', require('./src/routes/adminTaxReport'));
+app.use('/api/admin/statistics', require('./src/routes/adminStatistics'));
 app.use('/api/admin/expenses',   require('./src/routes/adminExpenses'));
 app.use('/api/admin/ledger',     require('./src/routes/adminLedger'));
 // Read-only VAT-code registry for the invoice/quote editors — un-gated by the

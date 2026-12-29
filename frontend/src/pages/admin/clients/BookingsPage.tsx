@@ -16,6 +16,12 @@ import { toast } from 'react-toastify';
 import { Copy, ExternalLink, Trash2 } from 'lucide-react';
 import { Button, Card, Loading } from '../../../components/common';
 import { PermissionGate } from '../../../components/admin/PermissionGate';
+import { ReadOnlyNotice } from '../../../components/admin/ReadOnlyNotice';
+import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
+import { useUnsavedChanges } from '../../../contexts/UnsavedChangesContext';
+import { useMutationWithToast } from '../../../hooks';
+import { usePermission } from '../../../hooks/usePermission';
+import { useSaveDraft } from '../../../hooks/useSaveDraft';
 import { usePublicBaseUrl } from '../../../hooks/usePublicBaseUrl';
 import { buildPublicUrl } from '../../../utils/url';
 import { bookingService, type BookingRequest, type BookingSettings, type BookingStatus } from '../../../services/booking.service';
@@ -407,24 +413,27 @@ const NUMBER_FIELDS: Array<{ key: keyof BookingSettings; label: string; fallback
 
 const SettingsTab: React.FC<{ settings: BookingSettings; timezone: string; hasBusinessHours: boolean }> = ({ settings, timezone, hasBusinessHours }) => {
   const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [form, setForm] = useState(settings);
+  const canEdit = usePermission('quotes.manage');
+  const { draft, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft(settings);
+  const form = draft ?? settings;
+  // The tabs of this page differ in the query string only, and leaving this
+  // one unmounts the form: ask there too.
+  useUnsavedChanges(isDirty, discard, { anyLocation: true });
   // The booking page is for clients: on the public address (issue 2630).
   const publicBaseUrl = usePublicBaseUrl();
   const publicUrl = buildPublicUrl('/book', publicBaseUrl);
 
-  const save = async () => {
-    try {
-      await bookingService.saveSettings(form);
-      qc.invalidateQueries({ queryKey: ['booking-settings'] });
-      toast.success(t('quotes.catalog.savedToast', 'Saved.'));
-    } catch (err) {
-      toast.error(apiErrorText(err));
-    }
-  };
+  const save = useMutationWithToast({
+    mutationFn: (sent: Partial<BookingSettings>) => bookingService.saveSettings(sent),
+    successMessage: t('quotes.catalog.savedToast', 'Saved.'),
+    errorMessage: (err) => apiErrorText(err),
+    invalidateKeys: [['booking-settings']],
+    onSuccess: (saved, sent) => markSaved(sent, saved),
+  });
 
   return (
     <div className="space-y-4">
+      {!canEdit && <ReadOnlyNotice />}
       <Card padding="lg">
         <div className="text-sm font-medium text-body mb-1">{t('booking.admin.publicLink', 'Public booking page')}</div>
         <div className="flex flex-wrap items-center gap-2">
@@ -450,25 +459,27 @@ const SettingsTab: React.FC<{ settings: BookingSettings; timezone: string; hasBu
             {t('booking.admin.editHours', 'Business hours')}
           </Link>
         </p>
+        <fieldset disabled={!canEdit} className="min-w-0">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {NUMBER_FIELDS.map((f) => (
             <div key={f.key}>
               <label htmlFor={`booking-${f.key}`} className={labelCls}>{t(f.label, f.fallback)}</label>
               <input id={`booking-${f.key}`} type="number" min={0} className={inputCls} value={String(form[f.key] ?? '')}
-                onChange={(e) => setForm({ ...form, [f.key]: Number(e.target.value) })} />
+                onChange={(e) => setDraft({ [f.key]: Number(e.target.value) })} />
               <p className="mt-1 text-xs text-muted">{t(f.hint, f.hintFallback)}</p>
             </div>
           ))}
           <div className="md:col-span-2">
             <label htmlFor="booking-intro" className={labelCls}>{t('booking.admin.field.intro', 'Text at the top of the booking page')}</label>
             <textarea id="booking-intro" rows={3} maxLength={5000} className={inputCls} value={form.introText || ''}
-              onChange={(e) => setForm({ ...form, introText: e.target.value })} />
+              onChange={(e) => setDraft({ introText: e.target.value })} />
           </div>
         </div>
-        <PermissionGate permission="quotes.manage">
-          <div className="mt-4 flex justify-end"><Button onClick={save}>{t('common.save', 'Save')}</Button></div>
-        </PermissionGate>
+        </fieldset>
       </Card>
+      {canEdit && (
+        <SettingsSaveBar isDirty={isDirty} isSaving={save.isPending} onSave={() => save.mutate(edited)} onDiscard={discard} />
+      )}
     </div>
   );
 };

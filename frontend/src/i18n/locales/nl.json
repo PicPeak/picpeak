@@ -1352,7 +1352,8 @@
       "passwordOwnerOnly": "Alleen de eigenaar van de galerij kan het wachtwoord wijzigen of uitschakelen.",
       "recipientsOwnerOnly": "Alleen de eigenaar van de galerij kan wijzigen wie de galerij-e-mail ontvangt.",
       "tags": "Tags",
-      "languages": "Talen"
+      "languages": "Talen",
+      "readOnly": "U kunt deze instellingen bekijken, maar niet wijzigen."
     },
     "folders": {
       "sectionTitle": "Mappen",
@@ -2085,7 +2086,6 @@
       "showLogoHint": "Gebruikt hetzelfde brandinglogo dat hierboven is geconfigureerd.",
       "showCompanyName": "Bedrijfsnaam in klantheader tonen",
       "showCompanyNameHint": "Verberg dit als je logo de bedrijfsnaam al bevat.",
-      "save": "Kopregelinstellingen opslaan",
       "saved": "Branding van klantdashboard opgeslagen",
       "error": "Instellingen konden niet worden opgeslagen"
     },
@@ -4591,6 +4591,8 @@
       "featuresSection": "Klantfuncties",
       "featuresHint": "Per-klant overrides voor de tabbladen van de klantenomgeving. De globale schakelaars in Instellingen → Functies zijn de hoofdschakelaar — als globaal UIT staat, ziet niemand het tabblad, ongeacht wat je hier instelt. Standaard staat alles AAN; zet een schakelaar UIT om een tabblad voor deze specifieke klant te verbergen.",
       "passwordSection": "Accountacties",
+      "statusSection": "Accountstatus",
+      "unsavedDiscarded": "Je niet-opgeslagen wijzigingen op deze pagina gaan verloren.",
       "passwordHint": "Stuurt een eenmalig te gebruiken resetlink (7 dagen geldig) naar het e-mailadres van de klant. Het huidige wachtwoord blijft werken totdat de klant de link gebruikt en een nieuw wachtwoord instelt.",
       "passwordReset": {
         "button": "Wachtwoord-resetmail versturen",
@@ -4598,7 +4600,8 @@
         "error": "Wachtwoordreset kon niet worden verzonden",
         "inactive": "Reactiveer de klant voordat je een reset verstuurt."
       },
-      "manageEvents": "Galerijen beheren"
+      "manageEvents": "Galerijen beheren",
+      "readOnly": "Je kunt deze klant bekijken, maar de gegevens niet wijzigen."
     },
     "reactivate": {
       "button": "Heractiveren",
@@ -4934,7 +4937,10 @@
         "nda_mutual": "Geheimhouding (wederzijds)",
         "closing_jurisdiction_ch": "Slotbepalingen (Zwitsers recht)",
         "closing_jurisdiction_de": "Slotbepalingen (Duits recht)"
-      }
+      },
+      "readOnly": "Je kunt deze blokken bekijken, maar niet wijzigen.",
+      "incomplete": "Een blok heeft een naam en een Engelse tekst nodig",
+      "deletedElsewhere": "Dit blok is elders verwijderd. Bij opslaan wordt het opnieuw aangemaakt als nieuw blok; bij verwerpen gaat je tekst verloren."
     }
   },
   "transfers": {
@@ -5133,5 +5139,96 @@
     },
     "featureTitle": "Beeldgebruikslicenties",
     "featureDescription": "Laat zakelijke klanten aangepaste beeldgebruikslicenties aanvragen vanuit galerijen, maak offertes, leg voorwaarden vast en bied PDF-bevestigingen aan."
+  },
+  "adminLayout": {
+    "customize": "Aanpassen",
+    "title": "Menu en dashboard aanpassen",
+    "subtitle": "Zet bovenaan wat je het meest gebruikt en verberg wat je niet nodig hebt.",
+    "scope": "Welke indeling",
+    "scopeOwn": "Mijn indeling",
+    "scopeOwnHint": "Alleen jij ziet deze.",
+    "scopeDefault": "Standaard voor iedereen",
+    "scopeDefaultHint": "Voor elke beheerder zonder eigen indeling.",
+    "ownWins": "Je hebt een eigen indeling, dus wijzigingen hier zie je niet in je eigen menu of dashboard.",
+    "menuTab": "Menu",
+    "reset": "Standaard herstellen",
+    "resetOwnConfirm": "Je menu en dashboard gaan terug naar de standaard. Je eigen indeling wordt verwijderd.",
+    "resetDefaultConfirm": "Het standaardmenu en -dashboard gaan terug naar hoe PicPeak ze levert. Beheerders met een eigen indeling houden die.",
+    "resetDone": "Indeling hersteld",
+    "saved": "Indeling opgeslagen",
+    "saveFailed": "Kan de indeling niet opslaan",
+    "mainMenu": "Hoofdmenu",
+    "mainMenuHint": "Sleep om te sorteren, gebruik het oog om te verbergen. Een verborgen pagina opent nog steeds via zoeken en links.",
+    "sections": "Pagina’s per onderdeel",
+    "sectionsHint": "Een onderdeel opent op de bovenste pagina. Zet een pagina vast om die ook in het hoofdmenu te hebben.",
+    "sectionEmpty": "Niet zichtbaar: alle pagina’s zijn verborgen",
+    "alwaysShown": "Altijd zichtbaar",
+    "show": "Tonen",
+    "hide": "Verbergen",
+    "showItem": "‘{{name}}’ tonen",
+    "pin": "Vastzetten in het hoofdmenu",
+    "unpin": "Uit het hoofdmenu verwijderen",
+    "pinItem": "‘{{name}}’ vastzetten in het hoofdmenu",
+    "library": "Items toevoegen",
+    "libraryEmpty": "Alles wat je kunt gebruiken staat op je dashboard. Items die je verwijdert, blijven hier bewaard.",
+    "addItem": "‘{{name}}’ toevoegen aan het dashboard",
+    "remove": "Van het dashboard verwijderen",
+    "removeItem": "‘{{name}}’ van het dashboard verwijderen",
+    "conditional": "Alleen zichtbaar als er iets wacht",
+    "dashboardEmpty": "Er staat nu niets op je dashboard",
+    "dashboardEmptyHint": "Kies wat je hier wilt zien.",
+    "dnd": {
+      "picked": "‘{{name}}’ opgepakt, positie {{position}} van {{total}}.",
+      "over": "‘{{name}}’ boven positie {{position}} van {{total}}.",
+      "dropped": "‘{{name}}’ neergezet op positie {{position}} van {{total}}.",
+      "cancelled": "Verplaatsen geannuleerd, ‘{{name}}’ staat weer op zijn plek."
+    }
+  },
+  "quoteResponse": {
+    "addons": {
+      "revisionSaved": "Uw bijgewerkte selectie is opgeslagen als revisie #{{number}}. Deze link is nu gesloten; we hebben uw bijgewerkte offerte vastgelegd en u een kopie per e-mail gestuurd.",
+      "changeUntil": "U kunt uw extra’s wijzigen tot {{time}}. Het bevestigen van een wijziging maakt een nieuwe revisie aan en sluit deze link.",
+      "openRevision": "Revisie #{{number}} openen"
+    }
+  },
+  "quotes": {
+    "templates": {
+      "previewPdf": "PDF-voorbeeld",
+      "previewLoading": "Voorbeeld genereren…",
+      "previewEmptyHint": "Voeg minstens één regel toe voor een voorbeeld",
+      "filterEventType": "Type evenement",
+      "allEventTypes": "Alle typen evenement",
+      "filterContains": "Bevat",
+      "filterContainsPlaceholder": "Zoek op naam of onderdelen…",
+      "filterMinPrice": "Min. prijs",
+      "filterMaxPrice": "Max. prijs",
+      "filterMinPriceCurrency": "Min. prijs ({{currency}})",
+      "filterMaxPriceCurrency": "Max. prijs ({{currency}})",
+      "filterMixedCurrenciesHint": "Sjablonen gebruiken meerdere valuta’s; prijsgrenzen vergelijken numerieke bedragen.",
+      "filterMatchCount": "{{shown}} van {{total}} weergegeven",
+      "clearFilters": "Filters wissen",
+      "noFilterMatches": "Geen sjablonen komen overeen met je filters.",
+      "rateBasedPrice": "Op uurtarief / dagtarief",
+      "includesRateItems": "Bevat tariefregels",
+      "hasAddOns": "Optionele extra’s beschikbaar",
+      "netEstimate": "{{amount}} (netto, schatting)"
+    },
+    "catalog": {
+      "moveUp": "{{name}} omhoog verplaatsen",
+      "moveDown": "{{name}} omlaag verplaatsen",
+      "vatCodeBadge": "BTW: {{code}}",
+      "field": {
+        "pricingMode": "Prijsbepaling",
+        "fixedPrice": "Pakketprijs",
+        "fixedPriceRequired": "Voer een niet-negatieve pakketprijs in {{currency}} in.",
+        "fixedPriceHint": "Wordt getoond op de pakketregel; inbegrepen onderdelen staan eronder zonder losse prijzen."
+      },
+      "pricingMode": {
+        "sum": "Som van onderdelen",
+        "fixed": "Vaste pakketprijs",
+        "fixedShort": "Vast"
+      },
+      "packagesIntro": "Bundels van catalogusdiensten. Bereken een pakket als de som van de onderdelen, of stel een vaste pakketprijs in waarbij inbegrepen onderdelen zonder losse prijzen worden vermeld."
+    }
   }
 }

@@ -4,31 +4,27 @@
  * Two toggles that govern what shows in the /customer/dashboard
  * header — the logo and the company-name text. Persisted under
  * setting_type='customer_surface' in app_settings via the dedicated
- * /admin/settings/customer-surface endpoint, kept separate from the
- * main BrandingPage save flow so toggling these doesn't drag the
- * full branding payload through a save cycle.
+ * /admin/settings/customer-surface endpoint. The switches are part of
+ * the Branding page's draft: its save bar saves them (see saveCard.ts).
  *
  * Mounted from BrandingPage and only rendered when the customerPortal
  * feature flag is on — see CustomerDashboardBrandingSection in
  * BrandingPage.tsx.
  */
-import React, { useEffect, useState } from 'react';
+import React, { forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Save, Image as ImageIcon, Type, UserCog } from 'lucide-react';
-import { Button, Card, Loading, Switch } from '../common';
+import { Image as ImageIcon, Type, UserCog } from 'lucide-react';
+import { Card, ErrorState, Loading, Switch } from '../common';
 import { api } from '../../config/api';
 import { useMutationWithToast } from '../../hooks';
+import { useSaveDraft } from '../../hooks/useSaveDraft';
+import { useSaveCard, type SaveCardHandle, type SaveCardProps } from './saveCard';
 
 interface CustomerSurfaceSettings {
   customer_show_logo: boolean;
   customer_show_company_name: boolean;
 }
-
-const DEFAULTS: CustomerSurfaceSettings = {
-  customer_show_logo: true,
-  customer_show_company_name: true,
-};
 
 // Migration 092 seeds these as JSON-encoded booleans. Treat anything
 // other than literal false as on, matching the backend defaults so a
@@ -55,10 +51,10 @@ const Toggle: React.FC<ToggleProps> = ({ enabled, onChange, label, hint, icon: I
   </div>
 );
 
-export const CustomerDashboardBrandingCard: React.FC = () => {
+export const CustomerDashboardBrandingCard = forwardRef<SaveCardHandle, SaveCardProps>(({ onStateChange }, ref) => {
   const { t } = useTranslation();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['admin-settings-customer-surface'],
     queryFn: async () => {
       const res = await api.get<Partial<CustomerSurfaceSettings>>('/admin/settings/customer-surface');
@@ -66,32 +62,42 @@ export const CustomerDashboardBrandingCard: React.FC = () => {
     },
   });
 
-  const [form, setForm] = useState<CustomerSurfaceSettings>(DEFAULTS);
-  useEffect(() => { if (data) setForm(data); }, [data]);
+  const { draft: form, setDraft, edited, isDirty, discard, markSaved } = useSaveDraft(data);
 
   const saveMutation = useMutationWithToast({
-    mutationFn: () => api.put('/admin/settings/customer-surface', form),
+    mutationFn: (sent: Partial<CustomerSurfaceSettings>) => api.put('/admin/settings/customer-surface', sent),
     // The customer-side session response (/api/customer/auth/session)
     // also bundles these as branding flags — invalidate public-settings so
     // a customer tab refresh picks up the new visibility on the next focus.
     invalidateKeys: [['admin-settings-customer-surface'], ['public-settings']],
     successMessage: t('settings.customerSurface.saved', 'Customer dashboard branding saved'),
-    errorMessage: () => t('settings.customerSurface.error', 'Could not save settings'),
+    // Named, because it can fail next to a branding save that went through.
+    errorMessage: () => `${t('settings.customerSurface.brandingTitle', 'Customer dashboard header')}: ${t('settings.customerSurface.error', 'Could not save settings')}`,
+    onSuccess: (_res, sent) => markSaved(sent),
   });
 
   const toggle = (key: keyof CustomerSurfaceSettings) => {
-    setForm((p) => ({ ...p, [key]: !p[key] }));
+    setDraft((p) => ({ [key]: !p[key] }));
   };
 
-  const isDirty = data
-    ? form.customer_show_logo !== data.customer_show_logo
-        || form.customer_show_company_name !== data.customer_show_company_name
-    : false;
+  useSaveCard(ref, onStateChange, {
+    dirty: isDirty,
+    saving: saveMutation.isPending,
+    save: () => saveMutation.mutateAsync(edited),
+    discard,
+  });
 
   if (isLoading) {
     return (
       <Card padding="md">
         <div className="py-6 flex justify-center"><Loading size="md" /></div>
+      </Card>
+    );
+  }
+  if (!form) {
+    return (
+      <Card padding="md">
+        <ErrorState size="inline" onRetry={() => refetch()} retrying={isRefetching} />
       </Card>
     );
   }
@@ -131,22 +137,8 @@ export const CustomerDashboardBrandingCard: React.FC = () => {
           icon={Type}
         />
       </div>
-
-      <div className="flex justify-end mt-4 pt-4 border-t border-line">
-        <Button
-          variant="primary"
-          leftIcon={<Save className="w-4 h-4" />}
-          isLoading={saveMutation.isPending}
-          disabled={!isDirty || saveMutation.isPending}
-          onClick={() => saveMutation.mutate()}
-        >
-          {/* Names what it saves. "Save changes" collided with the page's own
-              header button: two buttons on /admin/branding with the same
-              accessible name, which a screen reader reads out identically and
-              which no selector can tell apart. */}
-          {t('settings.customerSurface.save', 'Save header settings')}
-        </Button>
-      </div>
     </Card>
   );
-};
+});
+
+CustomerDashboardBrandingCard.displayName = 'CustomerDashboardBrandingCard';

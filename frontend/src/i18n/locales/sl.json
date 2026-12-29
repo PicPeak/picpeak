@@ -1517,7 +1517,10 @@
       "gateHint": "Skrbniku pošlje povezavo za potrditev/zavrnitev in nadaljuje po povezavi »potrdi« ali »zavrni«.",
       "groups": "Skupine strank",
       "groupsNoPermission": "Za prikaz skupin strank potrebujete dovoljenje customers.view.",
-      "groupsHint": "Preveri se ob izvedbi tega koraka. Zagon mora imeti stranko: sprožilci za stranko, ponudbo, pogodbo in račun jo imajo; pri sprožilcih galerije in dogodka je rezultat vedno »ne«."
+      "groupsHint": "Preveri se ob izvedbi tega koraka. Zagon mora imeti stranko: sprožilci za stranko, ponudbo, pogodbo in račun jo imajo; pri sprožilcih galerije in dogodka je rezultat vedno »ne«.",
+      "readOnly": "Ta potek dela lahko vidite, ne morete pa ga spreminjati.",
+      "textPending": "Pred shranjevanjem naložite besedilo v urejevalnik",
+      "textDiscard": "Spremembe besedila niso bile naložene v urejevalnik. Ob vrnitvi na platno bodo zavržene."
     }
   },
   "archives": {
@@ -2698,7 +2701,8 @@
       "passwordOwnerOnly": "Samo lastnik galerije lahko spremeni geslo ali ga izklopi.",
       "recipientsOwnerOnly": "Samo lastnik galerije lahko spremeni, kdo prejme e-pošto galerije.",
       "tags": "Oznake",
-      "languages": "Jeziki"
+      "languages": "Jeziki",
+      "readOnly": "Te nastavitve si lahko ogledate, ne morete pa jih spremeniti."
     },
     "folders": {
       "sectionTitle": "Mape",
@@ -3668,6 +3672,12 @@
         "title": "Več kategorij na fotografijo",
         "description": "Fotografija je lahko v več kategorijah, na primer Skupinske fotografije in Zabava. Gostje lahko izberejo več filtrov kategorij in vidijo fotografije, ki so v vseh. Če to izklopite, ima vsaka fotografija eno kategorijo, prvo; ostale ostanejo shranjene.",
         "requires": "Potrebuje Mape ločene od kategorij."
+      },
+      "financialStatistics": {
+        "title": "Statistika in cilji",
+        "description": "Prihodki po viru, stroški in dobiček po mesecih in letih, z letnimi cilji, ki upoštevajo dopust, in izbirnim opomnikom po e-pošti. Zajema ves studio, zato podatke vidijo samo super skrbniki.",
+        "sidebar": "Statistika",
+        "requiresAccounting": "Najprej omogočite Računovodstvo — statistika je v razdelku Računovodstvo."
       }
     },
     "customerSurface": {
@@ -3677,7 +3687,6 @@
       "showLogoHint": "Uporabi isti logotip blagovne znamke, nastavljen zgoraj.",
       "showCompanyName": "Prikaži ime podjetja v glavi stranke",
       "showCompanyNameHint": "Skrijte, če logotip že vsebuje ime podjetja.",
-      "save": "Shrani nastavitve glave",
       "saved": "Blagovna znamka nadzorne plošče stranke je shranjena",
       "error": "Nastavitev ni bilo mogoče shraniti"
     },
@@ -5195,6 +5204,9 @@
       "monthly_billing_items_queued": "Postavke mesečnega obračuna dodane v čakalno vrsto",
       "installment_plan_updated": "Obročni načrt posodobljen",
       "expense_created": "Strošek ustvarjen",
+      "financial_goal_updated": "Cilji za leto {{year}} posodobljeni",
+      "goal_reminder_updated": "Nastavitve opomnika za cilje posodobljene",
+      "goal_reminder_sent": "Opomnik za cilje poslan",
       "expense_updated": "Strošek posodobljen",
       "expense_paid": "Strošek označen kot plačan",
       "expense_invoiced": "Strošek zaračunan",
@@ -5704,7 +5716,6 @@
       "smtpPass": "Geslo SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Shrani nabiralnik za stranke",
       "savedToast": "Nabiralnik za stranke shranjen.",
       "requiredFields": "Gostitelj, vrata in uporabniško ime so obvezni.",
       "testOk": "Povezano z {{folder}} — {{messages}} sporočil, {{unseen}} neprebranih.",
@@ -7845,6 +7856,8 @@
       "featuresSection": "Funkcije stranke",
       "featuresHint": "Prepisi po stranki za zavihke v površini stranke. Globalna stikala v Nastavitve → Površina stranke so glavno stikalo — ko je globalno IZKLOPLJENO, nihče ne vidi zavihka, ne glede na nastavitev tukaj. Privzeto so VKLOPLJENA, zato izklopite stikalo, da skrijete zavihek za to specifično stranko.",
       "passwordSection": "Dejanja računa",
+      "statusSection": "Stanje računa",
+      "unsavedDiscarded": "Neshranjene spremembe na tej strani bodo zavržene.",
       "passwordHint": "Pošlje 7-dnevno enkratno povezavo za ponastavitev na e-pošto stranke. Trenutno geslo stranke deluje, dokler ne klikne povezave in nastavi novega.",
       "passwordReset": {
         "button": "Pošlji e-pošto za ponastavitev gesla",
@@ -7863,7 +7876,8 @@
       "noRebills": "Za to stranko še ni ponovno zaračunanih ali prehodnih računov dobaviteljev.",
       "companyName": "Ime podjetja",
       "marketingSection": "Soglasje za e-novice",
-      "groupsSection": "Skupine"
+      "groupsSection": "Skupine",
+      "readOnly": "To stranko lahko vidite, njenih podatkov pa ne morete spreminjati."
     },
     "billing": {
       "section": "Pogostost obračunavanja",
@@ -8153,7 +8167,8 @@
     "subnav": {
       "incomingInvoices": "Prejeti računi",
       "expenses": "Stroški",
-      "taxReport": "Davek"
+      "taxReport": "Davek",
+      "statistics": "Statistika"
     },
     "taxTreatment": {
       "domestic": "Domače (z DDV)",
@@ -8276,7 +8291,9 @@
       "proof": "Dokazilo",
       "proofRequired": "Datoteka dokazila je obvezna.",
       "proofExisting": "Dokazilo je že priloženo — naložite novo, če ga želite zamenjati.",
-      "viewProof": "Dokazilo"
+      "viewProof": "Dokazilo",
+      "date": "Datum",
+      "dateFallback": "Brez datuma se šteje na dan vnosa."
     },
     "expenseKind": {
       "amount": "Znesek",
@@ -8626,8 +8643,6 @@
   },
   "ledger": {
     "intro": "Uporablja se samo za pripravo izvoza za fiduciarja — PicPeak ne vodi dvostavnega knjigovodstva. Privzeti kontni načrt in kode DDV sledijo švicarskemu/lihtenštajnskemu okviru KMU-Kontenrahmen; prilagodite jih nastavitvam svojega fiduciarja.",
-    "settingsSaved": "Preslikave shranjene.",
-    "saveDefaults": "Shrani preslikave",
     "accountType": {
       "asset": "Sredstvo",
       "liability": "Obveznost",
@@ -8778,7 +8793,11 @@
     },
     "cancelledFootnote_one": "{{count}} preklican račun — znesek ni vključen v vsote (prikazano zaradi neprekinjene revizijske sledi).",
     "cancelledFootnote_other": "{{count}} preklicanih računov — zneski niso vključeni v vsote (prikazani zaradi neprekinjene revizijske sledi).",
-    "costsErrorTitle": "Stroškov ni bilo mogoče naložiti"
+    "costsErrorTitle": "Stroškov ni bilo mogoče naložiti",
+    "photoSales": {
+      "title": "Prodaja fotografij s kartico: {{amount}}",
+      "body": "Naročila: {{orders}}, bruto. Nimajo računa in zabeleženega DDV, zato niso del vsot tukaj niti izvoza za računovodjo. Pri računovodji preverite, kako jih prijaviti."
+    }
   },
   "quotes": {
     "errors": {
@@ -8932,7 +8951,11 @@
         "quantityDefault": "Privzeta količina",
         "unitPrice": "Cena na enoto",
         "validFrom": "Velja od",
-        "validUntil": "Velja do"
+        "validUntil": "Velja do",
+        "pricingMode": "Oblikovanje cene",
+        "fixedPrice": "Cena paketa",
+        "fixedPriceRequired": "Vnesite nenegativno ceno paketa v {{currency}}.",
+        "fixedPriceHint": "Prikazana v vrstici paketa; vključene postavke so navedene spodaj brez posameznih cen."
       },
       "newPackage": "Nov paket",
       "newPromotion": "Nova promocija",
@@ -8940,7 +8963,7 @@
       "newTextBlock": "Nov besedilni blok",
       "packageItem": "Postavka",
       "packageItems": "Postavke",
-      "packagesIntro": "Paket z eno postavko prikaže njeno ceno v vrstici paketa; pri več postavkah vsaka ohrani svojo ceno, vrstica paketa pa prikaže vsoto.",
+      "packagesIntro": "Paketi storitev iz kataloga. Paket lahko obračunate kot vsoto njegovih postavk ali nastavite fiksno ceno paketa, pri kateri so vključene postavke navedene brez posameznih cen.",
       "perDay": "na dan",
       "perHour": "na uro",
       "placeholdersHint": "Ogradna polja:",
@@ -8982,7 +9005,15 @@
       "noEndDate": "Brez končnega datuma",
       "validFromNoEnd": "Od {{date}}, brez končnega datuma",
       "validUntilOnly": "Do",
-      "examplesHint": "Arhivirani vnosi z imenom »Primer: …« prikazujejo, kako posamezen del deluje. Uredite enega in ga obnovite, če ga želite uporabiti."
+      "examplesHint": "Arhivirani vnosi z imenom »Primer: …« prikazujejo, kako posamezen del deluje. Uredite enega in ga obnovite, če ga želite uporabiti.",
+      "moveUp": "Premakni {{name}} navzgor",
+      "moveDown": "Premakni {{name}} navzdol",
+      "vatCodeBadge": "DDV: {{code}}",
+      "pricingMode": {
+        "sum": "Vsota postavk",
+        "fixed": "Fiksna cena paketa",
+        "fixedShort": "Fiksna"
+      }
     },
     "promotions": {
       "panelHint": "Najprej se uporabijo odstotki, nato fiksni zneski — nikoli več kot vmesna vsota.",
@@ -9034,7 +9065,28 @@
       "versions": "Objavljene različice",
       "contractTemplate": "Predloga pogodbe",
       "contractTemplateDefault": "— Privzeta predloga pogodbe —",
-      "contractTemplateUnavailable": "{{name}} (ni več na voljo)"
+      "contractTemplateUnavailable": "{{name}} (ni več na voljo)",
+      "readOnly": "To predlogo lahko vidite, ne morete pa je spreminjati.",
+      "readOnlyArchived": "Ta predloga je arhivirana. Ni je več mogoče spreminjati.",
+      "previewPdf": "Predogled PDF",
+      "previewLoading": "Ustvarjanje predogleda…",
+      "previewEmptyHint": "Dodajte vsaj eno postavko za predogled",
+      "filterEventType": "Vrsta dogodka",
+      "allEventTypes": "Vse vrste dogodkov",
+      "filterContains": "Vsebuje",
+      "filterContainsPlaceholder": "Išči po imenu ali postavkah…",
+      "filterMinPrice": "Najnižja cena",
+      "filterMaxPrice": "Najvišja cena",
+      "filterMinPriceCurrency": "Najnižja cena ({{currency}})",
+      "filterMaxPriceCurrency": "Najvišja cena ({{currency}})",
+      "filterMixedCurrenciesHint": "Predloge uporabljajo več valut; cenovne meje primerjajo številske zneske.",
+      "filterMatchCount": "Prikazanih {{shown}} od {{total}}",
+      "clearFilters": "Počisti filtre",
+      "noFilterMatches": "Nobena predloga ne ustreza filtrom.",
+      "rateBasedPrice": "Po urni / dnevni postavki",
+      "includesRateItems": "Vključuje časovne postavke",
+      "hasAddOns": "Na voljo so neobvezni dodatki",
+      "netEstimate": "{{amount}} (neto, ocena)"
     },
     "textBlocks": {
       "insert": "Vstavi besedilni blok…"
@@ -9466,8 +9518,6 @@
       "installmentDefaults": "Privzeti sprožilci obrokov",
       "contracts": "Pogodbe",
       "quotesTos": "Korak Pogoji uporabe / AGB",
-      "dashboardOverview": "Pregled CRM na nadzorni plošči",
-      "dashboardOverviewHint": "Skrij ploščice pregleda CRM na skrbniški nadzorni plošči. Privzeto so prikazane vse; odstranite kljukico, da jih skrijete.",
       "documents": "Dokumenti stranke",
       "documentsHint": "Dokumenti, izmenjani s strankami v njihovem portalu. Dokumenti, ki jih naložijo stranke, jim niso na voljo, dokler jih ne pregledate."
     },
@@ -9602,18 +9652,6 @@
       "label": "Oblika številke pogodbe",
       "help": "Podprti žetoni: {YEAR}, {MONTH}, {SEQ:04d}. Primer: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
     },
-    "crm_overview_show_revenue": {
-      "label": "Ploščice prihodkov (30 / 90 / 365 dni)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Ploščica odprtih plačil"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Tok ponudb (po stanju)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Tok računov (po stanju)"
-    },
     "crm_contracts_notify_each_signature": {
       "label": "Pošlji mi e-pošto vsakič, ko nekdo podpiše (ne šele, ko podpišejo vsi)"
     },
@@ -9694,7 +9732,9 @@
       "updating": "Posodabljanje skupnega zneska…",
       "totalChanged": "Skupni znesek je zdaj {{total}}. Preverite ga in ponudbo znova sprejmite.",
       "locked": "Dodatki so bili potrjeni ob sprejemu ponudbe. Za spremenjeno ponudbo se obrnite na nas.",
-      "changeUntil": "Dodatke lahko spremenite do {{time}}. Za potrditev spremembe ponudbo znova sprejmite."
+      "changeUntil": "Dodatke lahko spremenite do {{time}}. Potrditev spremembe ustvari novo revizijo in zapre to povezavo.",
+      "revisionSaved": "Vaš posodobljen izbor dodatkov je bil shranjen kot revizija #{{number}}. Ta povezava je zdaj zaprta; vašo posodobljeno ponudbo smo zabeležili in vam po e-pošti poslali kopijo.",
+      "openRevision": "Odpri revizijo #{{number}}"
     },
     "message": {
       "label": "Vaše sporočilo za nas (neobvezno)",
@@ -10074,7 +10114,6 @@
       "inactive": "Neaktivno",
       "delete": "Izbriši",
       "deleteConfirm": "Izbrišem ta sklop?",
-      "save": "Shrani",
       "noTranslation": "Prevoda še ni",
       "createdToast": "Sklop ustvarjen.",
       "createError": "Ustvarjanje ni uspelo",
@@ -10109,7 +10148,10 @@
         "nda_mutual": "Zaupnost (vzajemna)",
         "closing_jurisdiction_ch": "Končne določbe (švicarsko pravo)",
         "closing_jurisdiction_de": "Končne določbe (nemško pravo)"
-      }
+      },
+      "readOnly": "Te bloke lahko vidite, ne morete pa jih spreminjati.",
+      "incomplete": "Blok potrebuje ime in angleško besedilo",
+      "deletedElsewhere": "Ta blok je bil izbrisan drugje. Ob shranjevanju bo znova ustvarjen kot nov blok; če spremembe zavržete, se besedilo izgubi."
     },
     "templates": {
       "title": "Predloge pogodb",
@@ -10775,10 +10817,10 @@
     "title": "Pregled CRM",
     "loadError": "Statistike CRM ni bilo mogoče naložiti. Preverite, ali imate dovoljenje bills.view ali quotes.view in ali je backend posodobljen na najnovejšo različico.",
     "revenue": {
-      "month": "Prihodki · zadnjih 30 dni",
-      "quarter": "Prihodki · zadnjih 90 dni",
-      "yearCalendar": "Prihodki · letos",
-      "year": "Prihodki · zadnjih 365 dni",
+      "month": "Plačani prihodki · zadnjih 30 dni",
+      "quarter": "Plačani prihodki · zadnjih 90 dni",
+      "yearCalendar": "Plačani prihodki · letos",
+      "year": "Plačani prihodki · zadnjih 365 dni",
       "toggleHint": "Tapnite za spremembo obdobja"
     },
     "outstanding": "Neplačane obveznosti",
@@ -11418,5 +11460,148 @@
     },
     "featureTitle": "Licence za uporabo slik",
     "featureDescription": "Omogočite poslovnim strankam, da iz galerij zahtevajo prilagojene licence za uporabo slik, pripravite ponudbe, zamrznite pogoje in ponudite PDF-potrdila."
+  },
+  "adminLayout": {
+    "customize": "Prilagodi",
+    "title": "Prilagodi meni in nadzorno ploščo",
+    "subtitle": "Na vrh postavite, kar najpogosteje uporabljate, in skrijte, česar ne potrebujete.",
+    "scope": "Katera razporeditev",
+    "scopeOwn": "Moja razporeditev",
+    "scopeOwnHint": "Vidite jo samo vi.",
+    "scopeDefault": "Privzeto za vse",
+    "scopeDefaultHint": "Za vsakega skrbnika brez lastne razporeditve.",
+    "ownWins": "Imate lastno razporeditev, zato se spremembe tukaj ne pokažejo v vašem meniju ali na vaši nadzorni plošči.",
+    "menuTab": "Meni",
+    "reset": "Ponastavi na privzeto",
+    "resetOwnConfirm": "Vaš meni in nadzorna plošča se vrneta na privzeto. Vaša lastna razporeditev se izbriše.",
+    "resetDefaultConfirm": "Privzeti meni in nadzorna plošča se vrneta v izvorno stanje PicPeak. Skrbniki z lastno razporeditvijo jo obdržijo.",
+    "resetDone": "Razporeditev ponastavljena",
+    "saved": "Razporeditev shranjena",
+    "saveFailed": "Razporeditve ni bilo mogoče shraniti",
+    "mainMenu": "Glavni meni",
+    "mainMenuHint": "Povlecite za razvrščanje, z očesom skrijte. Skrita stran se še vedno odpre iz iskanja in prek povezav.",
+    "sections": "Strani v posameznem razdelku",
+    "sectionsHint": "Razdelek se odpre na najvišji strani. Pripnite stran, da jo imate tudi v glavnem meniju.",
+    "sectionEmpty": "Ni prikazano: vse strani so skrite",
+    "alwaysShown": "Vedno prikazano",
+    "show": "Prikaži",
+    "hide": "Skrij",
+    "showItem": "Prikaži »{{name}}«",
+    "pin": "Pripni v glavni meni",
+    "unpin": "Odstrani iz glavnega menija",
+    "pinItem": "Pripni »{{name}}« v glavni meni",
+    "library": "Dodaj elemente",
+    "libraryEmpty": "Vse, kar lahko uporabljate, je na vaši nadzorni plošči. Odstranjeni elementi se hranijo tukaj.",
+    "addItem": "Dodaj »{{name}}« na nadzorno ploščo",
+    "remove": "Odstrani z nadzorne plošče",
+    "removeItem": "Odstrani »{{name}}« z nadzorne plošče",
+    "conditional": "Prikazano le, ko kaj čaka",
+    "dashboardEmpty": "Na vaši nadzorni plošči trenutno ni ničesar",
+    "dashboardEmptyHint": "Izberite, kaj želite videti tukaj.",
+    "dnd": {
+      "picked": "»{{name}}« izbran, položaj {{position}} od {{total}}.",
+      "over": "»{{name}}« nad položajem {{position}} od {{total}}.",
+      "dropped": "»{{name}}« spuščen na položaj {{position}} od {{total}}.",
+      "cancelled": "Premik preklican, »{{name}}« je spet na svojem mestu."
+    }
+  },
+  "statistics": {
+    "title": "Statistika",
+    "intro": "Prihodki, stroški in dobiček po mesecih in letih. Računi se štejejo na datum izdaje, brez DDV. Okvirne vrednosti, ne davčni dokument.",
+    "tab": {
+      "year": "Leto",
+      "years": "Vsa leta",
+      "goals": "Cilji"
+    },
+    "previousYear": "Prejšnje leto",
+    "nextYear": "Naslednje leto",
+    "currency": "Valuta",
+    "revenue": "Prihodki",
+    "skontoHint": "Popusti za predčasno plačilo niso odšteti, enako kot v davčnem poročilu.",
+    "costs": "Stroški",
+    "profit": "Dobiček",
+    "total": "Skupaj",
+    "month": "Mesec",
+    "year": "Leto",
+    "compare": "{{change}} v primerjavi z {{year}}",
+    "empty": "V letu {{year}} še ni prihodkov ali stroškov.",
+    "emptyYears": "Prihodkov ali stroškov še ni.",
+    "loadFailed": "Statistike ni bilo mogoče naložiti.",
+    "completeViewRequired": "Statistika zajema ves studio. Vaš račun vidi samo svoje dokumente, zato vam ni na voljo. Obrnite se na super skrbnika.",
+    "openDeposits": "Prejeti polozi, še brez računa: {{amount}}. Štejejo, ko so na računu.",
+    "pendingRebill": "Stroški, ki jih je še treba zaračunati strankam: {{amount}}",
+    "chfExpenses": "Lastni stroški se vodijo v CHF in niso del zneskov v {{currency}}.",
+    "source": {
+      "services": "Storitve",
+      "prints": "Prodaja odtisov",
+      "photoSales": "Prodaja fotografij s kartico (bruto)",
+      "rebillMarkup": "Pribitek na prenesene stroške",
+      "rebilledCosts": "Preneseni stroški",
+      "incoming": "Prejeti računi",
+      "expenses": "Lastni stroški"
+    },
+    "chart": {
+      "revenue": "Prihodki po mesecih",
+      "revenueHint": "Preneseni stroški se ne štejejo v cilj.",
+      "profit": "Stroški in dobiček po mesecih",
+      "revenueYear": "Cilj prihodkov skozi leto",
+      "profitYear": "Cilj dobička skozi leto",
+      "revenuePerYear": "Prihodki po letih",
+      "profitPerYear": "Stroški in dobiček po letih"
+    },
+    "goal": {
+      "revenue": "Cilj prihodkov",
+      "profit": "Cilj dobička",
+      "of": "od {{goal}}",
+      "reached": "Letni cilj dosežen",
+      "monthTarget": "Cilj ta mesec",
+      "monthActual": "Doslej ta mesec",
+      "monthMissing": "Še manjka ta mesec",
+      "catchUp": "Potrebno ta mesec za nadoknaditev",
+      "target": "Mesečni cilj",
+      "profitTarget": "Mesečni cilj dobička",
+      "plan": "Načrt",
+      "actual": "Doseženo doslej",
+      "ahead": "Prejšnji meseci so bili pred načrtom, zato manjka manj, kot kaže samo ta mesec.",
+      "otherCurrency": "Cilj za {{year}} je določen v {{currency}} in tukaj ni prikazan."
+    },
+    "goals": {
+      "title": "Cilji za {{year}}",
+      "hint": "Cilj se porazdeli na mesece, ko delate. Polje pustite prazno, če cilja ne želite.",
+      "revenueHint": "Stroški, ki jih prenesete na stranko, se ne štejejo, le vaš pribitek.",
+      "profitHint": "Prihodki minus vsi zabeleženi stroški.",
+      "saved": "Cilji shranjeni.",
+      "saveFailed": "Ciljev ni bilo mogoče shraniti.",
+      "readOnly": "Cilje lahko vidite, vaša vloga pa jih ne more spreminjati.",
+      "currencyChanged": "Cilji so bili določeni v {{old}} ({{amounts}}). Vnesite jih znova v {{currency}}; do takrat ni cilja ne opomnika."
+    },
+    "holidays": {
+      "title": "Dopust",
+      "hint": "Prosti dnevi znižajo cilj svojega meseca, drugi meseci prevzamejo nekaj več. Povsem prost mesec nima cilja.",
+      "from": "Prvi dan",
+      "to": "Zadnji dan",
+      "label": "Ime (neobvezno)",
+      "outside": "Ni v letu {{year}}",
+      "order": "Konča se pred začetkom",
+      "remove": "Odstrani dopust",
+      "add": "Dodaj dopust",
+      "addMonth": "Dodaj cel mesec…",
+      "days": "Prosti dnevi: {{days}}",
+      "missing": "Vnesite prvi in zadnji dan vsakega dopusta."
+    },
+    "reminder": {
+      "title": "Opomnik",
+      "enable": "Pošlji e-pošto teden dni pred koncem meseca, če še kaj manjka",
+      "hint": "Največ eno sporočilo na mesec in nobeno, če ste na dobri poti. Prejmejo ga lahko samo super skrbniki, ker prikazuje podatke celotnega studia.",
+      "recipients": "Pošlji na",
+      "recipientMissing": "Izberite, kdo prejme opomnik."
+    },
+    "dashboard": {
+      "title": "Ta mesec",
+      "open": "Odpri statistiko"
+    },
+    "previousRevenue": "Prihodki {{year}}",
+    "compareMonths": "{{months}}: {{change}} v primerjavi z {{year}}",
+    "otherCurrencies": "Samo zneski v {{currency}}. Obstajajo tudi prihodki v {{others}}: valuto izberite zgoraj."
   }
 }

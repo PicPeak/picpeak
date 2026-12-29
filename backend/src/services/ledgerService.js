@@ -24,6 +24,7 @@ const { ensureInt } = require('../utils/numericHelpers');
 const { neutralizeSpreadsheetFormula } = require('../utils/spreadsheetSafe');
 const { auditedDelete, auditedInsert, auditedUpdate } = require('./accountingHistory');
 const { orPaidAwaitingDelivery } = require('./invoice/helpers');
+const { whereExpenseDate } = require('../utils/expenseDate');
 
 const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'];
 const VAT_DIRECTIONS = ['output', 'input'];
@@ -425,13 +426,13 @@ async function buildPostings({ from, to, currency } = {}) {
     const expenses = await db('expenses')
       .leftJoin('events', 'expenses.event_id', 'events.id')
       .leftJoin('expense_categories', 'expenses.category_id', 'expense_categories.id')
-      .whereRaw('expenses.created_at >= ? AND expenses.created_at < ?', [from, beforeEnd])
+      .modify(whereExpenseDate, from, to, beforeEnd)
       .whereNot('expenses.status', 'declined')
       .whereNotIn('expenses.disposition', ['duplikat', 'abgelehnt'])
       .modify((q) => { if (cur !== 'CHF') q.where('expenses.original_currency', cur); })
       .orderBy('expenses.created_at', 'asc')
       .select(
-        'expenses.id', 'expenses.created_at', 'expenses.kind', 'expenses.supplier_name', 'expenses.description',
+        'expenses.id', 'expenses.expense_date', 'expenses.created_at', 'expenses.kind', 'expenses.supplier_name', 'expenses.description',
         'expenses.tax_treatment', 'expenses.event_id',
         'expenses.original_amount_minor', 'expenses.chf_amount_minor',
         'expenses.net_amount_minor', 'expenses.vat_amount_minor', 'expenses.gross_amount_minor',
@@ -449,7 +450,7 @@ async function buildPostings({ from, to, currency } = {}) {
       const base = isChf ? ensureInt(e.chf_amount_minor) : ensureInt(e.original_amount_minor);
       const gross = ensureInt(e.gross_amount_minor) || ((ensureInt(e.net_amount_minor) || ensureInt(e.vat_amount_minor)) ? ensureInt(e.net_amount_minor) + ensureInt(e.vat_amount_minor) : base);
       postings.push({
-        date: e.created_at,
+        date: e.expense_date || e.created_at,
         docNumber: `EXP-${e.id}`,
         description: e.description || e.supplier_name || `Expense #${e.id}`,
         debitAccount: acctNumber, debitName: nameOf(acctNumber),

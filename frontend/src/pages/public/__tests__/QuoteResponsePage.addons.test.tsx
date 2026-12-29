@@ -165,6 +165,37 @@ it('lets the customer change the add-ons after accepting while the window is ope
   expect(respond.mock.calls[0][2]).not.toHaveProperty('customerMessage');
 });
 
+it('shows revision confirmation banner instead of refetching when response creates an add-on revision', async () => {
+  get.mockResolvedValue({
+    quote: {
+      ...quote, status: 'accepted', canRespond: true, selectionLocked: false,
+      respondedAt: '2026-09-01T10:00:00Z', responseLockedAt: '2026-09-01T10:15:00Z',
+    },
+  });
+  respond.mockResolvedValue({
+    status: 'accepted',
+    lockedAt: '2026-09-01T10:15:00Z',
+    revisionQuoteId: 42,
+    revisionNumber: 2,
+  });
+  const user = userEvent.setup();
+  renderPage();
+
+  await screen.findByText('Album');
+  await waitFor(() => expect(totals).toHaveBeenCalledWith('abc', [3], null));
+  await user.click(addOnButtons()[0]);
+  await waitFor(() => expect(totals).toHaveBeenCalledWith('abc', [2, 3], null));
+
+  const accept = screen.getByRole('button', { name: /^accept/i });
+  await waitFor(() => expect(accept).toBeEnabled());
+  await user.click(accept);
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Your updated add-on selection has been saved as revision #2.');
+  expect(get).toHaveBeenCalledTimes(1);
+  // Once superseded by the revision, add-on toggle buttons are no longer interactive.
+  expect(screen.queryByRole('button', { name: /^(Book|Remove booking)$/ })).toBeNull();
+});
+
 it('shows the final choice read-only once the window has closed', async () => {
   get.mockResolvedValue({
     quote: {

@@ -65,6 +65,10 @@ const KNOWN_FLAGS = [
   // Independent of `bills`; forced off when the `accounting` master is off
   // (see applyDependencyRules below).
   'taxReport',
+  // Statistics and yearly goals (migration 418), an Accounting sub-feature.
+  // Strictly opt-in: while off, /admin/statistics answers 403 and no goal
+  // reminder is sent.
+  'financialStatistics',
   // Hours logging (migration 129). Master switch for the per-customer
   // Hours card + the auto-append into monthly draft / "Bill these
   // hours" flow. Independent of `bills` because hours are an INPUT to
@@ -191,6 +195,7 @@ const DEFAULT_FLAGS = {
   userManagement: true,
   clients: false,
   taxReport: false,
+  financialStatistics: false,
   hoursLogging: false,
   contracts: false,
   accounting: false,
@@ -259,6 +264,7 @@ function applyDependencyRules(flags) {
   // into the Accounting section (its own master gate).
   if (out.accounting === false) {
     out.taxReport = false;
+    out.financialStatistics = false;
     out.incomingInvoices = false;
     out.expenses = false;
   }

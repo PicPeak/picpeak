@@ -1056,7 +1056,15 @@ async function generateThumbnail(imagePath, options = {}) {
       });
     }
 
-    const buffer = await sharpInstance.toBuffer();
+    let buffer;
+    let fusedThumbHash;
+    if (options.meta) {
+      const rendered = await sharpInstance.toBuffer({ resolveWithObject: true, includeThumbHash: true });
+      buffer = Buffer.isBuffer(rendered) ? rendered : rendered?.data;
+      fusedThumbHash = rendered && typeof rendered === 'object' ? rendered.thumbHash : undefined;
+    } else {
+      buffer = await sharpInstance.toBuffer();
+    }
     if (!buffer || buffer.length === 0) {
       throw new Error('Generated thumbnail is empty');
     }
@@ -1066,7 +1074,13 @@ async function generateThumbnail(imagePath, options = {}) {
 
     await publishDerivative(() => storage.put(thumbnailRelKey, buffer, { contentType: contentTypeFor(settings.format) }), thumbnailRelKey);
     // Tile placeholder (issue 1733): for a caller that writes the photo row.
-    if (options.meta) options.meta.thumbHash = await require('./thumbHash').computeThumbHash(buffer);
+    // Computed inside the isolated worker in the same pass above; falls back
+    // only if a test replaces isolatedSharp with plain sharp.
+    if (options.meta) {
+      options.meta.thumbHash = fusedThumbHash !== undefined
+        ? fusedThumbHash
+        : await require('./thumbHash').computeThumbHash(buffer);
+    }
 
     return thumbnailRelKey;
   } catch (error) {

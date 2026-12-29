@@ -114,6 +114,8 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
   );
   // Optional message to the business, sent with the acceptance (#1451).
   const [message, setMessage] = useState('');
+  // Set when changing add-ons after acceptance creates a new quote revision.
+  const [savedRevision, setSavedRevision] = useState<{ number: number; token?: string | null } | null>(null);
   // Apply dark mode per the branding settings (forced dark/light)
   // or fall back to the OS preference. Without this the public
   // quote page renders in light mode regardless of admin settings.
@@ -191,7 +193,8 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
     !!adapter.totals &&
     (offeredAddOns.length > 0 || hasConfigurations) &&
     q.canRespond &&
-    !q.selectionLocked;
+    !q.selectionLocked &&
+    savedRevision == null;
   const selectionKey = JSON.stringify({
     selected: selection || [],
     configurations,
@@ -223,7 +226,7 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
       setError(null);
       const customerMessage = message.trim();
       try {
-        await adapter.respond(action, {
+        const res = (await adapter.respond(action, {
           tosAccepted,
           // Booking sends the choice and its total. Where booking isn't offered
           // (the portal), the quote is accepted as it stands — with the total
@@ -242,9 +245,18 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
           ...(action === 'accept' && customerMessage
             ? { customerMessage }
             : {}),
-        });
+        })) as { revisionNumber?: number; revisionToken?: string } | undefined;
         // The sent message is shown back from the server ("Your message").
         if (action === 'accept') setMessage('');
+        if (res && typeof res.revisionNumber === 'number') {
+          // The old token is now superseded; show confirmation (with a link to
+          // the fresh revision token) instead of refetching into 410.
+          setSavedRevision({
+            number: res.revisionNumber,
+            token: res.revisionToken || null,
+          });
+          return;
+        }
         await refetch();
       } catch (err: any) {
         const code = err?.response?.data?.code;
@@ -407,17 +419,19 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
       ? fmtTime(quote.responseLockedAt)
       : null;
 
-  // While the customer chooses, lines and totals follow the server's numbers
-  // for the current choice; otherwise they are the stored ones.
+  // While the customer chooses — or right after saving a new revision before
+  // leaving this superseded link — lines and totals follow the server's numbers
+  // for the customer's choice; otherwise they are the stored ones.
+  const useClientChoice = canChoose || savedRevision != null;
   const chosenSet = new Set(selection || []);
   const isChosen = (position: number, selectedFlag?: boolean) =>
-    canChoose ? chosenSet.has(position) : selectedFlag !== false;
+    useClientChoice ? chosenSet.has(position) : selectedFlag !== false;
   const lineTotalOverrides = new Map<number, number>(
-    canChoose && shownTotals
+    useClientChoice && shownTotals
       ? shownTotals.lines.map((l) => [l.position, l.lineTotalMinor])
       : [],
   );
-  const shown = canChoose && shownTotals ? shownTotals : quote;
+  const shown = useClientChoice && shownTotals ? shownTotals : quote;
   const toggleAddOn = (position: number, on: boolean) => {
     setError(null);
     setSelection((prev) => {
@@ -508,7 +522,7 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
               {changeAddOnsUntil
                 ? t(
                     'quoteResponse.addons.changeUntil',
-                    'You can change your add-ons until {{time}}. Accept again to confirm a change.',
+                    'You can change your add-ons until {{time}}. Confirming a change creates a new revision and closes this link.',
                     { time: changeAddOnsUntil },
                   )
                 : t(
@@ -819,7 +833,34 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
                 </p>
               </div>
             )}
-            {locked ? (
+            {savedRevision != null ? (
+              <div
+                role="status"
+                className="rounded-md border border-success-line bg-success-soft p-4 text-sm text-success-text max-w-prose mx-auto space-y-2"
+              >
+                <p>
+                  {t(
+                    'quoteResponse.addons.revisionSaved',
+                    'Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote and emailed you a copy.',
+                    { number: savedRevision.number },
+                  )}
+                </p>
+                {savedRevision.token && (
+                  <p>
+                    <a
+                      href={`/quote/${savedRevision.token}`}
+                      className="font-medium underline"
+                    >
+                      {t(
+                        'quoteResponse.addons.openRevision',
+                        'Open revision #{{number}}',
+                        { number: savedRevision.number },
+                      )}
+                    </a>
+                  </p>
+                )}
+              </div>
+            ) : locked ? (
               <p className="text-sm text-muted-theme">
                 {responseStatus === 'accepted'
                   ? t(

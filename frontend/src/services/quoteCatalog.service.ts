@@ -27,6 +27,8 @@ export interface QuotePackage {
   name: string;
   description: string | null;
   currency: string;
+  pricingMode?: 'sum' | 'fixed';
+  fixedPriceMinor?: number | null;
   displayOrder: number;
   isActive: boolean;
   items: QuotePackageItem[];
@@ -175,6 +177,14 @@ export interface TemplateDraft {
   vatCode: string | null;
 }
 
+export interface QuoteTemplateSummary {
+  estimatedTotalMinor: number | null;
+  hasRateBasedItems: boolean;
+  hasAddOns: boolean;
+  hasPromotions: boolean;
+  contentItems: string[];
+}
+
 export interface QuoteTemplate {
   id: number;
   name: string;
@@ -186,6 +196,7 @@ export interface QuoteTemplate {
   currentVersion: number | null;
   /** The contract template a contract from such a quote starts from; null = the default. */
   defaultContractTemplateId?: number | null;
+  summary?: QuoteTemplateSummary | null;
   draft: TemplateDraft;
   createdAt: string;
   updatedAt: string;
@@ -232,6 +243,9 @@ export const quoteCatalogService = {
   async archivePackage(id: number): Promise<void> {
     await api.delete(`/admin/quote-catalog/packages/${id}`);
   },
+  async reorderPackages(ids: number[]): Promise<void> {
+    await api.post('/admin/quote-catalog/packages/reorder', { ids });
+  },
 
   // ---- pricing factors (#2440) ----------------------------------------
   async listFactors(): Promise<PricingFactor[]> {
@@ -248,6 +262,9 @@ export const quoteCatalogService = {
   },
   async archiveFactor(id: number): Promise<void> {
     await api.delete(`/admin/quote-catalog/factors/${id}`);
+  },
+  async reorderFactors(ids: number[]): Promise<void> {
+    await api.post('/admin/quote-catalog/factors/reorder', { ids });
   },
   async priceWithFactors(payload: {
     presetId: number; values: Record<string, FactorValue>; customerId?: number | null; quantity?: number | null; language?: string;
@@ -272,6 +289,9 @@ export const quoteCatalogService = {
   async archivePromotion(id: number): Promise<void> {
     await api.delete(`/admin/quote-catalog/promotions/${id}`);
   },
+  async reorderPromotions(ids: number[]): Promise<void> {
+    await api.post('/admin/quote-catalog/promotions/reorder', { ids });
+  },
 
   // ---- text blocks ----------------------------------------------------
   async listTextBlocks(opts: { activeOnly?: boolean; kind?: TextBlockKind } = {}): Promise<QuoteTextBlock[]> {
@@ -292,11 +312,35 @@ export const quoteCatalogService = {
   async archiveTextBlock(id: number): Promise<void> {
     await api.delete(`/admin/quote-catalog/text-blocks/${id}`);
   },
+  async reorderTextBlocks(ids: number[]): Promise<void> {
+    await api.post('/admin/quote-catalog/text-blocks/reorder', { ids });
+  },
 
   // ---- templates ------------------------------------------------------
-  async listTemplates(opts: { publishedOnly?: boolean } = {}): Promise<QuoteTemplate[]> {
-    const { data } = await api.get('/admin/quote-catalog/templates', { params: opts.publishedOnly ? { publishedOnly: 'true' } : undefined });
+  async listTemplates(opts: {
+    publishedOnly?: boolean;
+    eventType?: string;
+    minPriceMinor?: number;
+    maxPriceMinor?: number;
+    contains?: string;
+  } = {}): Promise<QuoteTemplate[]> {
+    const params: Record<string, string> = {};
+    if (opts.publishedOnly) params.publishedOnly = 'true';
+    if (opts.eventType) params.eventType = opts.eventType;
+    if (opts.minPriceMinor != null) params.minPriceMinor = String(opts.minPriceMinor);
+    if (opts.maxPriceMinor != null) params.maxPriceMinor = String(opts.maxPriceMinor);
+    if (opts.contains) params.contains = opts.contains;
+    const { data } = await api.get('/admin/quote-catalog/templates', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    });
     return unwrap<{ templates: QuoteTemplate[] }>(data).templates;
+  },
+  async previewTemplatePdf(
+    id: number,
+    payload?: { language?: string | null; currency?: string | null; eventType?: string | null; draft?: TemplateDraft },
+  ): Promise<Blob> {
+    const res = await api.post(`/admin/quote-catalog/templates/${id}/preview`, payload || {}, { responseType: 'blob' });
+    return res.data;
   },
   async getTemplate(id: number): Promise<TemplateResponse> {
     const { data } = await api.get(`/admin/quote-catalog/templates/${id}`);

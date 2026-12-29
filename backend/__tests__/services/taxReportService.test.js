@@ -39,6 +39,7 @@ function makeChain(initialRows) {
     whereNotIn: jest.fn(function () { return this; }),
     whereBetween: jest.fn(function () { return this; }),
     whereRaw: jest.fn(function () { return this; }),
+    modify: jest.fn(function () { return this; }),
     orderBy: jest.fn(function () { return this; }),
     orderByRaw: jest.fn(function () { return this; }),
     select: jest.fn(function () { return Promise.resolve(this._rows); }),
@@ -54,6 +55,8 @@ const mockDbFn = jest.fn((tableName) => {
   // Cost side (#4): incoming invoices + internal expenses.
   if (tableName === 'inbound_documents') return makeChain(inboundRowsForRun);
   if (tableName === 'expenses') return makeChain(expenseRowsForRun);
+  // Card photo sales have their own query; none here.
+  if (tableName === 'photo_purchase_orders') return makeChain([]);
   // `invoices` is queried for the main listing (call 1) and, when there
   // are cancelled rows, the replacements lookup (call 2).
   callCount += 1;

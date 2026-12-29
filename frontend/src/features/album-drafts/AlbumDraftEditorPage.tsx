@@ -10,19 +10,21 @@ import {
   CheckCircle2,
   History,
   RefreshCw,
-  Save,
   Send,
   Star,
   X,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { Badge, Button, Card, Loading, Notice } from '../../components/common';
+import { Badge, Button, Card, Loading, Notice, useConfirm } from '../../components/common';
 import { AdminAuthenticatedImage } from '../../components/admin/AdminAuthenticatedImage';
+import { SettingsSaveBar } from '../../components/admin/SettingsSaveBar';
+import { useUnsavedChanges } from '../../contexts/UnsavedChangesContext';
 import { usePermission } from '../../hooks/usePermission';
 import { reorderSpreads, replaceSlotPhoto, swapSlots } from './editing';
 import { FORMAT_PRESETS, rectToPercentStyle } from './layoutGeometry';
 import {
   albumDraftsApi,
+  type AlbumDraftDetailResponse,
   type AlbumDraftFormatShape,
   type AlbumDraftSpread,
 } from './model';
@@ -100,23 +102,51 @@ export const AlbumDraftEditorPage: React.FC = () => {
   }, [data, currentRev, dirty, rulesDirty]);
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ['admin-album-draft', eventId, draftId] });
     void qc.invalidateQueries({ queryKey: ['admin-album-drafts', eventId] });
+    return qc.invalidateQueries({ queryKey: ['admin-album-draft', eventId, draftId] });
+  };
+
+  // Clean again: the effect above puts the saved revision back.
+  const discardSpreads = () => { setDirty(false); setReplaceSlotIdx(null); };
+  // Must-use / excluded photos save with "Queue new revision", not with the
+  // bar, but leaving the page loses them just the same.
+  useUnsavedChanges(rulesDirty, () => { lastDraftVersionRef.current = null; setRulesDirty(false); });
+
+  const spreadsRef = useRef(spreads);
+  spreadsRef.current = spreads;
+
+  const confirm = useConfirm();
+  // Another revision takes the place of the one on screen, edits included.
+  const replaceRevision = async (run: () => void) => {
+    if (dirty && !(await confirm({
+      title: t('settings.saveBar.leaveTitle', 'Discard unsaved changes?'),
+      message: t('customers.detail.unsavedDiscarded', 'Your unsaved changes on this page will be discarded.'),
+      confirmLabel: t('common.discard', 'Discard'),
+      variant: 'warning',
+    }))) return;
+    run();
   };
 
   const saveMutation = useMutation({
-    mutationFn: () => albumDraftsApi.saveRevision(eventId, draftId!, {
+    mutationFn: (sent: AlbumDraftSpread[]) => albumDraftsApi.saveRevision(eventId, draftId!, {
       expectedRevisionNumber: currentRev?.revisionNumber ?? 0,
       mutationId: uuidFallback(),
-      spreads,
+      spreads: sent,
       coverPhotoId: currentRev?.coverPhotoId ?? null,
       coverCrop: currentRev?.coverCrop,
       formatSpec: currentRev?.formatSpec,
     }),
-    onSuccess: (res) => {
-      setDirty(false);
+    onSuccess: (res, sent) => {
       toast.success(t('albumDrafts.savedRevision', 'Saved as revision #{{num}}', { num: res.revision.revisionNumber }));
-      invalidate();
+      // The saved revision at once, so that the page is clean without waiting
+      // for the refetch; not clean if the spreads were edited on meanwhile.
+      qc.setQueryData<AlbumDraftDetailResponse>(['admin-album-draft', eventId, draftId], (old) => old && ({
+        ...old,
+        draft: { ...old.draft, currentRevisionId: res.revision.id },
+        currentRevision: res.revision,
+      }));
+      if (spreadsRef.current === sent) setDirty(false);
+      void invalidate();
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.error || err?.message || t('albumDrafts.saveFailed', 'Could not save revision'));
@@ -251,11 +281,6 @@ export const AlbumDraftEditorPage: React.FC = () => {
             <Button size="sm" variant="outline" aria-expanded={showRegenerate} leftIcon={<RefreshCw className="w-4 h-4" aria-hidden="true" />} onClick={() => setShowRegenerate((v) => !v)}>
               {t('albumDrafts.regenerateButton', 'Regenerate')}
             </Button>
-            {dirty && (
-              <Button size="sm" leftIcon={<Save className="w-4 h-4" />} isLoading={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
-                {t('albumDrafts.saveEdit', 'Save revision')}
-              </Button>
-            )}
             {currentRev && !dirty && !isCurrentPublished && (
               <Button
                 size="sm"
@@ -347,7 +372,7 @@ export const AlbumDraftEditorPage: React.FC = () => {
                 ))}
               </select>
             </label>
-            <Button size="sm" isLoading={regenMutation.isPending} onClick={() => regenMutation.mutate()}>
+            <Button size="sm" isLoading={regenMutation.isPending} onClick={() => { void replaceRevision(() => regenMutation.mutate()); }}>
               {t('albumDrafts.queueRegen', 'Queue new revision')}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setShowRegenerate(false)}>
@@ -378,7 +403,7 @@ export const AlbumDraftEditorPage: React.FC = () => {
                   {rev.hasApproval && <Badge tone="success">{t('albumDrafts.revApproved', 'Has approval')}</Badge>}
                 </div>
                 {canEdit && !rev.isCurrent && (
-                  <Button size="sm" variant="outline" onClick={() => activateMutation.mutate(rev.id)}>
+                  <Button size="sm" variant="outline" onClick={() => { void replaceRevision(() => activateMutation.mutate(rev.id)); }}>
                     {t('albumDrafts.restoreRevision', 'Switch to this revision')}
                   </Button>
                 )}
@@ -405,7 +430,7 @@ export const AlbumDraftEditorPage: React.FC = () => {
                         aria-label={t('albumDrafts.reflowTo', 'Reflow to {{label}}', { label: p.label })}
                         aria-pressed={active}
                         disabled={reflowMutation.isPending}
-                        onClick={() => reflowMutation.mutate(p.shape)}
+                        onClick={() => { void replaceRevision(() => reflowMutation.mutate(p.shape)); }}
                         className={`min-h-[28px] min-w-[28px] text-xs px-2 py-0.5 rounded border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${
                           active
                             ? 'border-accent text-accent font-medium'
@@ -685,6 +710,16 @@ export const AlbumDraftEditorPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {canEdit && (
+        <SettingsSaveBar
+          isDirty={dirty}
+          isSaving={saveMutation.isPending}
+          onSave={() => saveMutation.mutate(spreads)}
+          onDiscard={discardSpreads}
+          saveLabel={t('albumDrafts.saveEdit', 'Save revision')}
+        />
       )}
     </div>
   );

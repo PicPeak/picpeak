@@ -100,30 +100,35 @@ const CRM_EMAIL_TEMPLATES = {
       body_text: 'Angebot {{quote_number}} von {{customer_email}} abgelehnt. Öffnen: {{admin_dashboard_url}}',
     },
   },
-  // #1451: sent to the customer whenever the business changes the add-ons of
-  // an accepted quote; the updated quote PDF is attached.
+  // #1451: sent to the customer whenever add-ons on an accepted quote change
+  // (customer self-service revision or studio edit); the updated PDF is attached
+  // and, when a fresh revision token was issued, the link to view it is included.
   quote_addons_updated: {
     category: 'quotes', feature_flag: 'quotes',
-    variables: ['quote_number', 'customer_name', 'event_name', 'total_amount', 'booked_list', 'removed_list', 'has_pdf'],
+    variables: ['quote_number', 'customer_name', 'event_name', 'total_amount', 'booked_list', 'removed_list', 'has_pdf', 'response_url'],
     en: {
-      subject: 'Your quote {{quote_number}} has been updated',
+      subject: 'Your updated quote {{quote_number}}',
       body_html: `<h2>Quote {{quote_number}} updated</h2>
 <p>Dear {{customer_name}},</p>
-<p>we have updated the add-ons of your accepted quote {{quote_number}}{{#if event_name}} for "{{event_name}}"{{/if}}.</p>
+<p>the add-on selection for your accepted quote {{quote_number}}{{#if event_name}} for "{{event_name}}"{{/if}} has been updated.</p>
 {{#if booked_list}}<p>Now booked: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>No longer booked: {{removed_list}}</p>{{/if}}
-<p>New total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} The updated quote is attached.{{/if}}</p>`,
-      body_text: 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nwe have updated the add-ons of your accepted quote {{quote_number}}.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}.{{#if has_pdf}} The updated quote is attached.{{/if}}',
+<p>New total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} The updated quote is attached.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">View updated quote</a></p>
+<p>Or open it in your browser:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+      body_text: 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nthe add-on selection for your accepted quote {{quote_number}} has been updated.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}.{{#if has_pdf}} The updated quote is attached.{{/if}}{{#if response_url}}\n\nView updated quote: {{response_url}}{{/if}}',
     },
     de: {
-      subject: 'Ihr Angebot {{quote_number}} wurde angepasst',
-      body_html: `<h2>Angebot {{quote_number}} angepasst</h2>
+      subject: 'Ihr aktualisiertes Angebot {{quote_number}}',
+      body_html: `<h2>Angebot {{quote_number}} aktualisiert</h2>
 <p>Sehr geehrte/r {{customer_name}},</p>
-<p>wir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}}{{#if event_name}} für "{{event_name}}"{{/if}} angepasst.</p>
+<p>die Auswahl der Zusatzleistungen für Ihr angenommenes Angebot {{quote_number}}{{#if event_name}} für "{{event_name}}"{{/if}} wurde aktualisiert.</p>
 {{#if booked_list}}<p>Neu gebucht: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Nicht mehr gebucht: {{removed_list}}</p>{{/if}}
-<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}</p>`,
-      body_text: 'Angebot {{quote_number}} angepasst\n\nSehr geehrte/r {{customer_name}},\n\nwir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}} angepasst.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}',
+<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Das aktualisierte Angebot finden Sie im Anhang.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">Aktualisiertes Angebot öffnen</a></p>
+<p>Oder öffnen Sie es im Browser:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+      body_text: 'Angebot {{quote_number}} aktualisiert\n\nSehr geehrte/r {{customer_name}},\n\ndie Auswahl der Zusatzleistungen für Ihr angenommenes Angebot {{quote_number}} wurde aktualisiert.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}.{{#if has_pdf}} Das aktualisierte Angebot finden Sie im Anhang.{{/if}}{{#if response_url}}\n\nAktualisiertes Angebot öffnen: {{response_url}}{{/if}}',
     },
   },
   invoice_sent: {
@@ -684,6 +689,31 @@ Zur Weiterleitung an das Inkasso / für die Betreibung.`,
       body_text: 'Vor einiger Zeit haben wir Sie eingeladen, ein Kundenkonto anzulegen, in dem Sie alle Ihre Eventgalerien an einem Ort einsehen können. Das Konto ist noch nicht eingerichtet.\n\nKonto einrichten: {{invite_link}}\n\nDiese Einladung ist gültig bis {{expires_at}}. Bitte verwenden Sie den Link in dieser E-Mail: Der Link aus der ersten Einladung funktioniert nicht mehr.\n\nFalls Sie diese E-Mail nicht erwartet haben, können Sie sie einfach ignorieren.{{#if business_name}}\n\n{{business_name}}{{/if}}',
     },
   },
+  // Yearly goals (migration 418): to the admins chosen under Accounting →
+  // Statistics, a week before a month ends short of its target. An amount
+  // that is not missing is empty.
+  goal_reminder: {
+    category: 'billing', feature_flag: 'financialStatistics',
+    variables: ['month_name', 'year', 'missing_revenue', 'missing_profit', 'statistics_link'],
+    en: {
+      subject: 'Your goal for {{month_name}}: what is still missing',
+      body_html: `<h2>Your goal for {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p><strong>{{missing_revenue}}</strong> of revenue is still missing in {{month_name}} to stay on track for your yearly goal.</p>{{/if}}
+{{#if missing_profit}}<p><strong>{{missing_profit}}</strong> of profit is still missing in {{month_name}} to stay on track for your yearly goal.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Based on the invoices issued, card sales and costs recorded so far. Amounts in other currencies are not included.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Open statistics</a></p>`,
+      body_text: 'Your goal for {{month_name}} {{year}}{{#if missing_revenue}}\n\n{{missing_revenue}} of revenue is still missing in {{month_name}} to stay on track for your yearly goal.{{/if}}{{#if missing_profit}}\n\n{{missing_profit}} of profit is still missing in {{month_name}} to stay on track for your yearly goal.{{/if}}\n\nBased on the invoices issued, card sales and costs recorded so far. Amounts in other currencies are not included.\n\nOpen statistics: {{statistics_link}}',
+    },
+    de: {
+      subject: 'Ihr Ziel für {{month_name}}: das fehlt noch',
+      body_html: `<h2>Ihr Ziel für {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p>Im {{month_name}} fehlen noch <strong>{{missing_revenue}}</strong> Umsatz, damit Sie für Ihr Jahresziel auf Kurs bleiben.</p>{{/if}}
+{{#if missing_profit}}<p>Im {{month_name}} fehlen noch <strong>{{missing_profit}}</strong> Gewinn, damit Sie für Ihr Jahresziel auf Kurs bleiben.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Berechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Statistik öffnen</a></p>`,
+      body_text: 'Ihr Ziel für {{month_name}} {{year}}{{#if missing_revenue}}\n\nIm {{month_name}} fehlen noch {{missing_revenue}} Umsatz, damit Sie für Ihr Jahresziel auf Kurs bleiben.{{/if}}{{#if missing_profit}}\n\nIm {{month_name}} fehlen noch {{missing_profit}} Gewinn, damit Sie für Ihr Jahresziel auf Kurs bleiben.{{/if}}\n\nBerechnet aus den bisher gestellten Rechnungen, Kartenverkäufen und erfassten Kosten. Beträge in anderen Währungen sind nicht enthalten.\n\nStatistik öffnen: {{statistics_link}}',
+    },
+  },
   // Album shipment (issue 2422): the customer of an album order, when the
   // studio records a parcel. portal_link is empty for a customer without a
   // portal login.
@@ -807,8 +837,7 @@ const PREVIOUS_DEFAULTS = {
       'body_text': 'Invoice {{invoice_number}}: {{total_amount}}, due {{due_date}}.'
     }
   },
-  // The attachment sentence was unconditional; an install that stored the
-  // first version gets the conditional one as long as nobody edited it.
+  // Previous shipped default (before response_url link and neutral confirmation wording).
   'quote_addons_updated': {
     'en': {
       'subject': 'Your quote {{quote_number}} has been updated',
@@ -817,8 +846,8 @@ const PREVIOUS_DEFAULTS = {
 <p>we have updated the add-ons of your accepted quote {{quote_number}}{{#if event_name}} for "{{event_name}}"{{/if}}.</p>
 {{#if booked_list}}<p>Now booked: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>No longer booked: {{removed_list}}</p>{{/if}}
-<p>New total: <strong>{{total_amount}}</strong>. The updated quote is attached.</p>`,
-      'body_text': 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nwe have updated the add-ons of your accepted quote {{quote_number}}.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}. The updated quote is attached.'
+<p>New total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} The updated quote is attached.{{/if}}</p>`,
+      'body_text': 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nwe have updated the add-ons of your accepted quote {{quote_number}}.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}.{{#if has_pdf}} The updated quote is attached.{{/if}}'
     },
     'de': {
       'subject': 'Ihr Angebot {{quote_number}} wurde angepasst',
@@ -827,8 +856,8 @@ const PREVIOUS_DEFAULTS = {
 <p>wir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}}{{#if event_name}} für "{{event_name}}"{{/if}} angepasst.</p>
 {{#if booked_list}}<p>Neu gebucht: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Nicht mehr gebucht: {{removed_list}}</p>{{/if}}
-<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>. Das angepasste Angebot finden Sie im Anhang.</p>`,
-      'body_text': 'Angebot {{quote_number}} angepasst\n\nSehr geehrte/r {{customer_name}},\n\nwir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}} angepasst.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}. Das angepasste Angebot finden Sie im Anhang.'
+<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}</p>`,
+      'body_text': 'Angebot {{quote_number}} angepasst\n\nSehr geehrte/r {{customer_name}},\n\nwir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}} angepasst.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}'
     }
   },
   'quote_sent': {

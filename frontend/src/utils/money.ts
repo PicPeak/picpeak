@@ -35,7 +35,7 @@ import i18next from 'i18next';
  * thousands, period decimal). Other locales fall through to their
  * canonical defaults.
  */
-function languageToLocale(language?: string): string {
+export function languageToLocale(language?: string): string {
   if (!language) return 'de-CH';
   const base = language.toLowerCase().split('-')[0];
   switch (base) {

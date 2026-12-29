@@ -17,6 +17,7 @@ import { vatCodesService } from '../../../services/vatCodes.service';
 import { sortedCountryOptions } from '../../../constants/countries';
 import { VatCodesManager } from '../../../components/admin/VatCodesManager';
 import { ChartOfAccountsManager } from '../../../components/admin/ChartOfAccountsManager';
+import { useSaveCardHost } from '../../../components/admin/saveCard';
 
 const labelCls = 'block text-sm font-medium text-body mb-1';
 
@@ -115,7 +116,12 @@ export const AccountingTab: React.FC = () => {
     kmMajor, perDiemMajor, hourlyMajor, dayMajor, requireProof, rebillAttachProof,
     rebillProofNameFormat, vatRegistered, reclaimCountries, defaultOutputVatCode, vatLabel,
   };
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(loaded);
+  const ratesDirty = JSON.stringify(draft) !== JSON.stringify(loaded);
+  // The two managers below keep and store their own mappings.
+  const vat = useSaveCardHost();
+  const chart = useSaveCardHost();
+  const [saving, setSaving] = useState(false);
+  const isDirty = ratesDirty || vat.dirty || chart.dirty;
   const discard = () => {
     setKmMajor(loaded.kmMajor);
     setPerDiemMajor(loaded.perDiemMajor);
@@ -128,6 +134,8 @@ export const AccountingTab: React.FC = () => {
     setReclaimCountries(loaded.reclaimCountries);
     setDefaultOutputVatCode(loaded.defaultOutputVatCode);
     setVatLabel(loaded.vatLabel);
+    vat.discard();
+    chart.discard();
   };
 
   const countries = sortedCountryOptions(i18n.language);
@@ -154,12 +162,27 @@ export const AccountingTab: React.FC = () => {
       });
     },
     onSuccess: () => {
-      toast.success(t('settings.accounting.savedToast', 'Accounting settings saved.'));
       qc.invalidateQueries({ queryKey: ['accounting-settings'] });
       qc.invalidateQueries({ queryKey: ['business-profile'] });
     },
     onError: (e: any) => toast.error(e?.response?.data?.error || e.message || 'Failed'),
   });
+
+  // Each part saves on its own, so one that is refused does not hold back the
+  // others; it names itself and stays unsaved. One after the other: all of
+  // them write app_settings.
+  const saveAll = async () => {
+    setSaving(true);
+    try {
+      let ok = true;
+      if (ratesDirty) ok = await save.mutateAsync().then(() => true, () => false);
+      ok = await vat.save() && ok;
+      ok = await chart.save() && ok;
+      if (ok) toast.success(t('settings.accounting.savedToast', 'Accounting settings saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (isLoading) return <Loading />;
 
@@ -264,7 +287,7 @@ export const AccountingTab: React.FC = () => {
 
       {/* VAT codes + rate→code / treatment→code maps — relocated here from the
           Chart-of-accounts page so all VAT config lives in one place. */}
-      <VatCodesManager />
+      <VatCodesManager {...vat.card} />
 
       {/* Chart of accounts (accounts + category/default-account mappings) —
           moved off the /admin/accounting section so all accounting config is
@@ -273,14 +296,15 @@ export const AccountingTab: React.FC = () => {
         <h3 className="text-sm font-semibold uppercase tracking-wider text-muted mb-3">
           {t('ledger.accounts.title', 'Chart of accounts')}
         </h3>
-        <ChartOfAccountsManager />
+        <ChartOfAccountsManager {...chart.card} />
       </div>
 
-      {/* Covers the two cards above only; the managers save on their own. */}
+      {/* Covers the mappings of both managers too; their codes and accounts
+          save in their dialogs. */}
       <SettingsSaveBar
         isDirty={isDirty}
-        isSaving={save.isPending}
-        onSave={() => save.mutate()}
+        isSaving={saving}
+        onSave={() => { void saveAll(); }}
         onDiscard={discard}
       />
     </div>

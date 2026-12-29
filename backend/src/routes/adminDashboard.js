@@ -573,7 +573,16 @@ router.get('/crm-stats', adminAuth, async (req, res) => {
     let quoteCounts = { draft: 0, sent: 0, accepted: 0, declined: 0, expired: 0, converted: 0 };
     if (canSeeQuotes) {
       try {
-        const rows = await db('quotes').select('status').count('id as count').groupBy('status');
+        const rows = await db('quotes')
+          .whereNotExists(function excludeSupersededAddOnRevisions() {
+            this.select(1)
+              .from('quotes as rev')
+              .where('rev.replaces_quote_id', db.ref('quotes.id'))
+              .andWhere('rev.revision_reason', 'add_ons');
+          })
+          .select('status')
+          .count('id as count')
+          .groupBy('status');
         for (const r of rows) {
           if (r.status in quoteCounts) quoteCounts[r.status] = Number(r.count) || 0;
         }

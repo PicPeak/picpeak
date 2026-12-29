@@ -1704,7 +1704,10 @@
       "groupsHint": "Wird geprüft, wenn dieser Schritt läuft. Braucht einen Kunden im Ablauf: Kunden-, Angebots-, Vertrags- und Rechnungs-Auslöser haben einen; bei Galerie- und Event-Auslösern ist das Ergebnis immer „nein“.",
       "whatsappTemplate": "WhatsApp-Vorlage",
       "whatsappTemplateNone": "— Vorlage wählen —",
-      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen."
+      "whatsappHint": "Geht an den Kunden des Laufs (oder das Kundenkonto des Events), nur wenn er WhatsApp-Nachrichten zugestimmt hat und eine Telefonnummer hinterlegt ist. Richten Sie die Vorlage unter Einstellungen → WhatsApp ein; sonst wird der Schritt übersprungen.",
+      "readOnly": "Sie können diesen Workflow sehen, aber nicht ändern.",
+      "textPending": "Laden Sie den Text vor dem Speichern in den Editor",
+      "textDiscard": "Ihre Änderungen am Text wurden nicht in den Editor geladen. Beim Wechsel zur Zeichenfläche gehen sie verloren."
     },
     "confirmDeleteNamed": "„{{name}}“ löschen? Laufende Durchläufe werden beendet und der Ablauf kann nicht wiederhergestellt werden.",
     "deleteAction": "Workflow löschen",
@@ -5010,6 +5013,12 @@
         "title": "Mehrere Kategorien pro Foto",
         "description": "Ein Foto kann in mehreren Kategorien sein, zum Beispiel Gruppenfotos und Party. Gäste können mehrere Kategorie-Filter wählen und sehen die Fotos, die in allen davon sind. Schalten Sie dies aus, behält jedes Foto eine Kategorie, die erste; die anderen bleiben gespeichert.",
         "requires": "Benötigt „Ordner getrennt von Kategorien“."
+      },
+      "financialStatistics": {
+        "title": "Statistik und Ziele",
+        "description": "Umsatz nach Quelle, Kosten und Gewinn pro Monat und Jahr, mit Jahreszielen, die Ihre Ferien berücksichtigen, und optionaler Erinnerungsmail. Umfasst das ganze Studio, daher sehen nur Super-Admins die Zahlen.",
+        "sidebar": "Statistik",
+        "requiresAccounting": "Bitte zuerst Buchhaltung aktivieren — die Statistik liegt im Buchhaltungsbereich."
       }
     },
     "customerSurface": {
@@ -5019,7 +5028,6 @@
       "showLogoHint": "Verwendet das oben konfigurierte Branding-Logo.",
       "showCompanyName": "Firmennamen in der Kundenkopfzeile anzeigen",
       "showCompanyNameHint": "Ausblenden, wenn Ihr Logo den Firmennamen bereits enthält.",
-      "save": "Kopfzeilen-Einstellungen speichern",
       "saved": "Branding des Kundendashboards gespeichert",
       "error": "Einstellungen konnten nicht gespeichert werden"
     },
@@ -7154,6 +7162,9 @@
       "monthly_billing_items_queued": "Monatsabrechnungsposten in Warteschlange",
       "installment_plan_updated": "Ratenplan aktualisiert",
       "expense_created": "Ausgabe erstellt",
+      "financial_goal_updated": "Ziele für {{year}} aktualisiert",
+      "goal_reminder_updated": "Einstellungen der Ziel-Erinnerung aktualisiert",
+      "goal_reminder_sent": "Ziel-Erinnerung gesendet",
       "expense_updated": "Ausgabe aktualisiert",
       "expense_paid": "Ausgabe als bezahlt markiert",
       "expense_invoiced": "Ausgabe in Rechnung gestellt",
@@ -7727,7 +7738,6 @@
       "smtpPass": "SMTP-Passwort",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Kunden-Postfach speichern",
       "savedToast": "Kunden-Postfach gespeichert.",
       "requiredFields": "Host, Port und Benutzername sind erforderlich.",
       "testOk": "Verbunden mit {{folder}} — {{messages}} Nachrichten, {{unseen}} ungelesen.",
@@ -9550,6 +9560,8 @@
       "featuresSection": "Kundenfunktionen",
       "featuresHint": "Pro-Kunde-Überschreibungen für die Kundenoberflächen-Tabs. Die globalen Schalter in Einstellungen → Kundenoberfläche sind der Master-Schalter — wenn global AUS, sieht niemand den Tab, unabhängig von der Einstellung hier. Standard ist AN, schalte einen Eintrag AUS, um diesen Tab für diesen Kunden auszublenden.",
       "passwordSection": "Kontoaktionen",
+      "statusSection": "Kontostatus",
+      "unsavedDiscarded": "Ihre ungespeicherten Änderungen auf dieser Seite gehen verloren.",
       "passwordHint": "Sendet einen einmalig nutzbaren Reset-Link (7 Tage gültig) an die E-Mail-Adresse des Kunden. Das aktuelle Passwort bleibt gültig, bis der Kunde den Link öffnet und ein neues setzt.",
       "passwordReset": {
         "button": "Passwort-Reset-E-Mail senden",
@@ -9569,7 +9581,8 @@
       "companyName": "Firmenname",
       "marketingSection": "Newsletter-Einwilligung",
       "groupsSection": "Gruppen",
-      "whatsappSection": "WhatsApp-Nachrichten"
+      "whatsappSection": "WhatsApp-Nachrichten",
+      "readOnly": "Sie können diesen Kunden sehen, aber die Angaben nicht ändern."
     },
     "billing": {
       "section": "Abrechnungsrhythmus",
@@ -9912,7 +9925,8 @@
     "subnav": {
       "incomingInvoices": "Eingangsrechnungen",
       "expenses": "Aufwände",
-      "taxReport": "Steuer"
+      "taxReport": "Steuer",
+      "statistics": "Statistik"
     },
     "taxTreatment": {
       "domestic": "Inland (mit MWST)",
@@ -10039,7 +10053,9 @@
       "proof": "Beleg",
       "proofRequired": "Ein Beleg ist erforderlich.",
       "proofExisting": "Es ist bereits ein Beleg angehängt — neuen hochladen, um ihn zu ersetzen.",
-      "viewProof": "Beleg"
+      "viewProof": "Beleg",
+      "date": "Datum",
+      "dateFallback": "Ohne Datum zählt der Aufwand am Tag der Erfassung."
     },
     "expenseKind": {
       "amount": "Betrag",
@@ -10620,8 +10636,6 @@
   },
   "ledger": {
     "intro": "Dient nur dem Treuhänder-Export — picpeak führt keine doppelte Buchhaltung. Der vorbelegte Kontenplan + die MWST-Codes folgen dem Schweizer/LI KMU-Kontenrahmen; passen Sie sie an das Setup Ihres Treuhänders an.",
-    "settingsSaved": "Zuordnungen gespeichert.",
-    "saveDefaults": "Zuordnungen speichern",
     "accountType": {
       "asset": "Aktiven",
       "liability": "Passiven",
@@ -10780,7 +10794,11 @@
     },
     "cancelledFootnote_one": "{{count}} stornierte Rechnung — Betrag nicht in den Summen enthalten (für lückenlose Nummernfolge dargestellt).",
     "cancelledFootnote_other": "{{count}} stornierte Rechnungen — Beträge nicht in den Summen enthalten (für lückenlose Nummernfolge dargestellt).",
-    "costsErrorTitle": "Kosten konnten nicht geladen werden"
+    "costsErrorTitle": "Kosten konnten nicht geladen werden",
+    "photoSales": {
+      "title": "Fotoverkäufe per Karte: {{amount}}",
+      "body": "{{orders}} Bestellung(en), brutto. Sie haben keine Rechnung und keine erfasste MWST und sind deshalb weder in den Summen hier noch im Treuhänder-Export enthalten. Klären Sie mit Ihrem Treuhänder, wie sie zu deklarieren sind."
+    }
   },
   "booking": {
     "status": {
@@ -11245,7 +11263,11 @@
         "vatCode": "Ausgangs-MwSt-Code",
         "vatCodeHint": "Nötig, wenn Bestellungen aus dem Druckverkauf oder zu Albumprodukten diese Leistung verrechnen. Angebote und Rechnungen, die Sie selbst schreiben, verwenden den MwSt-Satz des Dokuments.",
         "vatCodeMissing": "{{code}} (nicht konfiguriert)",
-        "vatCodeNone": "Keiner"
+        "vatCodeNone": "Keiner",
+        "pricingMode": "Preisgestaltung",
+        "fixedPrice": "Paketpreis",
+        "fixedPriceRequired": "Geben Sie einen nicht-negativen Paketpreis in {{currency}} ein.",
+        "fixedPriceHint": "Wird auf der Paketzeile angezeigt; enthaltene Positionen erscheinen ohne Einzelpreise."
       },
       "newPackage": "Neues Paket",
       "newPromotion": "Neue Aktion",
@@ -11253,7 +11275,7 @@
       "newTextBlock": "Neuer Textbaustein",
       "packageItem": "Leistung",
       "packageItems": "Leistungen",
-      "packagesIntro": "Ein Paket mit einer Leistung zeigt den Preis auf der Paketzeile; bei mehreren Leistungen behält jede ihren Preis und die Paketzeile zeigt die Summe.",
+      "packagesIntro": "Bündel aus Katalogleistungen. Berechnen Sie ein Paket als Summe der Positionen oder legen Sie einen festen Paketpreis fest, bei dem enthaltene Positionen ohne Einzelpreise aufgeführt werden.",
       "perDay": "pro Tag",
       "perHour": "pro Stunde",
       "placeholdersHint": "Platzhalter:",
@@ -11306,7 +11328,15 @@
       "noEndDate": "Unbegrenzt gültig",
       "validFromNoEnd": "Ab {{date}}, unbegrenzt",
       "validUntilOnly": "Bis",
-      "examplesHint": "Archivierte Einträge mit „Beispiel: …“ zeigen, wie jeder Teil funktioniert. Bearbeiten Sie einen und stellen Sie ihn wieder her, um ihn zu verwenden."
+      "examplesHint": "Archivierte Einträge mit „Beispiel: …“ zeigen, wie jeder Teil funktioniert. Bearbeiten Sie einen und stellen Sie ihn wieder her, um ihn zu verwenden.",
+      "moveUp": "{{name}} nach oben verschieben",
+      "moveDown": "{{name}} nach unten verschieben",
+      "vatCodeBadge": "MwSt.: {{code}}",
+      "pricingMode": {
+        "sum": "Summe der Positionen",
+        "fixed": "Fester Paketpreis",
+        "fixedShort": "Festpreis"
+      }
     },
     "promotions": {
       "panelHint": "Prozente gelten zuerst, dann feste Beträge – nie mehr als die Zwischensumme.",
@@ -11358,7 +11388,28 @@
       "versions": "Veröffentlichte Versionen",
       "contractTemplate": "Vertragsvorlage",
       "contractTemplateDefault": "— Die Standard-Vertragsvorlage —",
-      "contractTemplateUnavailable": "{{name}} (nicht mehr verfügbar)"
+      "contractTemplateUnavailable": "{{name}} (nicht mehr verfügbar)",
+      "readOnly": "Sie können diese Vorlage sehen, aber nicht ändern.",
+      "readOnlyArchived": "Diese Vorlage ist archiviert. Sie kann nicht mehr geändert werden.",
+      "previewPdf": "PDF-Vorschau",
+      "previewLoading": "Vorschau wird erstellt…",
+      "previewEmptyHint": "Fügen Sie mindestens eine Position hinzu, um eine Vorschau anzuzeigen",
+      "filterEventType": "Veranstaltungstyp",
+      "allEventTypes": "Alle Veranstaltungstypen",
+      "filterContains": "Enthält",
+      "filterContainsPlaceholder": "Name oder Positionen suchen…",
+      "filterMinPrice": "Mindestpreis",
+      "filterMaxPrice": "Höchstpreis",
+      "filterMinPriceCurrency": "Mindestpreis ({{currency}})",
+      "filterMaxPriceCurrency": "Höchstpreis ({{currency}})",
+      "filterMixedCurrenciesHint": "Vorlagen verwenden mehrere Währungen; Preisgrenzen vergleichen numerische Beträge.",
+      "filterMatchCount": "{{shown}} von {{total}} angezeigt",
+      "clearFilters": "Filter zurücksetzen",
+      "noFilterMatches": "Keine Vorlagen entsprechen Ihren Filtern.",
+      "rateBasedPrice": "Nach Stundensatz / Tagessatz",
+      "includesRateItems": "Enthält zeitbasierte Positionen",
+      "hasAddOns": "Optionale Zusatzleistungen verfügbar",
+      "netEstimate": "{{amount}} (netto, Schätzung)"
     },
     "textBlocks": {
       "insert": "Textbaustein einfügen…"
@@ -11917,8 +11968,6 @@
       "installmentDefaults": "Standard-Trigger für Teilzahlungen",
       "contracts": "Verträge",
       "quotesTos": "AGB-Schritt",
-      "dashboardOverview": "CRM-Übersicht im Dashboard",
-      "dashboardOverviewHint": "CRM-Übersichtskacheln im Admin-Dashboard ausblenden. Alle Kacheln werden standardmäßig angezeigt; zum Ausblenden abwählen.",
       "documents": "Kundendokumente",
       "documentsHint": "Dokumente, die Sie im Kundenportal mit Kunden austauschen. Uploads von Kunden bleiben für sie gesperrt, bis sie geprüft wurden.",
       "portalInvitations": "Kundenportal-Einladungen",
@@ -12055,18 +12104,6 @@
       "label": "Vertragsnummern-Format",
       "help": "Unterstützte Platzhalter: {YEAR}, {MONTH}, {SEQ:04d}. Beispiel: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
     },
-    "crm_overview_show_revenue": {
-      "label": "Umsatz-Kacheln (30 / 90 / 365 Tage)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Kachel offene Zahlungen"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Angebots-Pipeline (nach Status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Rechnungs-Pipeline (nach Status)"
-    },
     "crm_contracts_notify_each_signature": {
       "label": "Mich bei jeder einzelnen Unterschrift benachrichtigen (nicht erst, wenn alle unterzeichnet haben)"
     },
@@ -12163,7 +12200,9 @@
       "updating": "Gesamtbetrag wird aktualisiert…",
       "totalChanged": "Der Gesamtbetrag beträgt jetzt {{total}}. Bitte prüfen Sie ihn und nehmen Sie das Angebot erneut an.",
       "locked": "Die Zusatzleistungen wurden bei der Annahme festgelegt. Bitte kontaktieren Sie uns für ein angepasstes Angebot.",
-      "changeUntil": "Sie können Ihre Zusatzleistungen bis {{time}} ändern. Nehmen Sie das Angebot erneut an, um eine Änderung zu bestätigen."
+      "changeUntil": "Sie können Ihre Zusatzleistungen bis {{time}} ändern. Mit der Bestätigung wird eine neue Revision erstellt und dieser Link geschlossen.",
+      "revisionSaved": "Ihre geänderte Auswahl wurde als Revision #{{number}} gespeichert. Dieser Link ist nun geschlossen; wir haben Ihr aktualisiertes Angebot erfasst und Ihnen eine Kopie per E-Mail gesendet.",
+      "openRevision": "Revision #{{number}} öffnen"
     },
     "message": {
       "label": "Ihre Nachricht an uns (optional)",
@@ -12549,7 +12588,6 @@
       "inactive": "Inaktiv",
       "delete": "Löschen",
       "deleteConfirm": "Diesen Baustein löschen?",
-      "save": "Speichern",
       "noTranslation": "Noch keine Übersetzung",
       "createdToast": "Baustein erstellt.",
       "createError": "Erstellen fehlgeschlagen",
@@ -12584,7 +12622,10 @@
         "nda_mutual": "Vertraulichkeit (beidseitig)",
         "closing_jurisdiction_ch": "Schlussbestimmungen (Schweizer Recht)",
         "closing_jurisdiction_de": "Schlussbestimmungen (Deutsches Recht)"
-      }
+      },
+      "readOnly": "Sie können diese Bausteine sehen, aber nicht ändern.",
+      "incomplete": "Ein Baustein braucht einen Namen und einen englischen Text",
+      "deletedElsewhere": "Dieser Baustein wurde an anderer Stelle gelöscht. Beim Speichern wird er als neuer Baustein angelegt; beim Verwerfen geht Ihr Text verloren."
     },
     "templates": {
       "title": "Vertragsvorlagen",
@@ -13255,10 +13296,10 @@
     "title": "CRM-Übersicht",
     "loadError": "CRM-Kennzahlen konnten nicht geladen werden. Prüfen Sie, ob Sie die Berechtigung bills.view oder quotes.view besitzen und ob das Backend auf dem aktuellen Stand ist.",
     "revenue": {
-      "month": "Umsatz · letzte 30 Tage",
-      "quarter": "Umsatz · letzte 90 Tage",
-      "yearCalendar": "Umsatz · dieses Jahr",
-      "year": "Umsatz · letzte 365 Tage",
+      "month": "Bezahlter Umsatz · letzte 30 Tage",
+      "quarter": "Bezahlter Umsatz · letzte 90 Tage",
+      "yearCalendar": "Bezahlter Umsatz · dieses Jahr",
+      "year": "Bezahlter Umsatz · letzte 365 Tage",
       "toggleHint": "Tippen, um den Zeitraum zu wechseln"
     },
     "outstanding": "Offene Zahlungen",
@@ -14392,7 +14433,8 @@
       "rhythmMarginMonths": "Spielraum beim Buchungsrhythmus (Monate)",
       "graceDays": "Nachfrist (Tage)",
       "saved": "Regeln gespeichert",
-      "activityMinBookings": "Aktiv: Mindestanzahl bezahlter Buchungen"
+      "activityMinBookings": "Aktiv: Mindestanzahl bezahlter Buchungen",
+      "milestonesInvalid": "Jubiläen als ganze Jahre von 1 bis 100 eingeben"
     },
     "customer": {
       "title": "Geschenke",
@@ -15703,5 +15745,148 @@
     },
     "featureTitle": "Bildnutzungslizenzen",
     "featureDescription": "Ermöglichen Sie Geschäftskunden, individuelle Bildnutzungslizenzen direkt aus Galerien anzufragen, erstellen Sie Angebote, frieren Sie Lizenzbedingungen ein und stellen Sie PDF-Bestätigungen bereit."
+  },
+  "adminLayout": {
+    "customize": "Anpassen",
+    "title": "Menü und Dashboard anpassen",
+    "subtitle": "Legen Sie nach oben, was Sie am häufigsten brauchen, und blenden Sie den Rest aus.",
+    "scope": "Welche Anordnung",
+    "scopeOwn": "Meine Anordnung",
+    "scopeOwnHint": "Nur Sie sehen sie.",
+    "scopeDefault": "Standard für alle",
+    "scopeDefaultHint": "Für alle Admins ohne eigene Anordnung.",
+    "ownWins": "Sie haben eine eigene Anordnung. Änderungen hier erscheinen deshalb nicht in Ihrem Menü oder Dashboard.",
+    "menuTab": "Menü",
+    "reset": "Auf Standard zurücksetzen",
+    "resetOwnConfirm": "Ihr Menü und Dashboard werden auf den Standard zurückgesetzt. Ihre eigene Anordnung wird gelöscht.",
+    "resetDefaultConfirm": "Standardmenü und Standard-Dashboard werden auf den Auslieferungszustand von PicPeak zurückgesetzt. Admins mit eigener Anordnung behalten ihre.",
+    "resetDone": "Anordnung zurückgesetzt",
+    "saved": "Anordnung gespeichert",
+    "saveFailed": "Anordnung konnte nicht gespeichert werden",
+    "mainMenu": "Hauptmenü",
+    "mainMenuHint": "Zum Sortieren ziehen, mit dem Auge ausblenden. Ausgeblendete Seiten öffnen sich weiterhin über die Suche und über Links.",
+    "sections": "Seiten je Bereich",
+    "sectionsHint": "Ein Bereich öffnet sich mit seiner obersten Seite. Angeheftete Seiten stehen zusätzlich im Hauptmenü.",
+    "sectionEmpty": "Nicht sichtbar: Alle Seiten sind ausgeblendet",
+    "alwaysShown": "Immer sichtbar",
+    "show": "Einblenden",
+    "hide": "Ausblenden",
+    "showItem": "„{{name}}“ anzeigen",
+    "pin": "Ans Hauptmenü anheften",
+    "unpin": "Aus dem Hauptmenü entfernen",
+    "pinItem": "„{{name}}“ ans Hauptmenü anheften",
+    "library": "Elemente hinzufügen",
+    "libraryEmpty": "Alles, was Sie nutzen können, ist auf Ihrem Dashboard. Entfernte Elemente finden Sie hier wieder.",
+    "addItem": "„{{name}}“ zum Dashboard hinzufügen",
+    "remove": "Vom Dashboard entfernen",
+    "removeItem": "„{{name}}“ vom Dashboard entfernen",
+    "conditional": "Nur sichtbar, wenn etwas ansteht",
+    "dashboardEmpty": "Ihr Dashboard ist gerade leer",
+    "dashboardEmptyHint": "Wählen Sie, was Sie hier sehen möchten.",
+    "dnd": {
+      "picked": "„{{name}}“ aufgenommen, Position {{position}} von {{total}}.",
+      "over": "„{{name}}“ über Position {{position}} von {{total}}.",
+      "dropped": "„{{name}}“ an Position {{position}} von {{total}} abgelegt.",
+      "cancelled": "Verschieben abgebrochen, „{{name}}“ ist wieder an seinem Platz."
+    }
+  },
+  "statistics": {
+    "title": "Statistik",
+    "intro": "Umsatz, Kosten und Gewinn pro Monat und Jahr. Rechnungen zählen am Rechnungsdatum, ohne MWST. Ein Richtwert, kein Steuerdokument.",
+    "tab": {
+      "year": "Jahr",
+      "years": "Alle Jahre",
+      "goals": "Ziele"
+    },
+    "previousYear": "Vorheriges Jahr",
+    "nextYear": "Nächstes Jahr",
+    "currency": "Währung",
+    "revenue": "Umsatz",
+    "skontoHint": "Skonto ist nicht abgezogen, wie im Steuerbericht.",
+    "costs": "Kosten",
+    "profit": "Gewinn",
+    "total": "Total",
+    "month": "Monat",
+    "year": "Jahr",
+    "compare": "{{change}} gegenüber {{year}}",
+    "empty": "Noch kein Umsatz und keine Kosten im Jahr {{year}}.",
+    "emptyYears": "Noch kein Umsatz und keine Kosten.",
+    "loadFailed": "Die Statistik konnte nicht geladen werden.",
+    "completeViewRequired": "Die Statistik umfasst das ganze Studio. Ihr Konto sieht nur die eigenen Dokumente, deshalb ist sie für Sie nicht verfügbar. Fragen Sie einen Super-Admin.",
+    "openDeposits": "Erhaltene Anzahlungen, noch nicht verrechnet: {{amount}}. Sie zählen, sobald sie auf einer Rechnung stehen.",
+    "pendingRebill": "Noch an Kunden weiterzuverrechnende Kosten: {{amount}}",
+    "chfExpenses": "Eigene Aufwände werden in CHF geführt und sind in den Zahlen in {{currency}} nicht enthalten.",
+    "source": {
+      "services": "Dienstleistungen",
+      "prints": "Printverkäufe",
+      "photoSales": "Fotoverkäufe per Karte (brutto)",
+      "rebillMarkup": "Aufschlag auf weiterverrechnete Kosten",
+      "rebilledCosts": "Weiterverrechnete Kosten",
+      "incoming": "Eingangsrechnungen",
+      "expenses": "Eigene Aufwände"
+    },
+    "chart": {
+      "revenue": "Umsatz pro Monat",
+      "revenueHint": "Weiterverrechnete Kosten zählen nicht zum Ziel.",
+      "profit": "Kosten und Gewinn pro Monat",
+      "revenueYear": "Umsatzziel im Jahresverlauf",
+      "profitYear": "Gewinnziel im Jahresverlauf",
+      "revenuePerYear": "Umsatz pro Jahr",
+      "profitPerYear": "Kosten und Gewinn pro Jahr"
+    },
+    "goal": {
+      "revenue": "Umsatzziel",
+      "profit": "Gewinnziel",
+      "of": "von {{goal}}",
+      "reached": "Jahresziel erreicht",
+      "monthTarget": "Ziel diesen Monat",
+      "monthActual": "Bisher diesen Monat",
+      "monthMissing": "Fehlt diesen Monat noch",
+      "catchUp": "Nötig, um diesen Monat aufzuholen",
+      "target": "Monatsziel",
+      "profitTarget": "Gewinnziel pro Monat",
+      "plan": "Plan",
+      "actual": "Bisher erreicht",
+      "ahead": "Frühere Monate lagen über dem Plan, daher fehlt weniger, als dieser Monat allein vermuten lässt.",
+      "otherCurrency": "Das Ziel für {{year}} ist in {{currency}} festgelegt und wird hier nicht angezeigt."
+    },
+    "goals": {
+      "title": "Ziele für {{year}}",
+      "hint": "Das Ziel wird auf die Monate verteilt, in denen Sie arbeiten. Lassen Sie ein Feld leer, wenn Sie kein Ziel möchten.",
+      "revenueHint": "Kosten, die Sie an Kunden weiterverrechnen, zählen nicht, nur Ihr Aufschlag darauf.",
+      "profitHint": "Umsatz minus alle erfassten Kosten.",
+      "saved": "Ziele gespeichert.",
+      "saveFailed": "Die Ziele konnten nicht gespeichert werden.",
+      "readOnly": "Sie können die Ziele sehen, Ihre Rolle darf sie aber nicht ändern.",
+      "currencyChanged": "Die Ziele wurden in {{old}} festgelegt ({{amounts}}). Geben Sie sie in {{currency}} neu ein; bis dahin gibt es kein Ziel und keine Erinnerung."
+    },
+    "holidays": {
+      "title": "Ferien",
+      "hint": "Freie Tage senken das Ziel ihres Monats, die anderen Monate tragen etwas mehr. Ein ganz freier Monat hat kein Ziel.",
+      "from": "Erster Tag",
+      "to": "Letzter Tag",
+      "label": "Name (optional)",
+      "outside": "Nicht im Jahr {{year}}",
+      "order": "Endet vor dem Beginn",
+      "remove": "Ferien entfernen",
+      "add": "Ferien hinzufügen",
+      "addMonth": "Ganzen Monat hinzufügen…",
+      "days": "Freie Tage: {{days}}",
+      "missing": "Geben Sie für alle Ferien den ersten und den letzten Tag ein."
+    },
+    "reminder": {
+      "title": "Erinnerung",
+      "enable": "Eine Woche vor Monatsende eine E-Mail senden, wenn noch etwas fehlt",
+      "hint": "Höchstens eine E-Mail pro Monat und keine, wenn Sie auf Kurs sind. Nur Super-Admins können sie erhalten, weil sie Zahlen des ganzen Studios zeigt.",
+      "recipients": "Senden an",
+      "recipientMissing": "Wählen Sie, wer die Erinnerung erhält."
+    },
+    "dashboard": {
+      "title": "Dieser Monat",
+      "open": "Statistik öffnen"
+    },
+    "previousRevenue": "Umsatz {{year}}",
+    "compareMonths": "{{months}}: {{change}} gegenüber {{year}}",
+    "otherCurrencies": "Nur Zahlen in {{currency}}. Es gibt auch Umsatz in {{others}}: Wählen Sie oben die Währung."
   }
 }

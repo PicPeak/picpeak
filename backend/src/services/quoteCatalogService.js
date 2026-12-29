@@ -13,7 +13,8 @@
  * row would leave a published template unable to explain itself.
  */
 
-const { db } = require('../database/db');
+const { db, logActivity } = require('../database/db');
+const { adminActivityActor } = require('../utils/activityActor');
 const { AppError } = require('../utils/errors');
 const { ensureInt, ensureNumber } = require('../utils/numericHelpers');
 const { formatBoolean } = require('../utils/dbCompat');
@@ -23,6 +24,7 @@ const rateResolver = require('./rateResolver');
 
 const TEXT_BLOCK_KINDS = ['intro', 'scope', 'note', 'closing', 'terms'];
 const PROMOTION_TYPES = ['percent', 'fixed'];
+const PACKAGE_PRICING_MODES = ['sum', 'fixed'];
 
 function insertedId(inserted) {
   return typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
@@ -96,7 +98,28 @@ async function getPackage(id) {
  * Create (id = null) or update a package. When `items` is given it replaces
  * the package's item list in order; each item points at a catalogue item.
  */
-async function savePackage(id, payload) {
+async function savePackage(id, payload, adminId = null) {
+  const existing = id ? await db('quote_packages').where({ id }).first() : null;
+  if (id && !existing) throw new AppError('Package not found', 404);
+
+  const pricingMode = payload.pricing_mode !== undefined
+    ? payload.pricing_mode
+    : (existing ? (existing.pricing_mode || 'sum') : 'sum');
+  if (!PACKAGE_PRICING_MODES.includes(pricingMode)) {
+    throw new AppError('Invalid package pricing mode', 400, 'PACKAGE_PRICING_MODE_INVALID');
+  }
+  let fixedPriceMinor = null;
+  if (pricingMode === 'fixed') {
+    const rawPrice = payload.fixed_price_minor !== undefined
+      ? payload.fixed_price_minor
+      : (existing ? existing.fixed_price_minor : null);
+    const parsedPrice = rawPrice === null || rawPrice === undefined || rawPrice === '' ? NaN : Number(rawPrice);
+    if (!Number.isInteger(parsedPrice) || parsedPrice < 0) {
+      throw new AppError('A fixed-price package needs a price', 400, 'PACKAGE_PRICE_INVALID');
+    }
+    fixedPriceMinor = parsedPrice;
+  }
+
   const items = Array.isArray(payload.items) ? payload.items : null;
   if (items) {
     const presetIds = [...new Set(items.map((it) => ensureInt(it.preset_id)))];
@@ -112,6 +135,8 @@ async function savePackage(id, payload) {
     const fields = pickDefined(payload, ['name', 'description', 'display_order']);
     if (payload.currency !== undefined) fields.currency = String(payload.currency || 'CHF').toUpperCase();
     if (payload.is_active !== undefined) fields.is_active = formatBoolean(Boolean(payload.is_active));
+    fields.pricing_mode = pricingMode;
+    fields.fixed_price_minor = fixedPriceMinor;
 
     let targetId = id;
     if (id) {
@@ -122,6 +147,8 @@ async function savePackage(id, payload) {
         name: fields.name,
         description: fields.description || null,
         currency: fields.currency || 'CHF',
+        pricing_mode: fields.pricing_mode,
+        fixed_price_minor: fields.fixed_price_minor,
         display_order: ensureInt(fields.display_order),
         is_active: formatBoolean(true),
         created_at: new Date(),
@@ -144,7 +171,34 @@ async function savePackage(id, payload) {
     }
     return targetId;
   });
-  return getPackage(packageId);
+  const saved = await getPackage(packageId);
+  if (existing && saved) {
+    const before = {
+      pricingMode: existing.pricing_mode || 'sum',
+      fixedPriceMinor: existing.fixed_price_minor == null ? null : Number(existing.fixed_price_minor),
+      currency: existing.currency || null,
+    };
+    const after = {
+      pricingMode: saved.pricing_mode || 'sum',
+      fixedPriceMinor: saved.fixed_price_minor == null ? null : Number(saved.fixed_price_minor),
+      currency: saved.currency || null,
+    };
+    if (
+      before.pricingMode !== after.pricingMode
+      || before.fixedPriceMinor !== after.fixedPriceMinor
+      || before.currency !== after.currency
+    ) {
+      try {
+        await logActivity('quote_package_price_changed', {
+          packageId: Number(id),
+          name: saved.name,
+          before,
+          after,
+        }, null, adminActivityActor(adminId));
+      } catch (_) { /* non-fatal */ }
+    }
+  }
+  return saved;
 }
 
 async function archivePackage(id) {
@@ -207,13 +261,43 @@ async function createPromotion(payload) {
   return db('quote_promotions').where({ id }).first();
 }
 
-async function updatePromotion(id, payload) {
+async function updatePromotion(id, payload, adminId = null) {
   const existing = await db('quote_promotions').where({ id }).first();
   if (!existing) throw new AppError('Promotion not found', 404);
   const updates = { ...promotionFields(payload, existing), updated_at: new Date() };
   if (payload.is_active !== undefined) updates.is_active = formatBoolean(Boolean(payload.is_active));
   await db('quote_promotions').where({ id }).update(updates);
-  return db('quote_promotions').where({ id }).first();
+  const updated = await db('quote_promotions').where({ id }).first();
+  if (updated) {
+    const before = {
+      type: existing.type,
+      valueMinor: existing.value_minor == null ? null : Number(existing.value_minor),
+      percent: existing.percent == null ? null : Number(existing.percent),
+      currency: existing.currency || null,
+    };
+    const after = {
+      type: updated.type,
+      valueMinor: updated.value_minor == null ? null : Number(updated.value_minor),
+      percent: updated.percent == null ? null : Number(updated.percent),
+      currency: updated.currency || null,
+    };
+    if (
+      before.type !== after.type
+      || before.valueMinor !== after.valueMinor
+      || before.percent !== after.percent
+      || before.currency !== after.currency
+    ) {
+      try {
+        await logActivity('quote_promotion_price_changed', {
+          promotionId: Number(id),
+          name: updated.name,
+          before,
+          after,
+        }, null, adminActivityActor(adminId));
+      } catch (_) { /* non-fatal */ }
+    }
+  }
+  return updated;
 }
 
 async function archivePromotion(id) {
@@ -390,9 +474,43 @@ async function prepareQuoteLineItems(items, { customerId, currency, hours, days,
   }));
 }
 
+const REORDERABLE_TABLES = new Set([
+  'quote_packages',
+  'pricing_factors',
+  'quote_promotions',
+  'quote_text_blocks',
+]);
+
+async function reorderCatalogRows(table, ids) {
+  if (!REORDERABLE_TABLES.has(table)) {
+    throw new AppError('Invalid catalog table', 400, 'INVALID_CATALOG_TABLE');
+  }
+  const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((x) => ensureInt(x)).filter((x) => x > 0))];
+  if (cleanIds.length === 0) return;
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (trx) => {
+    const existingRows = await trx(table)
+      .select('id')
+      .orderBy('display_order', 'asc')
+      .orderBy('id', 'asc');
+    const existingSet = new Set(existingRows.map((r) => ensureInt(r.id)));
+    const ordered = cleanIds.filter((id) => existingSet.has(id));
+    const orderedSet = new Set(ordered);
+    for (const r of existingRows) {
+      const id = ensureInt(r.id);
+      if (!orderedSet.has(id)) ordered.push(id);
+    }
+    for (let i = 0; i < ordered.length; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await trx(table).where({ id: ordered[i] }).update({ display_order: i, updated_at: nowIso });
+    }
+  });
+}
+
 module.exports = {
   TEXT_BLOCK_KINDS,
   PROMOTION_TYPES,
+  PACKAGE_PRICING_MODES,
   dateOnly,
   listPackages,
   getPackage,
@@ -406,6 +524,7 @@ module.exports = {
   createTextBlock,
   updateTextBlock,
   archiveTextBlock,
+  reorderCatalogRows,
   assertKnownPlaceholders,
   prepareQuoteLineItems,
   assertPromotionApplicable,

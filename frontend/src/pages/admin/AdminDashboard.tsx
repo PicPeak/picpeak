@@ -15,7 +15,8 @@ import {
   Check,
   X,
   Sparkles,
-  LayoutDashboard
+  LayoutDashboard,
+  SlidersHorizontal
 } from 'lucide-react';
 import { parseISO } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,11 +26,15 @@ import i18n from '../../i18n/config';
 import { useLocalizedDate } from '../../hooks/useLocalizedDate';
 import { useMutationWithToast } from '../../hooks';
 
-import { Button, Card, Loading } from '../../components/common';
+import { Button, Card, EmptyState, Loading } from '../../components/common';
+import { DashboardSections } from '../../components/admin/adminLayout/DashboardSections';
+import { useDashboardLayout, type DashboardItem } from '../../components/admin/adminLayout/dashboardItems';
+import { CUSTOMIZE_PATH } from '../../components/admin/adminLayout/layout';
 import { UpdateNotification } from '../../components/admin/UpdateNotification';
 import { SectionPageHeader } from '../../components/admin/SectionPageHeader';
 import { WhatsNewBanner } from '../../components/admin/WhatsNewBanner';
 import { CrmOverviewSection } from '../../components/admin/CrmOverviewSection';
+import { StatisticsDashboardSection } from '../../components/admin/StatisticsDashboardSection';
 import { ProjectsDashboardCard } from '../../components/admin/ProjectsDashboardCard';
 import { useQuery } from '@tanstack/react-query';
 import { eventsService } from '../../services/events.service';
@@ -102,17 +107,25 @@ export const AdminDashboard: React.FC = () => {
   }, [navigate]);
   const { format, formatExpiry, formatDistanceToNow } = useLocalizedDate();
   const deliveryDue = useDeliveryDue();
+  const { hasPermission } = usePermissions();
+
+  // What is on this admin's dashboard, in their order. Only what is shown is
+  // fetched.
+  const { items, anyAvailable, isPending: layoutPending } = useDashboardLayout();
+  const shown = (id: string) => items.some((item) => item.id === id);
 
   // Fetch dashboard statistics
   const { data: dashboardStats, isLoading: statsLoading } = useQuery({
     queryKey: ['admin-dashboard-stats'],
     queryFn: () => adminService.getDashboardStats(),
+    enabled: items.some((item) => item.id.startsWith('stat-') && item.id !== 'stat-health'),
   });
 
   // Fetch recent activity
   const { data: recentActivity } = useQuery({
     queryKey: ['admin-recent-activity'],
     queryFn: () => adminService.getRecentActivity(10),
+    enabled: shown('activity'),
   });
 
   // Fetch system health. 30s cadence is fine for a freshness dashboard,
@@ -126,6 +139,7 @@ export const AdminDashboard: React.FC = () => {
   const { data: systemHealth } = useQuery({
     queryKey: ['admin-system-health'],
     queryFn: () => adminService.getSystemHealth(),
+    enabled: shown('stat-health'),
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
     staleTime: 30000,
@@ -140,6 +154,8 @@ export const AdminDashboard: React.FC = () => {
     // expire — useExpiryRefresh then schedules against the true next boundary
     // even when >5 events are expiring (#909 review round 3).
     queryFn: () => eventsService.getEvents({ limit: 5, status: 'expiring', sortBy: 'expires_at', sortOrder: 'asc' }),
+    // The number tile needs the next boundary too (useExpiryRefresh below).
+    enabled: hasPermission('events.view') && (shown('expiring') || shown('stat-expiring')),
   });
 
   // Two-stage delivery (issue 1562): galleries whose first look is out and
@@ -147,11 +163,12 @@ export const AdminDashboard: React.FC = () => {
   // renders when there are any.
   // The server orders by due date (no date last) before LIMIT, so these five
   // are the soonest of all of them, not of whichever 20 came back first.
-  const { data: awaitingData } = useQuery({
+  const { data: awaitingData, isLoading: awaitingLoading } = useQuery({
     queryKey: ['admin-events-summary', 'awaiting_delivery'],
     queryFn: () => eventsService.getEvents({
       limit: 5, status: 'awaiting_delivery', sortBy: 'delivery_due_at', sortOrder: 'asc',
     }),
+    enabled: shown('awaiting-delivery'),
   });
   const awaitingEvents = awaitingData?.events ?? [];
 
@@ -172,17 +189,15 @@ export const AdminDashboard: React.FC = () => {
     refreshExpiring,
   );
 
-  // Pending workflow approvals — only when the workflow engine is live. These
-  // are the human-in-the-loop gates (e.g. "review invoice before sending").
+  // Pending workflow approvals. These are the human-in-the-loop gates (e.g. "review invoice before sending").
   const { flags } = useFeatureFlags();
-  const { hasPermission } = usePermissions();
   // NewInquiryPage: the projects routes sit under the CRM (`clients`) gate,
   // and creating a project needs events.edit (adminProjects.js).
   const canStartInquiry = !!flags.clients && !!flags.projects && hasPermission('events.edit');
-  const { data: pendingApprovals } = useQuery({
+  const { data: pendingApprovals, isLoading: approvalsLoading } = useQuery({
     queryKey: ['workflow-approvals'],
     queryFn: () => workflowsService.approvals(),
-    enabled: !!flags.workflows,
+    enabled: shown('approvals'),
   });
   const approvalMutation = useMutationWithToast({
     mutationFn: ({ id, action }: { id: number; action: 'confirm' | 'deny' }) => workflowsService.actApproval(id, action),
@@ -191,7 +206,7 @@ export const AdminDashboard: React.FC = () => {
     errorMessage: t('common.error', 'Something went wrong') as string,
   });
 
-  const isLoading = statsLoading || eventsLoading;
+  const isLoading = layoutPending || statsLoading || eventsLoading;
 
   if (isLoading) {
     return (
@@ -211,24 +226,23 @@ export const AdminDashboard: React.FC = () => {
     return num.toString();
   };
 
-  // Build statistics cards - always show 8 cards in 2x4 grid
   const installMedia = splitMediaCount(dashboardStats?.totalPhotos, dashboardStats?.totalVideos);
 
-  const stats: StatCard[] = [
-    {
+  const stats: Record<string, StatCard> = {
+    'stat-active': {
       title: t('admin.activeEvents'),
       value: dashboardStats?.activeEvents || 0,
       icon: Calendar,
       color: 'text-success-text',
     },
-    {
+    'stat-expiring': {
       title: t('admin.expiringSoon'),
       value: dashboardStats?.expiringEvents || 0,
       change: t('admin.next7Days'),
       icon: AlertTriangle,
       color: 'text-warning-text',
     },
-    {
+    'stat-photos': {
       // An install that holds videos counts media and shows the split; one
       // that holds only photos keeps "Total Photos" (issue 1430).
       title: installMedia.hasVideos ? t('admin.totalMedia', 'Total Media') : t('admin.totalPhotos'),
@@ -237,7 +251,7 @@ export const AdminDashboard: React.FC = () => {
       icon: Image,
       color: 'text-info-text',
     },
-    {
+    'stat-storage': {
       // Real bytes under the storage root (#1164). This used to be the summed
       // size of the catalogued originals, which on a reference-mode install is
       // the size of a NAS — the one number an admin reaches for when asking
@@ -264,94 +278,69 @@ export const AdminDashboard: React.FC = () => {
       icon: HardDrive,
       color: 'text-chart-4',
     },
-    {
+    'stat-views': {
       title: t('admin.totalViews'),
       value: formatNumber(dashboardStats?.totalViews || 0),
       change: dashboardStats?.viewsTrend ? t('admin.percentFromLastWeek', { percent: `${dashboardStats.viewsTrend > 0 ? '+' : ''}${dashboardStats.viewsTrend}` }) : undefined,
       icon: Eye,
       color: 'text-chart-1',
     },
-    {
+    'stat-downloads': {
       title: t('admin.downloads'),
       value: formatNumber(dashboardStats?.totalDownloads || 0),
       change: dashboardStats?.downloadsTrend ? t('admin.percentFromLastWeek', { percent: `${dashboardStats.downloadsTrend > 0 ? '+' : ''}${dashboardStats.downloadsTrend}` }) : undefined,
       icon: Download,
       color: 'text-chart-5',
     },
-    {
+    'stat-archived': {
       title: t('admin.archivedEvents'),
       value: dashboardStats?.archivedEvents || 0,
       icon: Archive,
       color: 'text-soft',
     },
-    {
+    'stat-health': {
       title: t('admin.systemHealth'),
       value: systemHealth ? t(`admin.health.${systemHealth.overall}`) : t('admin.health.checking'),
       icon: Heart,
       color: systemHealth?.overall === 'healthy' ? 'text-success-text' : systemHealth?.overall === 'warning' ? 'text-warning-text' : 'text-danger-text',
     },
-  ];
+  };
 
-  return (
-    <div>
-      {/* After-update "What's New" highlights (above the update banner) */}
-      <WhatsNewBanner />
-      {/* Update Notification */}
-      <UpdateNotification />
+  const approvals = pendingApprovals ?? [];
+  // These two only take up space when something is waiting.
+  const visible = items.filter((item) => (
+    item.id === 'awaiting-delivery' ? awaitingEvents.length > 0
+      : item.id === 'approvals' ? approvals.length > 0
+        : true
+  ));
 
-      <SectionPageHeader
-        icon={LayoutDashboard}
-        title={t('navigation.dashboard')}
-        description={t('admin.dashboardSubtitle')}
-        className="mb-8"
-        actions={canStartInquiry ? (
-          // With projects on, a new inquiry is the primary action and a new
-          // gallery the secondary one (one primary per view).
-          <>
-            <Button variant="outline" leftIcon={<Plus className="w-5 h-5" />} onClick={() => navigate('/admin/events/new')}>
-              {t('events.createEvent')}
-            </Button>
-            <Button variant="primary" leftIcon={<Inbox className="w-5 h-5" />} onClick={() => navigate('/admin/clients/projects/new')}>
-              {t('projects.inquiry.title', 'New inquiry')}
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="primary"
-            leftIcon={<Plus className="w-5 h-5" />}
-            onClick={() => navigate('/admin/events/new')}
-          >
-            {t('events.createEvent')}
-          </Button>
-        )}
-      />
-
-      {/* Statistics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        {stats.map((stat) => (
-          <Card key={stat.title} className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-soft">{stat.title}</p>
-                <p className="text-2xl font-bold text-heading mt-1">{stat.value}</p>
-                {stat.change && (
-                  <p className="text-sm text-muted mt-1">{stat.change}</p>
-                )}
-              </div>
-              <div className={`p-3 rounded-full bg-inset ${stat.color}`}>
-                <stat.icon className="w-6 h-6" />
-              </div>
+  const renderItem = (item: DashboardItem): React.ReactNode => {
+    const stat = stats[item.id];
+    if (stat) {
+      return (
+        <Card className="p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-soft">{stat.title}</p>
+              <p className="text-2xl font-bold text-heading mt-1">{stat.value}</p>
+              {stat.change && (
+                <p className="text-sm text-muted mt-1">{stat.change}</p>
+              )}
             </div>
-          </Card>
-        ))}
-      </div>
-
-      <ProjectsDashboardCard />
-
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Expiring Events */}
-        <div className="lg:col-span-2">
+            <div className={`p-3 rounded-full bg-inset ${stat.color}`}>
+              <stat.icon className="w-6 h-6" />
+            </div>
+          </div>
+        </Card>
+      );
+    }
+    switch (item.id) {
+      case 'projects':
+        return <ProjectsDashboardCard />;
+      case 'statistics':
+        return <StatisticsDashboardSection />;
+      case 'expiring':
+        return (
           <Card padding="md">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-heading">{t('admin.eventsExpiringSoon')}</h2>
@@ -405,189 +394,241 @@ export const AdminDashboard: React.FC = () => {
               </button>
             )}
           </Card>
-
-          {awaitingEvents.length > 0 && (
-            <Card padding="md" className="mt-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-heading">{t('events.delivery.awaitingFilter', 'Awaiting full gallery')}</h2>
-                <Sparkles className="w-5 h-5 text-accent" />
-              </div>
-              <div className="space-y-3">
-                {awaitingEvents.map((event) => {
-                  const due = deliveryDue(event.delivery_due_at);
-                  const tone = due?.tone === 'overdue'
-                    ? 'text-danger-text'
-                    : due?.tone === 'soon' ? 'text-warning-text' : 'text-body';
-                  return (
-                    <div
-                      key={event.id}
-                      className="flex items-center justify-between p-4 bg-inset rounded-lg border border-line cursor-pointer hover:bg-hover transition-colors"
-                      onClick={() => navigate(`/admin/events/${event.id}`)}
-                    >
-                      <div>
-                        <h3 className="font-medium text-heading">{event.event_name}</h3>
-                        <p className="text-sm text-soft">
-                          {event.delivery_expected_count
-                            ? t('events.delivery.progressShort', '{{count}} of ~{{expected}} photos', { count: event.photo_count || 0, expected: event.delivery_expected_count })
-                            : t('events.delivery.progressNoExpected', '{{count}} photos so far', { count: event.photo_count || 0 })}
-                        </p>
-                      </div>
-                      {due && (
-                        <p className={`text-sm font-medium text-right ${tone}`}>
-                          {due.tone === 'overdue'
-                            ? t('events.delivery.overdueShort', 'Overdue since {{date}}', { date: format(due.date) })
-                            : t('events.delivery.dueShort', 'Due {{date}}', { date: format(due.date) })}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              {(awaitingData?.pagination?.total ?? awaitingEvents.length) > awaitingEvents.length && (
-                <button
-                  onClick={() => navigate('/admin/events?filter=awaiting_delivery')}
-                  className="w-full mt-4 text-sm text-accent hover:opacity-80 font-medium"
-                >
-                  {t('events.delivery.viewAllAwaiting', 'Show all')} →
-                </button>
-              )}
-            </Card>
-          )}
-
-          {/* Pending workflow approvals — the human-in-the-loop gates. Only
-              rendered when the workflow engine is live and something is waiting. */}
-          {!!flags.workflows && pendingApprovals && pendingApprovals.length > 0 && (
-            <Card padding="md" className="mt-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-heading">{t('workflows.approvals.pendingTitle', 'Pending approvals')}</h2>
-                <Inbox className="w-5 h-5 text-warning-text" />
-              </div>
-              <div className="space-y-3">
-                {pendingApprovals.slice(0, 5).map((a) => {
-                  const prompt = approvalPrompt(a);
-                  const href = approvalEntityHref(a);
-                  const info = (
-                    <>
-                      <h3 className="font-medium text-heading truncate">{a.workflow_name}</h3>
-                      <p className="text-sm text-soft truncate">
-                        {prompt || t('workflows.approvals.defaultPrompt', 'A workflow needs your confirmation.')}{a.entity_type ? ` · ${a.entity_type} #${a.entity_id}` : ''}
-                      </p>
-                    </>
-                  );
-                  return (
-                    <div key={a.id} className="flex items-center justify-between gap-3 p-4 bg-warning-soft rounded-lg border border-warning-line">
-                      {href ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(href)}
-                          className="min-w-0 text-left rounded -m-1 p-1 hover:bg-warning-line transition-colors cursor-pointer"
-                          title={t('workflows.approvals.openEntity', 'Open {{type}} #{{id}}', { type: a.entity_type, id: a.entity_id }) as string}
-                        >
-                          {info}
-                        </button>
-                      ) : (
-                        <div className="min-w-0">{info}</div>
-                      )}
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Button variant="primary" size="sm" isLoading={approvalMutation.isPending}
-                          onClick={() => approvalMutation.mutate({ id: a.id, action: 'confirm' })}
-                          leftIcon={<Check className="w-4 h-4" />}>
-                          {t('workflows.approvals.confirm', 'Confirm')}
-                        </Button>
-                        <Button variant="outline" size="sm" isLoading={approvalMutation.isPending}
-                          onClick={() => approvalMutation.mutate({ id: a.id, action: 'deny' })}
-                          leftIcon={<X className="w-4 h-4" />}>
-                          {t('workflows.approvals.deny', 'Deny')}
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {pendingApprovals.length > 5 && (
-                <button
-                  onClick={() => navigate('/admin/automation/approvals')}
-                  className="w-full mt-4 text-sm text-accent hover:opacity-80 font-medium"
-                >
-                  {t('workflows.approvals.viewAll', 'View all approvals')} →
-                </button>
-              )}
-            </Card>
-          )}
-        </div>
-
-        {/* Recent Activity */}
-        <Card padding="md">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-heading">{t('admin.recentActivity')}</h2>
-            <Clock className="w-5 h-5 text-muted" />
-          </div>
-
-          <div className="space-y-4">
-            {!recentActivity || recentActivity.length === 0 ? (
-              <p className="text-sm text-muted text-center py-4">{t('admin.noRecentActivity')}</p>
-            ) : (
-              recentActivity.slice(0, 5).map((activity) => {
-                // Get color based on activity type
-                const getActivityColor = (type: ActivityType) => {
-                  const colors: Partial<Record<ActivityType, string>> = {
-                    'event_created': 'bg-success',
-                    'photos_uploaded': 'bg-info',
-                    'event_archived': 'bg-chart-4',
-                    'archive_restored': 'bg-chart-1',
-                    'archive_deleted': 'bg-danger',
-                    'bulk_download': 'bg-info',
-                    'email_config_updated': 'bg-chart-3',
-                    'branding_updated': 'bg-chart-5',
-                    'theme_updated': 'bg-chart-4',
-                    'gallery_password_entry': 'bg-faint',
-                  };
-                  return colors[type] || 'bg-faint';
-                };
-
-                // Format activity message with translations
-                const getActivityMessage = (): string => {
-                  const params = buildActivityParams(activity);
-                  const key = activityMessageKey(activity);
-                  const translated = t(key, params);
-
-                  // Translate; if key missing i18n returns the key string itself
-                  if (!translated || translated === key) {
-                    // Fallback: format a readable English message
-                    return adminService.formatActivityMessage(activity);
-                  }
-                  return translated as string;
-                };
-
+        );
+      case 'awaiting-delivery':
+        return (
+          <Card padding="md">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-heading">{t('events.delivery.awaitingFilter', 'Awaiting full gallery')}</h2>
+              <Sparkles className="w-5 h-5 text-accent" />
+            </div>
+            <div className="space-y-3">
+              {awaitingEvents.map((event) => {
+                const due = deliveryDue(event.delivery_due_at);
+                const tone = due?.tone === 'overdue'
+                  ? 'text-danger-text'
+                  : due?.tone === 'soon' ? 'text-warning-text' : 'text-body';
                 return (
-                  <div key={activity.id} className="flex items-start gap-3">
-                    <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${getActivityColor(activity.type)}`} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-heading break-words">
-                        {getActivityMessage()}
+                  <div
+                    key={event.id}
+                    className="flex items-center justify-between p-4 bg-inset rounded-lg border border-line cursor-pointer hover:bg-hover transition-colors"
+                    onClick={() => navigate(`/admin/events/${event.id}`)}
+                  >
+                    <div>
+                      <h3 className="font-medium text-heading">{event.event_name}</h3>
+                      <p className="text-sm text-soft">
+                        {event.delivery_expected_count
+                          ? t('events.delivery.progressShort', '{{count}} of ~{{expected}} photos', { count: event.photo_count || 0, expected: event.delivery_expected_count })
+                          : t('events.delivery.progressNoExpected', '{{count}} photos so far', { count: event.photo_count || 0 })}
                       </p>
-                      <p className="text-xs text-muted">{activity.actorName}</p>
-                      <p className="text-xs text-faint mt-1">
-                        {formatDistanceToNow(parseISO(activity.createdAt), { addSuffix: true })}
+                    </div>
+                    {due && (
+                      <p className={`text-sm font-medium text-right ${tone}`}>
+                        {due.tone === 'overdue'
+                          ? t('events.delivery.overdueShort', 'Overdue since {{date}}', { date: format(due.date) })
+                          : t('events.delivery.dueShort', 'Due {{date}}', { date: format(due.date) })}
                       </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {(awaitingData?.pagination?.total ?? awaitingEvents.length) > awaitingEvents.length && (
+              <button
+                onClick={() => navigate('/admin/events?filter=awaiting_delivery')}
+                className="w-full mt-4 text-sm text-accent hover:opacity-80 font-medium"
+              >
+                {t('events.delivery.viewAllAwaiting', 'Show all')} →
+              </button>
+            )}
+          </Card>
+        );
+      case 'approvals':
+        return (
+          <Card padding="md">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-heading">{t('workflows.approvals.pendingTitle', 'Pending approvals')}</h2>
+              <Inbox className="w-5 h-5 text-warning-text" />
+            </div>
+            <div className="space-y-3">
+              {approvals.slice(0, 5).map((a) => {
+                const prompt = approvalPrompt(a);
+                const href = approvalEntityHref(a);
+                const info = (
+                  <>
+                    <h3 className="font-medium text-heading truncate">{a.workflow_name}</h3>
+                    <p className="text-sm text-soft truncate">
+                      {prompt || t('workflows.approvals.defaultPrompt', 'A workflow needs your confirmation.')}{a.entity_type ? ` · ${a.entity_type} #${a.entity_id}` : ''}
+                    </p>
+                  </>
+                );
+                return (
+                  <div key={a.id} className="flex items-center justify-between gap-3 p-4 bg-warning-soft rounded-lg border border-warning-line">
+                    {href ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(href)}
+                        className="min-w-0 text-left rounded -m-1 p-1 hover:bg-warning-line transition-colors cursor-pointer"
+                        title={t('workflows.approvals.openEntity', 'Open {{type}} #{{id}}', { type: a.entity_type, id: a.entity_id }) as string}
+                      >
+                        {info}
+                      </button>
+                    ) : (
+                      <div className="min-w-0">{info}</div>
+                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button variant="primary" size="sm" isLoading={approvalMutation.isPending}
+                        onClick={() => approvalMutation.mutate({ id: a.id, action: 'confirm' })}
+                        leftIcon={<Check className="w-4 h-4" />}>
+                        {t('workflows.approvals.confirm', 'Confirm')}
+                      </Button>
+                      <Button variant="outline" size="sm" isLoading={approvalMutation.isPending}
+                        onClick={() => approvalMutation.mutate({ id: a.id, action: 'deny' })}
+                        leftIcon={<X className="w-4 h-4" />}>
+                        {t('workflows.approvals.deny', 'Deny')}
+                      </Button>
                     </div>
                   </div>
                 );
-              })
+              })}
+            </div>
+            {approvals.length > 5 && (
+              <button
+                onClick={() => navigate('/admin/automation/approvals')}
+                className="w-full mt-4 text-sm text-accent hover:opacity-80 font-medium"
+              >
+                {t('workflows.approvals.viewAll', 'View all approvals')} →
+              </button>
             )}
-          </div>
+          </Card>
+        );
+      case 'activity':
+        return (
+          <Card padding="md">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-heading">{t('admin.recentActivity')}</h2>
+              <Clock className="w-5 h-5 text-muted" />
+            </div>
 
-        </Card>
-      </div>
+            <div className="space-y-4">
+              {!recentActivity || recentActivity.length === 0 ? (
+                <p className="text-sm text-muted text-center py-4">{t('admin.noRecentActivity')}</p>
+              ) : (
+                recentActivity.slice(0, 5).map((activity) => {
+                  // Get color based on activity type
+                  const getActivityColor = (type: ActivityType) => {
+                    const colors: Partial<Record<ActivityType, string>> = {
+                      'event_created': 'bg-success',
+                      'photos_uploaded': 'bg-info',
+                      'event_archived': 'bg-chart-4',
+                      'archive_restored': 'bg-chart-1',
+                      'archive_deleted': 'bg-danger',
+                      'bulk_download': 'bg-info',
+                      'email_config_updated': 'bg-chart-3',
+                      'branding_updated': 'bg-chart-5',
+                      'theme_updated': 'bg-chart-4',
+                      'gallery_password_entry': 'bg-faint',
+                    };
+                    return colors[type] || 'bg-faint';
+                  };
 
-      {/* CRM overview — quote / invoice pipeline + revenue +
-          outstanding. The section internally gates on the `clients`
-          feature flag (renders nothing when off), and further hides
-          the quotes / invoices subsections individually when their
-          sub-flag is off. Lives at the bottom so admins who don't
-          use the CRM see no visual difference. */}
-      <CrmOverviewSection />
+                  // Format activity message with translations
+                  const getActivityMessage = (): string => {
+                    const params = buildActivityParams(activity);
+                    const key = activityMessageKey(activity);
+                    const translated = t(key, params);
 
+                    // Translate; if key missing i18n returns the key string itself
+                    if (!translated || translated === key) {
+                      // Fallback: format a readable English message
+                      return adminService.formatActivityMessage(activity);
+                    }
+                    return translated as string;
+                  };
+
+                  return (
+                    <div key={activity.id} className="flex items-start gap-3">
+                      <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${getActivityColor(activity.type)}`} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-heading break-words">
+                          {getActivityMessage()}
+                        </p>
+                        <p className="text-xs text-muted">{activity.actorName}</p>
+                        <p className="text-xs text-faint mt-1">
+                          {formatDistanceToNow(parseISO(activity.createdAt), { addSuffix: true })}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </Card>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div>
+      {/* After-update "What's New" highlights (above the update banner) */}
+      <WhatsNewBanner />
+      {/* Update Notification */}
+      <UpdateNotification />
+
+      <SectionPageHeader
+        icon={LayoutDashboard}
+        title={t('navigation.dashboard')}
+        description={t('admin.dashboardSubtitle')}
+        className="mb-8"
+        actions={(
+          <>
+            <Button variant="ghost" leftIcon={<SlidersHorizontal className="w-5 h-5" />} onClick={() => navigate(`${CUSTOMIZE_PATH}?tab=dashboard`)}>
+              {t('adminLayout.customize', 'Customize')}
+            </Button>
+            {canStartInquiry ? (
+              // With projects on, a new inquiry is the primary action and a new
+              // gallery the secondary one (one primary per view).
+              <>
+                <Button variant="outline" leftIcon={<Plus className="w-5 h-5" />} onClick={() => navigate('/admin/events/new')}>
+                  {t('events.createEvent')}
+                </Button>
+                <Button variant="primary" leftIcon={<Inbox className="w-5 h-5" />} onClick={() => navigate('/admin/clients/projects/new')}>
+                  {t('projects.inquiry.title', 'New inquiry')}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="primary"
+                leftIcon={<Plus className="w-5 h-5" />}
+                onClick={() => navigate('/admin/events/new')}
+              >
+                {t('events.createEvent')}
+              </Button>
+            )}
+          </>
+        )}
+      />
+
+      {visible.length > 0 ? (
+        <DashboardSections
+          items={visible}
+          renderItem={renderItem}
+          renderCrm={(crmItems, heading) => <CrmOverviewSection items={crmItems} heading={heading} />}
+        />
+      ) : anyAvailable && !awaitingLoading && !approvalsLoading && (
+        <EmptyState
+          icon={<LayoutDashboard />}
+          title={t('adminLayout.dashboardEmpty', 'Nothing on your dashboard right now')}
+          description={t('adminLayout.dashboardEmptyHint', 'Choose what you want to see here.')}
+          action={(
+            <Button variant="outline" onClick={() => navigate(`${CUSTOMIZE_PATH}?tab=dashboard`)}>
+              {t('adminLayout.customize', 'Customize')}
+            </Button>
+          )}
+        />
+      )}
     </div>
   );
 };

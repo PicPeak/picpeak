@@ -50,7 +50,7 @@ export const ProjectsDashboardCard: React.FC = () => {
     .filter(Boolean).join(' · ');
 
   return (
-    <Card padding="md" className="mb-8">
+    <Card padding="md">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <h2 className="flex items-center gap-2 text-lg font-semibold text-heading">
           <FolderKanban className="w-5 h-5" />{t('projects.dashboard.title', 'Projects')}

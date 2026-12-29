@@ -69,6 +69,7 @@ export const FEATURE_STATUS: Record<FeatureKey | PortalFeatureKey, FeatureStatus
   // Accounting
   accounting: { maturity: 'beta' },
   taxReport: { maturity: 'beta' },
+  financialStatistics: { maturity: 'beta' },
   incomingInvoices: { maturity: 'beta' },
   expenses: { maturity: 'beta' },
   // Insights & access

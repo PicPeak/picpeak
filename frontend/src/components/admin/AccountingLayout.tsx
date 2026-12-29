@@ -9,9 +9,10 @@
 import React from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Landmark, Calculator, Inbox, Wallet } from 'lucide-react';
+import { Landmark, Calculator, Inbox, Wallet, BarChart3 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useFeatureFlags, type FeatureKey } from '../../contexts/FeatureFlagsContext';
+import { useSectionLanding } from './adminLayout/useSectionLanding';
 
 export interface AccountingNavItem {
   key: string;
@@ -51,6 +52,13 @@ export function useAccountingNavItems(): AccountingNavItem[] {
       icon: Calculator,
       featureFlag: 'taxReport',
     },
+    {
+      key: 'statistics',
+      to: '/admin/accounting/statistics',
+      label: t('accounting.subnav.statistics', 'Statistics'),
+      icon: BarChart3,
+      featureFlag: 'financialStatistics',
+    },
     // Chart of accounts moved to Settings → Accounting (all accounting config
     // lives there now); this section keeps only the operational pages.
     // Future: Erfolgsrechnung (Layer B).
@@ -89,14 +97,11 @@ export const AccountingLayout: React.FC = () => {
 };
 
 /**
- * Index redirect for /admin/accounting — send to the first enabled
- * sub-feature (Incoming invoices preferred, then Tax export). When none
- * are on, render nothing; AccountingLayout shows its empty state.
+ * Index redirect for /admin/accounting — send to the topmost page of this
+ * admin's menu. When none are on, render nothing; AccountingLayout shows its
+ * empty state.
  */
 export const AccountingIndex: React.FC = () => {
-  const { flags } = useFeatureFlags();
-  if (flags.incomingInvoices) return <Navigate to="/admin/accounting/inbox" replace />;
-  if (flags.expenses) return <Navigate to="/admin/accounting/expenses" replace />;
-  if (flags.taxReport) return <Navigate to="/admin/accounting/tax-report" replace />;
-  return null;
+  const landing = useSectionLanding('accounting', useAccountingNavItems());
+  return landing ? <Navigate to={landing} replace /> : null;
 };

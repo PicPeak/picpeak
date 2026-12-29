@@ -123,6 +123,9 @@ export interface TaxReport {
   grandTotalVat: number;
   grandTotal: number;
   cancelledCount: number;
+  /** Photo sales paid by card: no invoice, no VAT recorded, in none of the
+   *  totals. Null when there are none. */
+  photoSales?: { count: number; totalMinor: number } | null;
   /** Cost side (#4). Present when the accounting tables exist; empty
    *  otherwise. */
   costs: TaxReportCosts;

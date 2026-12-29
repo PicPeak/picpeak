@@ -1137,6 +1137,18 @@
         "POST /:id/stripe-payments/:attemptId/acknowledge"
       ]
     },
+    "adminLayout.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "An admin's own menu and dashboard arrangement and the installation default: personal preference, not product usage.",
+      "route_signatures": [
+        "GET /",
+        "PATCH /",
+        "DELETE /",
+        "PATCH /default",
+        "DELETE /default"
+      ]
+    },
     "adminLedger.js": {
       "decision": "partial",
       "signals": [
@@ -1385,6 +1397,7 @@
         "GET /:id/documents/:documentId/pdf",
         "POST /preview",
         "GET /presets/line-items",
+        "POST /presets/line-items/reorder",
         "POST /presets/line-items",
         "PUT /presets/line-items/:id",
         "DELETE /presets/line-items/:id",
@@ -1551,6 +1564,18 @@
         "GET /support-bundles/:id/preview",
         "GET /support-bundles/:id/download",
         "DELETE /support-bundles/:id"
+      ]
+    },
+    "adminStatistics.js": {
+      "decision": "excluded",
+      "signals": [],
+      "reason": "Revenue, cost and goal figures of the studio and its holidays; no usage telemetry is collected.",
+      "route_signatures": [
+        "GET /years",
+        "GET /reminder",
+        "PUT /reminder",
+        "PUT /goals/:year",
+        "GET /"
       ]
     },
     "adminTaxReport.js": {
@@ -2140,20 +2165,24 @@
       ],
       "reason": "Admin quote catalogue and template operations only (packages, promotions, text blocks, pricing factors, templates, quote-from-template). No quote content, prices, factor values, customer data or text-block wording. v7 adds: crm_quote_catalog (quote template writes except quote-from-template) and crm_pricing_factors (configuration only: an active pricing factor exists). No names, prices or counts.",
       "route_signatures": [
+        "POST /packages/reorder",
         "GET /packages",
         "POST /packages",
         "PUT /packages/:id",
         "DELETE /packages/:id",
         "GET /factors",
+        "POST /factors/reorder",
         "POST /factors",
         "POST /factors/price",
         "PUT /factors/:id",
         "DELETE /factors/:id",
         "GET /promotions",
+        "POST /promotions/reorder",
         "POST /promotions",
         "PUT /promotions/:id",
         "DELETE /promotions/:id",
         "GET /text-blocks",
+        "POST /text-blocks/reorder",
         "POST /text-blocks",
         "PUT /text-blocks/:id",
         "DELETE /text-blocks/:id",
@@ -2162,6 +2191,7 @@
         "GET /templates/:id",
         "PUT /templates/:id",
         "DELETE /templates/:id",
+        "POST /templates/:id/preview",
         "POST /templates/:id/publish",
         "POST /templates/:id/quotes",
         "POST /templates/from-quote/:quoteId"
@@ -2646,6 +2676,11 @@
         "face_recognition"
       ],
       "reason": "Only effective configuration boolean; dependency rules apply, no flag values/history beyond this boolean."
+    },
+    "financialStatistics": {
+      "signals": [],
+      "decision": "excluded",
+      "reason": "usage.v7 wire schema is immutable; the optional statistics and goals flag is not collected."
     },
     "galleries": {
       "signals": [

@@ -1275,7 +1275,15 @@ router.post(
         // only while the quote is this customer's.
         customerAccountId: req.customer.id,
       });
-      res.json({ status: result.status, lockedAt: result.lockedAt });
+      res.json({
+        status: result.status,
+        lockedAt: result.lockedAt,
+        ...(result.revisionQuoteId ? {
+          revisionQuoteId: result.revisionQuoteId,
+          revisionNumber: result.revisionNumber,
+          ...(result.revisionToken ? { revisionToken: result.revisionToken } : {}),
+        } : {}),
+      });
     } catch (error) {
       if (error && error.code === 'RESPONSE_LOCKED') {
         return res.status(423).json({

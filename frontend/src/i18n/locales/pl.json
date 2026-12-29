@@ -1750,7 +1750,10 @@
       "groupsHint": "Sprawdzane, gdy ten krok się wykonuje. Wymaga klienta w przebiegu: wyzwalacze klienta, oferty, umowy i faktury go mają; przy wyzwalaczach galerii i wydarzeń wynik zawsze brzmi „nie”.",
       "whatsappTemplate": "Szablon WhatsApp",
       "whatsappTemplateNone": "— Wybierz szablon —",
-      "whatsappHint": "Trafia do klienta przebiegu (lub konta klienta wydarzenia) tylko wtedy, gdy zgodził się na wiadomości WhatsApp i ma numer telefonu. Skonfiguruj szablon w Ustawienia → WhatsApp; w przeciwnym razie krok jest pomijany."
+      "whatsappHint": "Trafia do klienta przebiegu (lub konta klienta wydarzenia) tylko wtedy, gdy zgodził się na wiadomości WhatsApp i ma numer telefonu. Skonfiguruj szablon w Ustawienia → WhatsApp; w przeciwnym razie krok jest pomijany.",
+      "readOnly": "Możesz oglądać ten przepływ pracy, ale nie możesz go zmieniać.",
+      "textPending": "Przed zapisaniem wczytaj tekst do edytora",
+      "textDiscard": "Zmiany w tekście nie zostały wczytane do edytora. Powrót do obszaru roboczego je odrzuci."
     },
     "confirmDeleteNamed": "Usunąć „{{name}}”? Trwające przebiegi zostaną zatrzymane, a przepływu nie da się przywrócić.",
     "deleteAction": "Usuń przepływ",
@@ -4398,6 +4401,12 @@
         "title": "Kilka kategorii na zdjęcie",
         "description": "Zdjęcie może należeć do więcej niż jednej kategorii, np. Zdjęcia grupowe i Impreza. Goście mogą wybrać kilka filtrów kategorii i zobaczyć zdjęcia należące do wszystkich. Wyłączenie zostawia jedną kategorię na zdjęcie, pierwszą; pozostałe są nadal zapisane.",
         "requires": "Wymaga funkcji Foldery oddzielone od kategorii."
+      },
+      "financialStatistics": {
+        "title": "Statystyki i cele",
+        "description": "Przychody według źródła, koszty i zysk na miesiąc i rok, z celami rocznymi uwzględniającymi urlopy i opcjonalnym e-mailem z przypomnieniem. Obejmuje całe studio, dlatego dane widzą tylko superadministratorzy.",
+        "sidebar": "Statystyki",
+        "requiresAccounting": "Najpierw włącz Księgowość — statystyki są w sekcji Księgowość."
       }
     },
     "customerSurface": {
@@ -4407,7 +4416,6 @@
       "showLogoHint": "Używa tego samego logo marki skonfigurowanego powyżej.",
       "showCompanyName": "Pokazuj nazwę firmy w nagłówku klienta",
       "showCompanyNameHint": "Ukryj, jeśli logo zawiera już nazwę firmy.",
-      "save": "Zapisz ustawienia nagłówka",
       "saved": "Wygląd panelu klienta zapisany",
       "error": "Nie udało się zapisać ustawień"
     },
@@ -6668,6 +6676,9 @@
       "monthly_billing_items_queued": "Dodano do kolejki pozycje rozliczenia miesięcznego",
       "installment_plan_updated": "Zaktualizowano plan ratalny",
       "expense_created": "Utworzono wydatek",
+      "financial_goal_updated": "Zaktualizowano cele na rok {{year}}",
+      "goal_reminder_updated": "Zaktualizowano ustawienia przypomnienia o celach",
+      "goal_reminder_sent": "Wysłano przypomnienie o celach",
       "expense_updated": "Zaktualizowano wydatek",
       "expense_paid": "Oznaczono wydatek jako opłacony",
       "expense_invoiced": "Zafakturowano wydatek",
@@ -7248,7 +7259,6 @@
       "smtpPass": "Hasło SMTP",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Zapisz skrzynkę dla klientów",
       "savedToast": "Skrzynka dla klientów zapisana.",
       "requiredFields": "Host, port i nazwa użytkownika są wymagane.",
       "testOk": "Połączono z {{folder}} — wiadomości: {{messages}}, nieprzeczytane: {{unseen}}.",
@@ -9841,6 +9851,8 @@
       "featuresSection": "Funkcje klienta",
       "featuresHint": "Ustawienia kart portalu dla konkretnego klienta. Globalne przełączniki w Ustawienia → Portal klienta są nadrzędne — gdy globalnie są WYŁĄCZONE, nikt nie widzi karty, niezależnie od ustawień tutaj. Domyślnie są WŁĄCZONE, więc wyłącz przełącznik, aby ukryć kartę temu klientowi.",
       "passwordSection": "Działania na koncie",
+      "statusSection": "Status konta",
+      "unsavedDiscarded": "Niezapisane zmiany na tej stronie zostaną utracone.",
       "passwordHint": "Wysyła na e-mail klienta jednorazowy link do resetu hasła ważny 7 dni. Obecne hasło klienta działa, dopóki nie kliknie linku i nie ustawi nowego.",
       "passwordReset": {
         "button": "Wyślij e-mail z resetem hasła",
@@ -9860,7 +9872,8 @@
       "companyName": "Nazwa firmy",
       "marketingSection": "Zgoda na newsletter",
       "groupsSection": "Grupy",
-      "whatsappSection": "Wiadomości WhatsApp"
+      "whatsappSection": "Wiadomości WhatsApp",
+      "readOnly": "Możesz oglądać tego klienta, ale nie możesz zmieniać jego danych."
     },
     "billing": {
       "section": "Częstotliwość rozliczeń",
@@ -10235,7 +10248,8 @@
     "subnav": {
       "incomingInvoices": "Faktury przychodzące",
       "expenses": "Wydatki",
-      "taxReport": "Podatki"
+      "taxReport": "Podatki",
+      "statistics": "Statystyki"
     },
     "taxTreatment": {
       "domestic": "Krajowa (z VAT)",
@@ -10366,7 +10380,9 @@
       "proof": "Dowód",
       "proofRequired": "Plik z dowodem jest wymagany.",
       "proofExisting": "Plik z dowodem jest już dołączony — prześlij nowy, aby go zastąpić.",
-      "viewProof": "Dowód"
+      "viewProof": "Dowód",
+      "date": "Data",
+      "dateFallback": "Bez daty liczy się dzień wpisania."
     },
     "expenseKind": {
       "amount": "Kwota",
@@ -10949,8 +10965,6 @@
   },
   "ledger": {
     "intro": "Używane wyłącznie do eksportu dla biura rachunkowego — PicPeak nie prowadzi ksiąg w systemie podwójnego zapisu. Domyślny plan kont i kody VAT odpowiadają szwajcarskiemu/liechtensteińskiemu planowi KMU; dostosuj je do ustawień swojego księgowego.",
-    "settingsSaved": "Mapowania zapisane.",
-    "saveDefaults": "Zapisz mapowania",
     "accountType": {
       "asset": "Aktywa",
       "liability": "Zobowiązania",
@@ -11111,7 +11125,11 @@
     "cancelledFootnote_other": "Anulowane faktury: {{count}} — kwoty nie wliczają się do sum (pokazane dla ciągłości ewidencji).",
     "costsErrorTitle": "Nie udało się wczytać kosztów",
     "cancelledFootnote_few": "Anulowane faktury: {{count}} — kwoty nie wliczają się do sum (pokazane dla ciągłości ewidencji).",
-    "cancelledFootnote_many": "Anulowane faktury: {{count}} — kwoty nie wliczają się do sum (pokazane dla ciągłości ewidencji)."
+    "cancelledFootnote_many": "Anulowane faktury: {{count}} — kwoty nie wliczają się do sum (pokazane dla ciągłości ewidencji).",
+    "photoSales": {
+      "title": "Sprzedaż zdjęć kartą: {{amount}}",
+      "body": "Zamówienia: {{orders}}, brutto. Nie mają faktury ani zapisanego VAT, więc nie wchodzą do sum ani do eksportu dla księgowego. Zapytaj księgowego, jak je rozliczyć."
+    }
   },
   "booking": {
     "status": {
@@ -11531,7 +11549,11 @@
         "vatCode": "Kod VAT należnego",
         "vatCodeHint": "Wymagany, gdy ta usługa jest rozliczana przez sprzedaż odbitek lub zamówienia produktów albumowych. Oferty i faktury, które piszesz, używają stawki VAT wybranej w dokumencie.",
         "vatCodeMissing": "{{code}} (nieskonfigurowany)",
-        "vatCodeNone": "Brak"
+        "vatCodeNone": "Brak",
+        "pricingMode": "Wycena",
+        "fixedPrice": "Cena pakietu",
+        "fixedPriceRequired": "Wprowadź nieujemną cenę pakietu w {{currency}}.",
+        "fixedPriceHint": "Wyświetlana w wierszu pakietu; zawarte pozycje pojawiają się poniżej bez cen jednostkowych."
       },
       "newPackage": "Nowy pakiet",
       "newPromotion": "Nowa promocja",
@@ -11539,7 +11561,7 @@
       "newTextBlock": "Nowy blok tekstu",
       "packageItem": "Pozycja",
       "packageItems": "Pozycje",
-      "packagesIntro": "Pakiet z jedną pozycją pokazuje jej cenę w wierszu pakietu; przy kilku pozycjach każda zachowuje swoją cenę, a wiersz pakietu pokazuje sumę.",
+      "packagesIntro": "Zestawy usług z katalogu. Wyceniaj pakiet jako sumę jego pozycji lub ustaw stałą cenę pakietu, przy której zawarte pozycje są wyświetlane bez cen indywidualnych.",
       "perDay": "za dzień",
       "perHour": "za godzinę",
       "placeholdersHint": "Zmienne:",
@@ -11594,7 +11616,15 @@
       "noEndDate": "Bez daty końcowej",
       "validFromNoEnd": "Od {{date}}, bez daty końcowej",
       "validUntilOnly": "Do",
-      "examplesHint": "Zarchiwizowane wpisy o nazwie „Przykład: …” pokazują, jak działa każda część. Edytuj jeden i przywróć go, aby go użyć."
+      "examplesHint": "Zarchiwizowane wpisy o nazwie „Przykład: …” pokazują, jak działa każda część. Edytuj jeden i przywróć go, aby go użyć.",
+      "moveUp": "Przesuń {{name}} w górę",
+      "moveDown": "Przesuń {{name}} w dół",
+      "vatCodeBadge": "VAT: {{code}}",
+      "pricingMode": {
+        "sum": "Suma pozycji",
+        "fixed": "Stała cena pakietu",
+        "fixedShort": "Stała"
+      }
     },
     "promotions": {
       "panelHint": "Najpierw stosowane są procenty, potem kwoty stałe — nigdy więcej niż suma częściowa.",
@@ -11646,7 +11676,28 @@
       "versions": "Opublikowane wersje",
       "contractTemplate": "Szablon umowy",
       "contractTemplateDefault": "— Domyślny szablon umowy —",
-      "contractTemplateUnavailable": "{{name}} (już niedostępny)"
+      "contractTemplateUnavailable": "{{name}} (już niedostępny)",
+      "readOnly": "Możesz oglądać ten szablon, ale nie możesz go zmieniać.",
+      "readOnlyArchived": "Ten szablon jest zarchiwizowany. Nie można go już zmieniać.",
+      "previewPdf": "Podgląd PDF",
+      "previewLoading": "Generowanie podglądu…",
+      "previewEmptyHint": "Dodaj co najmniej jedną pozycję, aby wyświetlić podgląd",
+      "filterEventType": "Typ wydarzenia",
+      "allEventTypes": "Wszystkie typy wydarzeń",
+      "filterContains": "Zawiera",
+      "filterContainsPlaceholder": "Szukaj nazwy lub pozycji…",
+      "filterMinPrice": "Cena min.",
+      "filterMaxPrice": "Cena maks.",
+      "filterMinPriceCurrency": "Cena min. ({{currency}})",
+      "filterMaxPriceCurrency": "Cena maks. ({{currency}})",
+      "filterMixedCurrenciesHint": "Szablony używają różnych walut; przedziały cenowe porównują wartości liczbowe.",
+      "filterMatchCount": "Wyświetlono {{shown}} z {{total}}",
+      "clearFilters": "Wyczyść filtry",
+      "noFilterMatches": "Żaden szablon nie pasuje do filtrów.",
+      "rateBasedPrice": "Według stawki",
+      "includesRateItems": "Zawiera pozycje wg stawki",
+      "hasAddOns": "Dostępne opcjonalne dodatki",
+      "netEstimate": "{{amount}} (netto, szacunek)"
     },
     "textBlocks": {
       "insert": "Wstaw blok tekstu…"
@@ -12173,8 +12224,6 @@
       "installmentDefaults": "Domyślne wyzwalacze rat",
       "contracts": "Umowy",
       "quotesTos": "Krok regulaminu / OWU",
-      "dashboardOverview": "Przegląd CRM w panelu",
-      "dashboardOverviewHint": "Ukryj kafelki przeglądu CRM w panelu administratora. Domyślnie wyświetlane są wszystkie; odznacz, aby ukryć.",
       "documents": "Dokumenty klientów",
       "documentsHint": "Dokumenty wymieniane z klientami w ich portalu. Pliki przesłane przez klientów są dla nich niedostępne do czasu sprawdzenia.",
       "portalInvitations": "Zaproszenia do portalu klienta",
@@ -12311,18 +12360,6 @@
       "label": "Format numeru umowy",
       "help": "Obsługiwane znaczniki: {YEAR}, {MONTH}, {SEQ:04d}. Przykład: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
     },
-    "crm_overview_show_revenue": {
-      "label": "Kafelki przychodów (30 / 90 / 365 dni)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Kafelek zaległych płatności"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Lejek ofert (według statusu)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Lejek faktur (według statusu)"
-    },
     "crm_contracts_notify_each_signature": {
       "label": "Wysyłaj mi e-mail przy każdym podpisie (nie tylko, gdy podpiszą wszyscy)"
     },
@@ -12419,7 +12456,9 @@
       "updating": "Aktualizowanie kwoty…",
       "totalChanged": "Łączna kwota wynosi teraz {{total}}. Sprawdź ją i zaakceptuj ponownie.",
       "locked": "Dodatki zostały ustalone w chwili akceptacji. Skontaktuj się z nami, aby otrzymać zmienioną ofertę.",
-      "changeUntil": "Możesz zmieniać dodatki do {{time}}. Zaakceptuj ponownie, aby potwierdzić zmianę."
+      "changeUntil": "Możesz zmienić dodatki do {{time}}. Potwierdzenie zmiany tworzy nową wersję oferty i zamyka ten link.",
+      "revisionSaved": "Zaktualizowany wybór dodatków został zapisany jako wersja #{{number}}. Ten link jest już zamknięty; zapisaliśmy zaktualizowaną ofertę i wysłaliśmy jej kopię na Twój e-mail.",
+      "openRevision": "Otwórz wersję #{{number}}"
     },
     "message": {
       "label": "Twoja wiadomość do nas (opcjonalnie)",
@@ -12813,7 +12852,6 @@
       "inactive": "Nieaktywny",
       "delete": "Usuń",
       "deleteConfirm": "Usunąć ten blok?",
-      "save": "Zapisz",
       "noTranslation": "Brak tłumaczenia",
       "createdToast": "Blok utworzony.",
       "createError": "Nie udało się utworzyć",
@@ -12848,7 +12886,10 @@
         "nda_mutual": "Poufność (wzajemna)",
         "closing_jurisdiction_ch": "Postanowienia końcowe (prawo szwajcarskie)",
         "closing_jurisdiction_de": "Postanowienia końcowe (prawo niemieckie)"
-      }
+      },
+      "readOnly": "Możesz oglądać te bloki, ale nie możesz ich zmieniać.",
+      "incomplete": "Blok wymaga nazwy i tekstu w języku angielskim",
+      "deletedElsewhere": "Ten blok został usunięty w innym miejscu. Zapisanie utworzy go ponownie jako nowy blok, a odrzucenie usunie wpisany tekst."
     },
     "templates": {
       "title": "Szablony umów",
@@ -13533,10 +13574,10 @@
     "title": "Przegląd CRM",
     "loadError": "Nie udało się wczytać statystyk CRM. Sprawdź, czy masz uprawnienie bills.view lub quotes.view i czy backend ma najnowszą wersję.",
     "revenue": {
-      "month": "Przychody · ostatnie 30 dni",
-      "quarter": "Przychody · ostatnie 90 dni",
-      "yearCalendar": "Przychody · ten rok",
-      "year": "Przychody · ostatnie 365 dni",
+      "month": "Opłacone przychody · ostatnie 30 dni",
+      "quarter": "Opłacone przychody · ostatnie 90 dni",
+      "yearCalendar": "Opłacone przychody · ten rok",
+      "year": "Opłacone przychody · ostatnie 365 dni",
       "toggleHint": "Stuknij, aby zmienić okres"
     },
     "outstanding": "Zaległe płatności",
@@ -14425,7 +14466,8 @@
       "rhythmMarginMonths": "Margines rytmu rezerwacji (miesiące)",
       "graceDays": "Okres karencji (dni)",
       "saved": "Zasady zapisane",
-      "activityMinBookings": "Aktywny: minimalna liczba opłaconych rezerwacji"
+      "activityMinBookings": "Aktywny: minimalna liczba opłaconych rezerwacji",
+      "milestonesInvalid": "Podaj jubileusze jako pełne lata od 1 do 100"
     },
     "customer": {
       "title": "Prezenty",
@@ -15661,5 +15703,148 @@
     },
     "featureTitle": "Licencje na wykorzystanie zdjęć",
     "featureDescription": "Pozwól klientom komercyjnym składać wnioski o indywidualne licencje na wykorzystanie zdjęć z galerii, wyceniaj je, utrwalaj warunki i udostępniaj potwierdzenia PDF."
+  },
+  "adminLayout": {
+    "customize": "Dostosuj",
+    "title": "Dostosuj menu i panel",
+    "subtitle": "Umieść na górze to, czego używasz najczęściej, i ukryj to, czego nie potrzebujesz.",
+    "scope": "Który układ",
+    "scopeOwn": "Mój układ",
+    "scopeOwnHint": "Widzisz go tylko Ty.",
+    "scopeDefault": "Domyślny dla wszystkich",
+    "scopeDefaultHint": "Dla każdego administratora bez własnego układu.",
+    "ownWins": "Masz własny układ, więc zmiany tutaj nie pojawią się w Twoim menu ani panelu.",
+    "menuTab": "Menu",
+    "reset": "Przywróć domyślne",
+    "resetOwnConfirm": "Twoje menu i panel wrócą do układu domyślnego. Twój własny układ zostanie usunięty.",
+    "resetDefaultConfirm": "Domyślne menu i panel wrócą do stanu fabrycznego PicPeak. Administratorzy z własnym układem zachowają go.",
+    "resetDone": "Układ przywrócony",
+    "saved": "Układ zapisany",
+    "saveFailed": "Nie udało się zapisać układu",
+    "mainMenu": "Menu główne",
+    "mainMenuHint": "Przeciągnij, aby posortować, użyj oka, aby ukryć. Ukryta strona nadal otwiera się z wyszukiwania i z linków.",
+    "sections": "Strony w każdej sekcji",
+    "sectionsHint": "Sekcja otwiera się na najwyższej stronie. Przypnij stronę, aby mieć ją także w menu głównym.",
+    "sectionEmpty": "Niewidoczne: wszystkie strony są ukryte",
+    "alwaysShown": "Zawsze widoczne",
+    "show": "Pokaż",
+    "hide": "Ukryj",
+    "showItem": "Pokaż „{{name}}”",
+    "pin": "Przypnij do menu głównego",
+    "unpin": "Usuń z menu głównego",
+    "pinItem": "Przypnij „{{name}}” do menu głównego",
+    "library": "Dodaj elementy",
+    "libraryEmpty": "Wszystko, czego możesz używać, jest w Twoim panelu. Usunięte elementy znajdziesz tutaj.",
+    "addItem": "Dodaj „{{name}}” do panelu",
+    "remove": "Usuń z panelu",
+    "removeItem": "Usuń „{{name}}” z panelu",
+    "conditional": "Widoczne tylko wtedy, gdy coś czeka",
+    "dashboardEmpty": "Twój panel jest teraz pusty",
+    "dashboardEmptyHint": "Wybierz, co chcesz tu widzieć.",
+    "dnd": {
+      "picked": "Podniesiono „{{name}}”, pozycja {{position}} z {{total}}.",
+      "over": "„{{name}}” nad pozycją {{position}} z {{total}}.",
+      "dropped": "Upuszczono „{{name}}” na pozycji {{position}} z {{total}}.",
+      "cancelled": "Anulowano przenoszenie, „{{name}}” wraca na swoje miejsce."
+    }
+  },
+  "statistics": {
+    "title": "Statystyki",
+    "intro": "Przychody, koszty i zysk według miesięcy i lat. Faktury liczą się z datą wystawienia, bez VAT. Wartości orientacyjne, nie dokument podatkowy.",
+    "tab": {
+      "year": "Rok",
+      "years": "Wszystkie lata",
+      "goals": "Cele"
+    },
+    "previousYear": "Poprzedni rok",
+    "nextYear": "Następny rok",
+    "currency": "Waluta",
+    "revenue": "Przychody",
+    "skontoHint": "Rabaty za wcześniejszą płatność nie są odliczane, tak jak w raporcie podatkowym.",
+    "costs": "Koszty",
+    "profit": "Zysk",
+    "total": "Razem",
+    "month": "Miesiąc",
+    "year": "Rok",
+    "compare": "{{change}} w porównaniu z {{year}}",
+    "empty": "Brak przychodów i kosztów w {{year}} r.",
+    "emptyYears": "Brak przychodów i kosztów.",
+    "loadFailed": "Nie udało się wczytać statystyk.",
+    "completeViewRequired": "Statystyki obejmują całe studio. Twoje konto widzi tylko własne dokumenty, dlatego nie są dla Ciebie dostępne. Zapytaj superadministratora.",
+    "openDeposits": "Otrzymane zaliczki, jeszcze niezafakturowane: {{amount}}. Liczą się, gdy znajdą się na fakturze.",
+    "pendingRebill": "Koszty do przeniesienia na klientów: {{amount}}",
+    "chfExpenses": "Własne wydatki są prowadzone w CHF i nie wchodzą do kwot w {{currency}}.",
+    "source": {
+      "services": "Usługi",
+      "prints": "Sprzedaż wydruków",
+      "photoSales": "Sprzedaż zdjęć kartą (brutto)",
+      "rebillMarkup": "Marża na przeniesionych kosztach",
+      "rebilledCosts": "Przeniesione koszty",
+      "incoming": "Faktury przychodzące",
+      "expenses": "Własne wydatki"
+    },
+    "chart": {
+      "revenue": "Przychody według miesięcy",
+      "revenueHint": "Przeniesione koszty nie liczą się do celu.",
+      "profit": "Koszty i zysk według miesięcy",
+      "revenueYear": "Cel przychodów w ciągu roku",
+      "profitYear": "Cel zysku w ciągu roku",
+      "revenuePerYear": "Przychody według lat",
+      "profitPerYear": "Koszty i zysk według lat"
+    },
+    "goal": {
+      "revenue": "Cel przychodów",
+      "profit": "Cel zysku",
+      "of": "z {{goal}}",
+      "reached": "Cel roczny osiągnięty",
+      "monthTarget": "Cel na ten miesiąc",
+      "monthActual": "Dotychczas w tym miesiącu",
+      "monthMissing": "Brakuje w tym miesiącu",
+      "catchUp": "Potrzebne w tym miesiącu, aby nadrobić",
+      "target": "Cel miesięczny",
+      "profitTarget": "Miesięczny cel zysku",
+      "plan": "Plan",
+      "actual": "Osiągnięto dotychczas",
+      "ahead": "Wcześniejsze miesiące wyprzedzały plan, więc brakuje mniej, niż wynikałoby z samego tego miesiąca.",
+      "otherCurrency": "Cel na {{year}} jest ustawiony w {{currency}} i nie jest tu pokazany."
+    },
+    "goals": {
+      "title": "Cele na {{year}}",
+      "hint": "Cel jest rozłożony na miesiące, w których pracujesz. Zostaw pole puste, aby nie ustawiać celu.",
+      "revenueHint": "Koszty przenoszone na klienta się nie liczą, tylko Twoja marża.",
+      "profitHint": "Przychody minus wszystkie zapisane koszty.",
+      "saved": "Cele zapisane.",
+      "saveFailed": "Nie udało się zapisać celów.",
+      "readOnly": "Widzisz cele, ale Twoja rola nie może ich zmieniać.",
+      "currencyChanged": "Cele ustawiono w {{old}} ({{amounts}}). Wprowadź je ponownie w {{currency}}; do tego czasu nie ma celu ani przypomnienia."
+    },
+    "holidays": {
+      "title": "Urlop",
+      "hint": "Dni wolne obniżają cel swojego miesiąca, a pozostałe miesiące przejmują resztę. Miesiąc całkowicie wolny nie ma celu.",
+      "from": "Pierwszy dzień",
+      "to": "Ostatni dzień",
+      "label": "Nazwa (opcjonalnie)",
+      "outside": "Poza rokiem {{year}}",
+      "order": "Kończy się przed początkiem",
+      "remove": "Usuń urlop",
+      "add": "Dodaj urlop",
+      "addMonth": "Dodaj cały miesiąc…",
+      "days": "Dni wolne: {{days}}",
+      "missing": "Podaj pierwszy i ostatni dzień każdego urlopu."
+    },
+    "reminder": {
+      "title": "Przypomnienie",
+      "enable": "Wyślij e-mail tydzień przed końcem miesiąca, gdy czegoś jeszcze brakuje",
+      "hint": "Najwyżej jeden e-mail w miesiącu i żaden, gdy jesteś na dobrej drodze. Mogą go otrzymać tylko superadministratorzy, bo zawiera dane całego studia.",
+      "recipients": "Wyślij do",
+      "recipientMissing": "Wybierz, kto dostanie przypomnienie."
+    },
+    "dashboard": {
+      "title": "Ten miesiąc",
+      "open": "Otwórz statystyki"
+    },
+    "previousRevenue": "Przychody {{year}}",
+    "compareMonths": "{{months}}: {{change}} w porównaniu z {{year}}",
+    "otherCurrencies": "Tylko kwoty w {{currency}}. Są też przychody w {{others}}: wybierz walutę powyżej."
   }
 }

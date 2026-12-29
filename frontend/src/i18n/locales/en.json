@@ -1704,7 +1704,10 @@
       "groupsHint": "Checked when this step runs. Needs a customer on the run: customer, quote, contract and invoice triggers have one; on gallery and event triggers this is always “no”.",
       "whatsappTemplate": "WhatsApp template",
       "whatsappTemplateNone": "— Select a template —",
-      "whatsappHint": "Goes to the run’s customer (or the event’s customer account) only if they agreed to WhatsApp messages and have a phone number. Set up the template in Settings → WhatsApp; otherwise the step is skipped."
+      "whatsappHint": "Goes to the run’s customer (or the event’s customer account) only if they agreed to WhatsApp messages and have a phone number. Set up the template in Settings → WhatsApp; otherwise the step is skipped.",
+      "readOnly": "You can see this workflow but not change it.",
+      "textPending": "Load the text into the editor before saving",
+      "textDiscard": "Your changes to the text have not been loaded into the editor. Going back to the canvas discards them."
     },
     "confirmDeleteNamed": "Delete \"{{name}}\"? Runs in progress stop and the flow cannot be restored.",
     "deleteAction": "Delete workflow",
@@ -4277,6 +4280,12 @@
         "title": "Several categories per photo",
         "description": "A photo can be in more than one category, for example Group photos and Party. Guests can pick several category filters and see the photos that are in all of them. Turning this off keeps one category per photo, the first one; the others stay stored.",
         "requires": "Needs Folders separate from categories."
+      },
+      "financialStatistics": {
+        "title": "Statistics and goals",
+        "description": "Revenue by source, costs and profit per month and year, with yearly goals that take your holidays into account and an optional reminder email. Covers the whole studio, so only super admins see the figures.",
+        "sidebar": "Statistics",
+        "requiresAccounting": "Enable Accounting first — Statistics live in the Accounting section."
       }
     },
     "customerSurface": {
@@ -4286,7 +4295,6 @@
       "showLogoHint": "Uses the same branding logo configured above.",
       "showCompanyName": "Show company name in customer header",
       "showCompanyNameHint": "Hide if your logo already includes the company name.",
-      "save": "Save header settings",
       "saved": "Customer dashboard branding saved",
       "error": "Could not save settings"
     },
@@ -6503,6 +6511,9 @@
       "monthly_billing_items_queued": "Monthly billing items queued",
       "installment_plan_updated": "Installment plan updated",
       "expense_created": "Expense created",
+      "financial_goal_updated": "Goals for {{year}} updated",
+      "goal_reminder_updated": "Goal reminder settings updated",
+      "goal_reminder_sent": "Goal reminder sent",
       "expense_updated": "Expense updated",
       "expense_paid": "Expense marked paid",
       "expense_invoiced": "Expense invoiced",
@@ -7044,7 +7055,6 @@
       "smtpPass": "SMTP Password",
       "smtpSsl": "SSL (465)",
       "smtpStarttls": "STARTTLS (587)",
-      "save": "Save Customer Mailbox",
       "savedToast": "Customer mailbox saved.",
       "requiredFields": "Host, port and username are required.",
       "testOk": "Connected to {{folder}} — {{messages}} messages, {{unseen}} unread.",
@@ -9585,6 +9595,8 @@
       "featuresSection": "Customer features",
       "featuresHint": "Per-customer overrides for the customer-surface tabs. The global toggles in Settings → Customer Surface are the master switch — when global is OFF nobody sees the tab, regardless of what you set here. Defaults are ON, so flip a switch OFF to hide a tab for this specific customer.",
       "passwordSection": "Account actions",
+      "statusSection": "Account status",
+      "unsavedDiscarded": "Your unsaved changes on this page will be discarded.",
       "passwordHint": "Sends a 7-day single-use reset link to the customer's email. The customer's current password keeps working until they click the link and set a new one.",
       "passwordReset": {
         "button": "Send password reset email",
@@ -9604,7 +9616,8 @@
       "companyName": "Company name",
       "marketingSection": "Newsletter consent",
       "groupsSection": "Groups",
-      "whatsappSection": "WhatsApp messages"
+      "whatsappSection": "WhatsApp messages",
+      "readOnly": "You can see this customer but not change the details."
     },
     "billing": {
       "section": "Billing cadence",
@@ -9947,7 +9960,8 @@
     "subnav": {
       "incomingInvoices": "Incoming invoices",
       "expenses": "Expenses",
-      "taxReport": "Tax"
+      "taxReport": "Tax",
+      "statistics": "Statistics"
     },
     "taxTreatment": {
       "domestic": "Domestic (with VAT)",
@@ -10074,7 +10088,9 @@
       "proof": "Proof",
       "proofRequired": "A proof file is required.",
       "proofExisting": "A proof file is already attached — upload a new one to replace it.",
-      "viewProof": "Proof"
+      "viewProof": "Proof",
+      "date": "Date",
+      "dateFallback": "Without a date it counts on the day it was entered."
     },
     "expenseKind": {
       "amount": "Amount",
@@ -10655,8 +10671,6 @@
   },
   "ledger": {
     "intro": "Used only to produce the Treuhänder export — picpeak does not keep double-entry books. The seeded chart + VAT codes follow the Swiss/LI KMU-Kontenrahmen; adjust them to match your Treuhänder’s setup.",
-    "settingsSaved": "Mappings saved.",
-    "saveDefaults": "Save mappings",
     "accountType": {
       "asset": "Asset",
       "liability": "Liability",
@@ -10815,7 +10829,11 @@
     },
     "cancelledFootnote_one": "{{count}} cancelled invoice(s) — amounts excluded from totals (shown for audit-trail continuity).",
     "cancelledFootnote_other": "{{count}} cancelled invoice(s) — amounts excluded from totals (shown for audit-trail continuity).",
-    "costsErrorTitle": "Costs could not be loaded"
+    "costsErrorTitle": "Costs could not be loaded",
+    "photoSales": {
+      "title": "Photo sales by card: {{amount}}",
+      "body": "{{orders}} order(s), gross. They have no invoice and no recorded VAT, so they are not part of the totals here or of the accountant export. Check with your accountant how to declare them."
+    }
   },
   "booking": {
     "status": {
@@ -11280,7 +11298,11 @@
         "vatCode": "Output VAT code",
         "vatCodeHint": "Needed when print sales or album product orders bill this service. Quotes and invoices you write use the VAT rate chosen on the document.",
         "vatCodeMissing": "{{code}} (not configured)",
-        "vatCodeNone": "None"
+        "vatCodeNone": "None",
+        "pricingMode": "Pricing",
+        "fixedPrice": "Package price",
+        "fixedPriceRequired": "Enter a non-negative package price in {{currency}}.",
+        "fixedPriceHint": "Shown on the package line; included items appear below without individual prices."
       },
       "newPackage": "New package",
       "newPromotion": "New promotion",
@@ -11288,7 +11310,7 @@
       "newTextBlock": "New text block",
       "packageItem": "Item",
       "packageItems": "Items",
-      "packagesIntro": "A package with one item shows its price on the package line; with several items, each item keeps its price and the package line shows the sum.",
+      "packagesIntro": "Bundles of catalogue services. Price a package as the sum of its items, or set a fixed package price where included items are listed without individual prices.",
       "perDay": "per day",
       "perHour": "per hour",
       "placeholdersHint": "Placeholders:",
@@ -11341,7 +11363,15 @@
       "noEndDate": "No end date",
       "validFromNoEnd": "From {{date}}, no end date",
       "validUntilOnly": "Until",
-      "examplesHint": "Archived entries named \"Example: …\" show how each part works. Edit one and restore it to use it."
+      "examplesHint": "Archived entries named \"Example: …\" show how each part works. Edit one and restore it to use it.",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
+      "vatCodeBadge": "VAT: {{code}}",
+      "pricingMode": {
+        "sum": "Sum of items",
+        "fixed": "Fixed package price",
+        "fixedShort": "Fixed"
+      }
     },
     "promotions": {
       "panelHint": "Percentages apply first, then fixed amounts — never more than the subtotal.",
@@ -11393,7 +11423,28 @@
       "versions": "Published versions",
       "contractTemplate": "Contract template",
       "contractTemplateDefault": "— The default contract template —",
-      "contractTemplateUnavailable": "{{name}} (no longer available)"
+      "contractTemplateUnavailable": "{{name}} (no longer available)",
+      "readOnly": "You can see this template but not change it.",
+      "readOnlyArchived": "This template is archived. It can no longer be changed.",
+      "previewPdf": "Preview PDF",
+      "previewLoading": "Generating preview…",
+      "previewEmptyHint": "Add at least one line to preview",
+      "filterEventType": "Event type",
+      "allEventTypes": "All event types",
+      "filterContains": "Contains",
+      "filterContainsPlaceholder": "Search name or items…",
+      "filterMinPrice": "Min price",
+      "filterMaxPrice": "Max price",
+      "filterMinPriceCurrency": "Min price ({{currency}})",
+      "filterMaxPriceCurrency": "Max price ({{currency}})",
+      "filterMixedCurrenciesHint": "Templates use multiple currencies; price bounds compare numeric totals.",
+      "filterMatchCount": "Showing {{shown}} of {{total}}",
+      "clearFilters": "Clear filters",
+      "noFilterMatches": "No templates match your filters.",
+      "rateBasedPrice": "Rate-based",
+      "includesRateItems": "Includes rate-based items",
+      "hasAddOns": "Optional add-ons available",
+      "netEstimate": "{{amount}} (net, estimate)"
     },
     "textBlocks": {
       "insert": "Insert text block…"
@@ -11952,8 +12003,6 @@
       "installmentDefaults": "Default installment triggers",
       "contracts": "Contracts",
       "quotesTos": "Terms of Service / AGB step",
-      "dashboardOverview": "Dashboard CRM overview",
-      "dashboardOverviewHint": "Hide CRM overview tiles on the admin dashboard. All tiles render by default; uncheck to hide.",
       "documents": "Customer documents",
       "documentsHint": "Documents exchanged with customers in their portal. Customer uploads stay unavailable to them until reviewed.",
       "portalInvitations": "Customer portal invitations",
@@ -12090,18 +12139,6 @@
       "label": "Contract number format",
       "help": "Supported tokens: {YEAR}, {MONTH}, {SEQ:04d}. Example: LBM-C-{YEAR}-{SEQ:04d} → LBM-C-2026-0001."
     },
-    "crm_overview_show_revenue": {
-      "label": "Revenue tiles (30 / 90 / 365 days)"
-    },
-    "crm_overview_show_outstanding": {
-      "label": "Outstanding payments tile"
-    },
-    "crm_overview_show_quotes": {
-      "label": "Quotes pipeline (per-status)"
-    },
-    "crm_overview_show_invoices": {
-      "label": "Invoices pipeline (per-status)"
-    },
     "crm_contracts_notify_each_signature": {
       "label": "Email me every time a signer signs (not only when everyone has)"
     },
@@ -12198,7 +12235,9 @@
       "updating": "Updating the total…",
       "totalChanged": "The total is now {{total}}. Please check it and accept again.",
       "locked": "The add-ons were fixed when you accepted. Please contact us for a revised quote.",
-      "changeUntil": "You can change your add-ons until {{time}}. Accept again to confirm a change."
+      "changeUntil": "You can change your add-ons until {{time}}. Confirming a change creates a new revision and closes this link.",
+      "revisionSaved": "Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote and emailed you a copy.",
+      "openRevision": "Open revision #{{number}}"
     },
     "message": {
       "label": "Your message to us (optional)",
@@ -12584,7 +12623,6 @@
       "inactive": "Inactive",
       "delete": "Delete",
       "deleteConfirm": "Delete this block?",
-      "save": "Save",
       "noTranslation": "No translation yet",
       "createdToast": "Block created.",
       "createError": "Create failed",
@@ -12619,7 +12657,10 @@
         "nda_mutual": "Confidentiality (mutual)",
         "closing_jurisdiction_ch": "Closing provisions (Swiss law)",
         "closing_jurisdiction_de": "Closing provisions (German law)"
-      }
+      },
+      "readOnly": "You can see these blocks but not change them.",
+      "incomplete": "A block needs a name and an English text",
+      "deletedElsewhere": "This block was deleted elsewhere. Saving creates it again as a new block; Discard drops your text."
     },
     "templates": {
       "title": "Contract templates",
@@ -13290,10 +13331,10 @@
     "title": "CRM overview",
     "loadError": "Could not load CRM stats. Check that you have bills.view or quotes.view permission and that the backend is on the latest build.",
     "revenue": {
-      "month": "Revenue · last 30 days",
-      "quarter": "Revenue · last 90 days",
-      "yearCalendar": "Revenue · this year",
-      "year": "Revenue · last 365 days",
+      "month": "Paid revenue · last 30 days",
+      "quarter": "Paid revenue · last 90 days",
+      "yearCalendar": "Paid revenue · this year",
+      "year": "Paid revenue · last 365 days",
       "toggleHint": "Tap to switch window"
     },
     "outstanding": "Outstanding payments",
@@ -14427,7 +14468,8 @@
       "rhythmMarginMonths": "Booking rhythm margin (months)",
       "graceDays": "Grace period (days)",
       "saved": "Rules saved",
-      "activityMinBookings": "Active: minimum paid bookings"
+      "activityMinBookings": "Active: minimum paid bookings",
+      "milestonesInvalid": "Enter the milestones as whole years from 1 to 100"
     },
     "customer": {
       "title": "Gifts",
@@ -15738,5 +15780,148 @@
     },
     "featureTitle": "Image usage licences",
     "featureDescription": "Let commercial clients request custom image usage licences from galleries, quote them, freeze terms, and download PDF confirmations."
+  },
+  "adminLayout": {
+    "customize": "Customize",
+    "title": "Customize menu and dashboard",
+    "subtitle": "Put what you use most on top and hide what you do not need.",
+    "scope": "Which layout",
+    "scopeOwn": "My layout",
+    "scopeOwnHint": "Only you see it.",
+    "scopeDefault": "Default for everyone",
+    "scopeDefaultHint": "For every admin without a layout of their own.",
+    "ownWins": "You have a layout of your own, so changes here do not show in your menu or dashboard.",
+    "menuTab": "Menu",
+    "reset": "Reset to default",
+    "resetOwnConfirm": "Your menu and dashboard go back to the default. Your own arrangement is deleted.",
+    "resetDefaultConfirm": "The default menu and dashboard go back to how PicPeak ships them. Admins with a layout of their own keep it.",
+    "resetDone": "Layout reset",
+    "saved": "Layout saved",
+    "saveFailed": "Could not save the layout",
+    "mainMenu": "Main menu",
+    "mainMenuHint": "Drag to sort, use the eye to hide. A hidden page still opens from search and from links.",
+    "sections": "Pages in each section",
+    "sectionsHint": "A section opens on its topmost page. Pin a page to have it in the main menu as well.",
+    "sectionEmpty": "Not shown: all its pages are hidden",
+    "alwaysShown": "Always shown",
+    "show": "Show",
+    "hide": "Hide",
+    "showItem": "Show “{{name}}”",
+    "pin": "Pin to the main menu",
+    "unpin": "Remove from the main menu",
+    "pinItem": "Pin “{{name}}” to the main menu",
+    "library": "Add items",
+    "libraryEmpty": "Everything you can use is on your dashboard. Items you remove are kept here.",
+    "addItem": "Add “{{name}}” to the dashboard",
+    "remove": "Remove from the dashboard",
+    "removeItem": "Remove “{{name}}” from the dashboard",
+    "conditional": "Only shown when something is waiting",
+    "dashboardEmpty": "Nothing on your dashboard right now",
+    "dashboardEmptyHint": "Choose what you want to see here.",
+    "dnd": {
+      "picked": "“{{name}}” picked up, position {{position}} of {{total}}.",
+      "over": "“{{name}}” over position {{position}} of {{total}}.",
+      "dropped": "“{{name}}” dropped at position {{position}} of {{total}}.",
+      "cancelled": "Move cancelled, “{{name}}” is back in its place."
+    }
+  },
+  "statistics": {
+    "title": "Statistics",
+    "intro": "Revenue, costs and profit by month and year. Invoices count on their issue date, without VAT. A guideline, not a tax document.",
+    "tab": {
+      "year": "Year",
+      "years": "All years",
+      "goals": "Goals"
+    },
+    "previousYear": "Previous year",
+    "nextYear": "Next year",
+    "currency": "Currency",
+    "revenue": "Revenue",
+    "skontoHint": "Early-payment discounts are not deducted, as in the tax report.",
+    "costs": "Costs",
+    "profit": "Profit",
+    "total": "Total",
+    "month": "Month",
+    "year": "Year",
+    "compare": "{{change}} compared with {{year}}",
+    "empty": "No revenue or costs in {{year}} yet.",
+    "emptyYears": "No revenue or costs yet.",
+    "loadFailed": "Could not load the statistics.",
+    "completeViewRequired": "The statistics cover the whole studio. Your account only sees its own documents, so they are not available to you. Ask a super admin.",
+    "openDeposits": "Deposits received, not invoiced yet: {{amount}}. They count once they are on an invoice.",
+    "pendingRebill": "Costs still to pass on to clients: {{amount}}",
+    "chfExpenses": "Own expenses are kept in CHF and are not part of the figures in {{currency}}.",
+    "source": {
+      "services": "Services",
+      "prints": "Print sales",
+      "photoSales": "Photo sales by card (gross)",
+      "rebillMarkup": "Markup on passed-on costs",
+      "rebilledCosts": "Passed-on costs",
+      "incoming": "Incoming invoices",
+      "expenses": "Own expenses"
+    },
+    "chart": {
+      "revenue": "Revenue by month",
+      "revenueHint": "Passed-on costs do not count towards the target.",
+      "profit": "Costs and profit by month",
+      "revenueYear": "Revenue goal over the year",
+      "profitYear": "Profit goal over the year",
+      "revenuePerYear": "Revenue by year",
+      "profitPerYear": "Costs and profit by year"
+    },
+    "goal": {
+      "revenue": "Revenue goal",
+      "profit": "Profit goal",
+      "of": "of {{goal}}",
+      "reached": "Yearly goal reached",
+      "monthTarget": "Target this month",
+      "monthActual": "So far this month",
+      "monthMissing": "Still missing this month",
+      "catchUp": "Needed this month to catch up",
+      "target": "Monthly target",
+      "profitTarget": "Profit target",
+      "plan": "Plan",
+      "actual": "Reached so far",
+      "ahead": "Earlier months were ahead of plan, so less is missing than this month alone suggests.",
+      "otherCurrency": "The goal for {{year}} is set in {{currency}} and is not shown here."
+    },
+    "goals": {
+      "title": "Goals for {{year}}",
+      "hint": "The goal is spread over the months you work. Leave a field empty for no goal.",
+      "revenueHint": "Costs you pass on to a client do not count, only your markup on them.",
+      "profitHint": "Revenue minus all recorded costs.",
+      "saved": "Goals saved.",
+      "saveFailed": "Could not save the goals.",
+      "readOnly": "You can see the goals, but your role cannot change them.",
+      "currencyChanged": "The goals were set in {{old}} ({{amounts}}). Enter them again in {{currency}}; until then there is no goal and no reminder."
+    },
+    "holidays": {
+      "title": "Holidays",
+      "hint": "Days off lower the target of their month, and the other months carry a little more. A month that is off completely has no target.",
+      "from": "First day",
+      "to": "Last day",
+      "label": "Name (optional)",
+      "outside": "Not in {{year}}",
+      "order": "Ends before it starts",
+      "remove": "Remove holiday",
+      "add": "Add holiday",
+      "addMonth": "Add a whole month…",
+      "days": "Days off: {{days}}",
+      "missing": "Enter the first and the last day of every holiday."
+    },
+    "reminder": {
+      "title": "Reminder",
+      "enable": "Send an email a week before the month ends when something is still missing",
+      "hint": "At most one email a month, and none when you are on track. Only super admins can get it, because it shows figures of the whole studio.",
+      "recipients": "Send to",
+      "recipientMissing": "Choose who gets the reminder."
+    },
+    "dashboard": {
+      "title": "This month",
+      "open": "Open statistics"
+    },
+    "previousRevenue": "Revenue {{year}}",
+    "compareMonths": "{{months}}: {{change}} compared with {{year}}",
+    "otherCurrencies": "Only figures in {{currency}}. There is also revenue in {{others}}: choose the currency above."
   }
 }

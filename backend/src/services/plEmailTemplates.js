@@ -708,14 +708,16 @@ Zespół PicPeak</p>`,
     body_text: 'Dzień dobry, {{customer_name}},\n\nPotwierdzamy, że oferta {{quote_number}}{{#if event_name}} dla „{{event_name}}”{{/if}} została zaakceptowana. Razem: {{total_amount}}.\n{{#if accepted_on_behalf}}\nAkceptację zapisał w Twoim imieniu fotograf.\n{{/if}}\nWkrótce odezwiemy się w sprawie kolejnych kroków.',
   },
   quote_addons_updated: {
-    subject: 'Twoja oferta {{quote_number}} została zaktualizowana',
+    subject: 'Twoja zaktualizowana oferta {{quote_number}}',
     body_html: `<h2>Oferta {{quote_number}} zaktualizowana</h2>
 <p>Dzień dobry, {{customer_name}},</p>
-<p>zaktualizowaliśmy dodatki w zaakceptowanej ofercie {{quote_number}}{{#if event_name}} dla „{{event_name}}”{{/if}}.</p>
+<p>wybór dodatków w zaakceptowanej ofercie {{quote_number}}{{#if event_name}} dla „{{event_name}}”{{/if}} został zaktualizowany.</p>
 {{#if booked_list}}<p>Teraz zarezerwowane: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Już niezarezerwowane: {{removed_list}}</p>{{/if}}
-<p>Nowa kwota łączna: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}</p>`,
-    body_text: 'Oferta {{quote_number}} zaktualizowana\n\nDzień dobry, {{customer_name}},\n\nzaktualizowaliśmy dodatki w zaakceptowanej ofercie {{quote_number}}.\n{{#if booked_list}}Teraz zarezerwowane: {{booked_list}}\n{{/if}}{{#if removed_list}}Już niezarezerwowane: {{removed_list}}\n{{/if}}\nNowa kwota łączna: {{total_amount}}.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}',
+<p>Nowa kwota łączna: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">Otwórz zaktualizowaną ofertę</a></p>
+<p>Lub otwórz ją w przeglądarce:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+    body_text: 'Oferta {{quote_number}} zaktualizowana\n\nDzień dobry, {{customer_name}},\n\nwybór dodatków w zaakceptowanej ofercie {{quote_number}} został zaktualizowany.\n{{#if booked_list}}Teraz zarezerwowane: {{booked_list}}\n{{/if}}{{#if removed_list}}Już niezarezerwowane: {{removed_list}}\n{{/if}}\nNowa kwota łączna: {{total_amount}}.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}{{#if response_url}}\n\nOtwórz zaktualizowaną ofertę: {{response_url}}{{/if}}',
   },
   quote_declined_admin: {
     subject: 'Oferta {{quote_number}} odrzucona przez {{customer_email}}',
@@ -773,6 +775,15 @@ Zespół PicPeak</p>`,
 
 <p><strong>Ważne:</strong> jeśli przed przywracaniem utworzono kopię zapasową, można jej użyć do odzyskania danych.</p>`,
     body_text: 'Przywracanie nie powiodło się\n\nOperacja przywracania nie powiodła się i wymaga uwagi.\n\nSzczegóły:\n- Typ przywracania: {{restore_type}}\n- Błąd: {{error_message}}\n- Czas: {{timestamp}}\n\nSprawdź logi systemowe, aby poznać szczegóły, i podejmij odpowiednie działania.\n\nWażne: jeśli przed przywracaniem utworzono kopię zapasową, można jej użyć do odzyskania danych.',
+  },
+  goal_reminder: {
+    subject: 'Twój cel na miesiąc {{month_name}}: ile jeszcze brakuje',
+    body_html: `<h2>Twój cel: {{month_name}} {{year}}</h2>
+{{#if missing_revenue}}<p>Brakuje jeszcze <strong>{{missing_revenue}}</strong> przychodu w tym miesiącu, aby utrzymać tempo celu rocznego.</p>{{/if}}
+{{#if missing_profit}}<p>Brakuje jeszcze <strong>{{missing_profit}}</strong> zysku w tym miesiącu, aby utrzymać tempo celu rocznego.</p>{{/if}}
+<p style="font-size: 13px; color: #666;">Na podstawie dotychczas wystawionych faktur, sprzedaży kartą i zapisanych kosztów. Kwoty w innych walutach nie są uwzględnione.</p>
+<p style="text-align: center; margin: 30px 0;"><a href="{{statistics_link}}" class="button">Otwórz statystyki</a></p>`,
+    body_text: 'Twój cel: {{month_name}} {{year}}{{#if missing_revenue}}\n\nBrakuje jeszcze {{missing_revenue}} przychodu w tym miesiącu, aby utrzymać tempo celu rocznego.{{/if}}{{#if missing_profit}}\n\nBrakuje jeszcze {{missing_profit}} zysku w tym miesiącu, aby utrzymać tempo celu rocznego.{{/if}}\n\nNa podstawie dotychczas wystawionych faktur, sprzedaży kartą i zapisanych kosztów. Kwoty w innych walutach nie są uwzględnione.\n\nOtwórz statystyki: {{statistics_link}}',
   },
   marks_changed: {
     subject: 'Zmienione oznaczenia: {{event_name}} ({{#if guest_name}}{{guest_name}}, {{/if}}{{current_count}} zdjęć)',

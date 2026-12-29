@@ -54,6 +54,8 @@ function transformPackage(p) {
     name: p.name,
     description: p.description || null,
     currency: p.currency,
+    pricingMode: p.pricing_mode || 'sum',
+    fixedPriceMinor: p.fixed_price_minor == null ? null : Number(p.fixed_price_minor),
     displayOrder: p.display_order,
     isActive: isTruthyFlag(p.is_active),
     items: (p.items || []).map((it) => ({
@@ -114,6 +116,7 @@ function transformTemplate(t) {
     currentVersion: t.current_version == null ? null : Number(t.current_version),
     // The contract template a contract from such a quote starts from (#1445).
     defaultContractTemplateId: t.default_contract_template_id == null ? null : Number(t.default_contract_template_id),
+    summary: t._summary || null,
     draft: templates.parseSnapshot(t.draft_snapshot) || templates.emptyDraft(),
     createdAt: t.created_at,
     updatedAt: t.updated_at,
@@ -141,6 +144,8 @@ const activeOnly = (req) => req.query.activeOnly === 'true';
 const PACKAGE_VALIDATORS = [
   body('description').optional({ nullable: true }).isString().isLength({ max: 5000 }),
   body('currency').optional({ values: 'falsy' }).isString().isLength({ min: 3, max: 3 }),
+  body('pricingMode').optional().isIn(catalog.PACKAGE_PRICING_MODES),
+  body('fixedPriceMinor').optional({ nullable: true }).isInt({ min: 0 }),
   body('displayOrder').optional({ values: 'falsy' }).isInt({ min: 0, max: 9999 }),
   body('items').optional().isArray({ max: 50 }),
   body('items.*.presetId').isInt({ min: 1 }),
@@ -153,6 +158,8 @@ function packagePayload(reqBody) {
     name: reqBody.name,
     description: reqBody.description,
     currency: reqBody.currency,
+    pricing_mode: reqBody.pricingMode,
+    fixed_price_minor: reqBody.fixedPriceMinor,
     display_order: reqBody.displayOrder,
     is_active: reqBody.isActive,
     items: Array.isArray(reqBody.items)
@@ -160,6 +167,22 @@ function packagePayload(reqBody) {
       : undefined,
   };
 }
+
+const reorderValidators = [
+  body('ids').isArray({ min: 1, max: 500 }),
+  body('ids.*').isInt({ min: 1 }).toInt(),
+];
+
+router.post(
+  '/packages/reorder',
+  requirePermission('quotes.manage'),
+  reorderValidators,
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    await catalog.reorderCatalogRows('quote_packages', req.body.ids);
+    return successResponse(res, { reordered: true });
+  })
+);
 
 router.get(
   '/packages',
@@ -179,7 +202,7 @@ router.post(
   [body('name').isString().trim().isLength({ min: 1, max: 128 }), ...PACKAGE_VALIDATORS],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const pkg = await catalog.savePackage(null, packagePayload(req.body));
+    const pkg = await catalog.savePackage(null, packagePayload(req.body), req.admin.id);
     return successResponse(res, { package: transformPackage(pkg) }, 201);
   })
 );
@@ -195,7 +218,7 @@ router.put(
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const pkg = await catalog.savePackage(parseInt(req.params.id, 10), packagePayload(req.body));
+    const pkg = await catalog.savePackage(parseInt(req.params.id, 10), packagePayload(req.body), req.admin.id);
     return successResponse(res, { package: transformPackage(pkg) });
   })
 );
@@ -312,6 +335,17 @@ router.get(
 );
 
 router.post(
+  '/factors/reorder',
+  requirePermission('quotes.manage'),
+  reorderValidators,
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    await catalog.reorderCatalogRows('pricing_factors', req.body.ids);
+    return successResponse(res, { reordered: true });
+  })
+);
+
+router.post(
   '/factors',
   requirePermission('quotes.manage'),
   [body('name').isString().trim().isLength({ min: 1, max: 128 }), body('inputType').isIn(factors.INPUT_TYPES), ...FACTOR_VALIDATORS],
@@ -424,6 +458,17 @@ router.get(
 );
 
 router.post(
+  '/promotions/reorder',
+  requirePermission('quotes.manage'),
+  reorderValidators,
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    await catalog.reorderCatalogRows('quote_promotions', req.body.ids);
+    return successResponse(res, { reordered: true });
+  })
+);
+
+router.post(
   '/promotions',
   requirePermission('quotes.manage'),
   [
@@ -449,7 +494,7 @@ router.put(
   ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const row = await catalog.updatePromotion(parseInt(req.params.id, 10), promotionPayload(req.body));
+    const row = await catalog.updatePromotion(parseInt(req.params.id, 10), promotionPayload(req.body), req.admin.id);
     return successResponse(res, { promotion: transformPromotion(row) });
   })
 );
@@ -500,6 +545,17 @@ router.get(
       activeOnly: activeOnly(req), kind: req.query.kind || null, language: req.query.language || null,
     });
     return successResponse(res, { textBlocks: rows.map(transformTextBlock) });
+  })
+);
+
+router.post(
+  '/text-blocks/reorder',
+  requirePermission('quotes.manage'),
+  reorderValidators,
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    await catalog.reorderCatalogRows('quote_text_blocks', req.body.ids);
+    return successResponse(res, { reordered: true });
   })
 );
 
@@ -580,10 +636,22 @@ router.get(
   seedExamples,
   // Admin pages list drafts and archived templates too; the "new quote"
   // picker asks for published ones only.
-  [query('publishedOnly').optional().isIn(['true', 'false'])],
+  [
+    query('publishedOnly').optional().isIn(['true', 'false']),
+    query('eventType').optional({ values: 'falsy' }).isString().isLength({ max: 64 }),
+    query('minPriceMinor').optional({ values: 'falsy' }).isInt({ min: 0 }),
+    query('maxPriceMinor').optional({ values: 'falsy' }).isInt({ min: 0 }),
+    query('contains').optional({ values: 'falsy' }).isString().isLength({ max: 128 }),
+  ],
   handleAsync(async (req, res) => {
     validateRequest(req);
-    const rows = await templates.listTemplates({ publishedOnly: req.query.publishedOnly === 'true' });
+    const rows = await templates.listTemplates({
+      publishedOnly: req.query.publishedOnly === 'true',
+      eventType: req.query.eventType || null,
+      minPriceMinor: req.query.minPriceMinor != null && req.query.minPriceMinor !== '' ? Number(req.query.minPriceMinor) : null,
+      maxPriceMinor: req.query.maxPriceMinor != null && req.query.maxPriceMinor !== '' ? Number(req.query.maxPriceMinor) : null,
+      contains: req.query.contains || null,
+    });
     return successResponse(res, { templates: rows.map(transformTemplate) });
   })
 );
@@ -633,6 +701,42 @@ router.delete(
     validateRequest(req);
     await templates.archiveTemplate(parseInt(req.params.id, 10));
     return successResponse(res, { archived: true });
+  })
+);
+
+router.post(
+  '/templates/:id/preview',
+  requirePermission('quotes.view'),
+  [
+    idParam,
+    body('draft').optional({ nullable: true }).isObject(),
+    body('language').optional({ nullable: true, values: 'falsy' }).isString().isLength({ max: 8 }),
+    body('currency').optional({ nullable: true, values: 'falsy' }).isString().isLength({ min: 3, max: 3 }),
+    body('eventType').optional({ nullable: true, values: 'falsy' }).isString().isLength({ max: 64 }),
+    body('hours').optional({ nullable: true, checkFalsy: true }).isFloat({ min: 0, max: 9999 }),
+    body('days').optional({ nullable: true, checkFalsy: true }).isFloat({ min: 0, max: 999 }),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    const id = parseInt(req.params.id, 10);
+    const buf = await templates.renderTemplatePreviewPdf(id, {
+      draft: req.body.draft,
+      language: req.body.language,
+      currency: req.body.currency,
+      eventType: req.body.eventType,
+      hours: req.body.hours,
+      days: req.body.days,
+    });
+    const { buildPdfFilename } = require('../utils/pdfFilename');
+    const { buildContentDisposition } = require('../utils/filenameSanitizer');
+    const filename = buildPdfFilename({
+      docNumber: null,
+      customer: null,
+      fallback: `template-preview-${id}`,
+    });
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', buildContentDisposition(filename, 'inline'));
+    return res.send(buf);
   })
 );
 

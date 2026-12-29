@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Menu, User, LogOut, Settings, Search, Bell, Lock, CheckCircle, Trash2, Sun, Moon, Globe, ChevronDown, Eye, Download, Heart, Calendar, Image, Archive, AlertCircle, Clock, Database, FileText, Folder, Key, Mail, Tag, ToggleRight, UserCog, Webhook } from 'lucide-react';
+import { Menu, User, LogOut, Settings, Search, Bell, Lock, CheckCircle, Trash2, Sun, Moon, Globe, ChevronDown, Eye, Download, Heart, Calendar, Image, Archive, AlertCircle, Clock, Database, FileText, Folder, Key, Mail, SlidersHorizontal, Tag, ToggleRight, UserCog, Webhook } from 'lucide-react';
 
 // getNotificationStyle returns an icon NAME — map the ones we render to
 // components; anything unmapped keeps the Bell (codex review of #849:
@@ -30,6 +30,7 @@ import { toast } from 'react-toastify';
 import { buildResourceUrl } from '../../utils/url';
 import { pickThemedLogo } from '../../utils/themedLogo';
 import { useHasVisibleSettings } from '../../features/settings/settingsNav';
+import { CUSTOMIZE_PATH } from './adminLayout/layout';
 
 interface AdminHeaderProps {
   onMenuClick: () => void;
@@ -505,6 +506,16 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onMenuClick, onOpenSea
                     {t('navigation.settings')}
                   </button>
                   )}
+                  <button
+                    onClick={() => {
+                      closeUserMenu();
+                      void confirmLeave().then((ok) => { if (ok) navigate(CUSTOMIZE_PATH); });
+                    }}
+                    className="w-full px-4 py-2 text-left text-sm text-body hover:bg-hover flex items-center gap-3"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    {t('adminLayout.title', 'Customize menu and dashboard')}
+                  </button>
                   <button
                     onClick={() => {
                       closeUserMenu();

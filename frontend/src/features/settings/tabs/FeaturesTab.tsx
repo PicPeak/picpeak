@@ -643,6 +643,24 @@ export const FeaturesTab: React.FC = () => {
           />
 
           <FeatureCard
+            icon={BarChart3}
+            title={t('settings.features.financialStatistics.title', 'Statistics and goals')}
+            description={t(
+              'settings.features.financialStatistics.description',
+              'Revenue by source, costs and profit per month and year, with yearly goals that take your holidays into account and an optional reminder email. Covers the whole studio, so only super admins see the figures.',
+            )}
+            feature="financialStatistics"
+            sidebarLabel={t('settings.features.financialStatistics.sidebar', 'Statistics')}
+            enabled={staged.financialStatistics}
+            onToggle={(next) => setFlag('financialStatistics', next)}
+            disabled={!staged.accounting}
+            lockedReason={!staged.accounting ? t(
+              'settings.features.financialStatistics.requiresAccounting',
+              'Enable Accounting first — Statistics live in the Accounting section.',
+            ) : undefined}
+          />
+
+          <FeatureCard
             icon={ScanLine}
             title={t('settings.features.incomingInvoices.title', 'Incoming invoices')}
             description={t(

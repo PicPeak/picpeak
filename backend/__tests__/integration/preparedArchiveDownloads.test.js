@@ -399,14 +399,23 @@ describe('native prepared archive downloads (#1966)', () => {
   it.each(['read', 'open', 'render'])('fails a stalled %s, destroys late sources and frees the build slot', async (stage) => {
     const { event, ids } = await fixture(stage === 'render' ? { download_standard_resolution: '800x600' } : {}, 1);
     const worker = new jobs.constructor({ stallTimeoutMs: 1000 });
-    const source = new (require('stream').Readable)({ read() {} });
     let release;
     const held = new Promise((resolve) => { release = resolve; });
-    const readFile = require('fs').promises.readFile.bind(require('fs').promises);
+    const fsp = require('fs').promises;
+    const readFile = fsp.readFile.bind(fsp);
+    const realOpen = fsp.open.bind(fsp);
+    const lateHandle = {
+      stat: jest.fn(async () => ({ size: 1024, isFile: () => true })),
+      read: jest.fn(() => held),
+      close: jest.fn(async () => {}),
+    };
     const spy = stage === 'render'
-      ? jest.spyOn(require('fs').promises, 'readFile').mockImplementation((file, ...args) => String(file).includes(event.slug)
+      ? jest.spyOn(fsp, 'readFile').mockImplementation((file, ...args) => String(file).includes(event.slug)
         ? held : readFile(file, ...args))
-      : jest.spyOn(storage, 'get').mockImplementation(() => stage === 'open' ? held : Promise.resolve(source));
+      : jest.spyOn(fsp, 'open').mockImplementation((file, ...args) => {
+        if (!String(file).includes(event.slug)) return realOpen(file, ...args);
+        return stage === 'open' ? held : Promise.resolve(lateHandle);
+      });
     try {
       const job = await worker.createJob({ event, resolution: event.download_standard_resolution, photoIds: ids, accessLevel: 'guest' });
       await worker.liveBuilds.get(job.id);
@@ -415,9 +424,12 @@ describe('native prepared archive downloads (#1966)', () => {
       expect(failed.error).toMatch(/stopped making progress/);
       expect(worker.running).toBe(0);
       expect(worker.liveBuilds.size).toBe(0);
-      if (stage === 'open') { release(source); await new Promise((resolve) => setImmediate(resolve)); }
-      if (stage !== 'render') expect(source.destroyed).toBe(true);
-    } finally { release(Buffer.alloc(0)); source.destroy(); spy.mockRestore(); }
+      if (stage === 'open') { release(lateHandle); await new Promise((resolve) => setImmediate(resolve)); }
+      if (stage !== 'render') expect(lateHandle.close).toHaveBeenCalled();
+    } finally {
+      release(stage === 'render' ? Buffer.alloc(0) : (stage === 'open' ? lateHandle : { bytesRead: 0 }));
+      spy.mockRestore();
+    }
   });
 
   it('throttles build progress queries for a larger gallery', async () => {
@@ -541,13 +553,14 @@ describe('native prepared archive downloads (#1966)', () => {
 
   it('fails an output write error without leaving its build slot occupied', async () => {
     const { event } = await fixture();
-    const fs = require('fs');
-    const realWrite = fs.createWriteStream;
-    const write = jest.spyOn(fs, 'createWriteStream').mockImplementation((file, ...args) => {
-      if (!String(file).endsWith('.zip')) return realWrite(file, ...args);
-      const output = new (require('stream').PassThrough)();
-      setImmediate(() => output.destroy(Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' })));
-      return output;
+    const fsp = require('fs').promises;
+    const realOpen = fsp.open.bind(fsp);
+    const open = jest.spyOn(fsp, 'open').mockImplementation(async (file, ...args) => {
+      if (!String(file).endsWith('.zip')) return realOpen(file, ...args);
+      return {
+        write: jest.fn(async () => { throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' }); }),
+        close: jest.fn(async () => {}),
+      };
     });
     try {
       const created = await api(event, 'post', 'download-jobs').send({});
@@ -556,7 +569,7 @@ describe('native prepared archive downloads (#1966)', () => {
       expect((await jobs.getStatus(job.token)).status).toBe('failed');
       expect(jobs.liveBuilds.has(job.id)).toBe(false);
       expect(jobs.running).toBe(0);
-    } finally { write.mockRestore(); }
+    } finally { open.mockRestore(); }
   });
 
   it('separates quota guest previews from client originals and skips videos', async () => {
