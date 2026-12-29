@@ -11241,7 +11241,11 @@
         "vatCode": "Ausgangs-MwSt-Code",
         "vatCodeHint": "Nötig, wenn Bestellungen aus dem Druckverkauf oder zu Albumprodukten diese Leistung verrechnen. Angebote und Rechnungen, die Sie selbst schreiben, verwenden den MwSt-Satz des Dokuments.",
         "vatCodeMissing": "{{code}} (nicht konfiguriert)",
-        "vatCodeNone": "Keiner"
+        "vatCodeNone": "Keiner",
+        "pricingMode": "Preisgestaltung",
+        "fixedPrice": "Paketpreis",
+        "fixedPriceRequired": "Geben Sie einen nicht-negativen Paketpreis in {{currency}} ein.",
+        "fixedPriceHint": "Wird auf der Paketzeile angezeigt; enthaltene Positionen erscheinen ohne Einzelpreise."
       },
       "newPackage": "Neues Paket",
       "newPromotion": "Neue Aktion",
@@ -11249,7 +11253,7 @@
       "newTextBlock": "Neuer Textbaustein",
       "packageItem": "Leistung",
       "packageItems": "Leistungen",
-      "packagesIntro": "Ein Paket mit einer Leistung zeigt den Preis auf der Paketzeile; bei mehreren Leistungen behält jede ihren Preis und die Paketzeile zeigt die Summe.",
+      "packagesIntro": "Bündel aus Katalogleistungen. Berechnen Sie ein Paket als Summe der Positionen oder legen Sie einen festen Paketpreis fest, bei dem enthaltene Positionen ohne Einzelpreise aufgeführt werden.",
       "perDay": "pro Tag",
       "perHour": "pro Stunde",
       "placeholdersHint": "Platzhalter:",
@@ -11302,7 +11306,15 @@
       "noEndDate": "Unbegrenzt gültig",
       "validFromNoEnd": "Ab {{date}}, unbegrenzt",
       "validUntilOnly": "Bis",
-      "examplesHint": "Archivierte Einträge mit „Beispiel: …“ zeigen, wie jeder Teil funktioniert. Bearbeiten Sie einen und stellen Sie ihn wieder her, um ihn zu verwenden."
+      "examplesHint": "Archivierte Einträge mit „Beispiel: …“ zeigen, wie jeder Teil funktioniert. Bearbeiten Sie einen und stellen Sie ihn wieder her, um ihn zu verwenden.",
+      "moveUp": "{{name}} nach oben verschieben",
+      "moveDown": "{{name}} nach unten verschieben",
+      "vatCodeBadge": "MwSt.: {{code}}",
+      "pricingMode": {
+        "sum": "Summe der Positionen",
+        "fixed": "Fester Paketpreis",
+        "fixedShort": "Festpreis"
+      }
     },
     "promotions": {
       "panelHint": "Prozente gelten zuerst, dann feste Beträge – nie mehr als die Zwischensumme.",
@@ -11356,7 +11368,26 @@
       "contractTemplateDefault": "— Die Standard-Vertragsvorlage —",
       "contractTemplateUnavailable": "{{name}} (nicht mehr verfügbar)",
       "readOnly": "Sie können diese Vorlage sehen, aber nicht ändern.",
-      "readOnlyArchived": "Diese Vorlage ist archiviert. Sie kann nicht mehr geändert werden."
+      "readOnlyArchived": "Diese Vorlage ist archiviert. Sie kann nicht mehr geändert werden.",
+      "previewPdf": "PDF-Vorschau",
+      "previewLoading": "Vorschau wird erstellt…",
+      "previewEmptyHint": "Fügen Sie mindestens eine Position hinzu, um eine Vorschau anzuzeigen",
+      "filterEventType": "Veranstaltungstyp",
+      "allEventTypes": "Alle Veranstaltungstypen",
+      "filterContains": "Enthält",
+      "filterContainsPlaceholder": "Name oder Positionen suchen…",
+      "filterMinPrice": "Mindestpreis",
+      "filterMaxPrice": "Höchstpreis",
+      "filterMinPriceCurrency": "Mindestpreis ({{currency}})",
+      "filterMaxPriceCurrency": "Höchstpreis ({{currency}})",
+      "filterMixedCurrenciesHint": "Vorlagen verwenden mehrere Währungen; Preisgrenzen vergleichen numerische Beträge.",
+      "filterMatchCount": "{{shown}} von {{total}} angezeigt",
+      "clearFilters": "Filter zurücksetzen",
+      "noFilterMatches": "Keine Vorlagen entsprechen Ihren Filtern.",
+      "rateBasedPrice": "Nach Stundensatz / Tagessatz",
+      "includesRateItems": "Enthält zeitbasierte Positionen",
+      "hasAddOns": "Optionale Zusatzleistungen verfügbar",
+      "netEstimate": "{{amount}} (netto, Schätzung)"
     },
     "textBlocks": {
       "insert": "Textbaustein einfügen…"
@@ -12147,7 +12178,9 @@
       "updating": "Gesamtbetrag wird aktualisiert…",
       "totalChanged": "Der Gesamtbetrag beträgt jetzt {{total}}. Bitte prüfen Sie ihn und nehmen Sie das Angebot erneut an.",
       "locked": "Die Zusatzleistungen wurden bei der Annahme festgelegt. Bitte kontaktieren Sie uns für ein angepasstes Angebot.",
-      "changeUntil": "Sie können Ihre Zusatzleistungen bis {{time}} ändern. Nehmen Sie das Angebot erneut an, um eine Änderung zu bestätigen."
+      "changeUntil": "Sie können Ihre Zusatzleistungen bis {{time}} ändern. Mit der Bestätigung wird eine neue Revision erstellt und dieser Link geschlossen.",
+      "revisionSaved": "Ihre geänderte Auswahl wurde als Revision #{{number}} gespeichert. Dieser Link ist nun geschlossen; wir haben Ihr aktualisiertes Angebot erfasst und Ihnen eine Kopie per E-Mail gesendet.",
+      "openRevision": "Revision #{{number}} öffnen"
     },
     "message": {
       "label": "Ihre Nachricht an uns (optional)",

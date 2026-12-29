@@ -146,6 +146,7 @@ export const QuoteTemplateEditorPage: React.FC = () => {
       || { name: `#${meta.contractTemplateId}` })
     : null;
   const [busy, setBusy] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
 
   if (isLoading || !data || !draft) return <Loading />;
   const template = data.template;
@@ -210,6 +211,40 @@ export const QuoteTemplateEditorPage: React.FC = () => {
     }
   };
 
+  const previewPdf = async () => {
+    // Open synchronously in the click gesture so browser popup blockers don't drop it.
+    const previewWindow = window.open('about:blank', '_blank');
+    if (!previewWindow) {
+      toast.error(t('quotes.errors.popupBlocked', 'Allow pop-ups for this site to preview the PDF.'));
+      return;
+    }
+    setPreviewBusy(true);
+    try {
+      const blob = await quoteCatalogService.previewTemplatePdf(templateId, {
+        language: meta.language || null,
+        currency: meta.currency || null,
+        eventType: meta.eventType || null,
+        draft,
+      });
+      const url = URL.createObjectURL(blob);
+      previewWindow.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err: any) {
+      previewWindow.close();
+      let message = errorText(err);
+      const dataBlob = err?.response?.data;
+      if (dataBlob instanceof Blob) {
+        try {
+          const parsed = JSON.parse(await dataBlob.text());
+          if (parsed?.error) message = parsed.error;
+        } catch { /* keep fallback message */ }
+      }
+      toast.error(message);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const archive = async () => {
     const question = t('quotes.templates.archiveConfirm', 'Archive this template? Existing quotes are not affected.');
     if (!(await confirm({
@@ -270,6 +305,18 @@ export const QuoteTemplateEditorPage: React.FC = () => {
             {canEdit
               ? t('common.cancel', 'Cancel')
               : t('quotes.catalog.backToTemplates', 'Back to templates')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={previewPdf}
+            disabled={previewBusy || draft.sections.length === 0}
+            title={draft.sections.length === 0
+              ? (t('quotes.templates.previewEmptyHint', 'Add at least one line to preview') as string)
+              : undefined}
+          >
+            {previewBusy
+              ? t('quotes.templates.previewLoading', 'Generating preview…')
+              : t('quotes.templates.previewPdf', 'Preview PDF')}
           </Button>
           {canEdit && (
             <>

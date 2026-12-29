@@ -5356,5 +5356,52 @@
       "dropped": "«{{name}}» помещён на позицию {{position}} из {{total}}.",
       "cancelled": "Перемещение отменено, «{{name}}» вернулся на место."
     }
+  },
+  "quoteResponse": {
+    "addons": {
+      "revisionSaved": "Ваш обновленный выбор сохранен как ревизия #{{number}}. Эта ссылка закрыта; мы зафиксировали обновленное предложение и отправили копию на вашу почту.",
+      "changeUntil": "Вы можете изменить дополнительные услуги до {{time}}. Подтверждение изменений создаст новую ревизию и закроет эту ссылку.",
+      "openRevision": "Открыть ревизию #{{number}}"
+    }
+  },
+  "quotes": {
+    "templates": {
+      "previewPdf": "Предпросмотр PDF",
+      "previewLoading": "Создание предпросмотра…",
+      "previewEmptyHint": "Добавьте хотя бы одну позицию для предпросмотра",
+      "filterEventType": "Тип мероприятия",
+      "allEventTypes": "Все типы мероприятий",
+      "filterContains": "Содержит",
+      "filterContainsPlaceholder": "Поиск по названию или позициям…",
+      "filterMinPrice": "Мин. цена",
+      "filterMaxPrice": "Макс. цена",
+      "filterMinPriceCurrency": "Мин. цена ({{currency}})",
+      "filterMaxPriceCurrency": "Макс. цена ({{currency}})",
+      "filterMixedCurrenciesHint": "Шаблоны используют разные валюты; границы цены сравнивают числовые суммы.",
+      "filterMatchCount": "Показано {{shown}} из {{total}}",
+      "clearFilters": "Сбросить фильтры",
+      "noFilterMatches": "Нет шаблонов, соответствующих фильтрам.",
+      "rateBasedPrice": "По ставке",
+      "includesRateItems": "Включает позиции по ставке",
+      "hasAddOns": "Доступны дополнительные опции",
+      "netEstimate": "{{amount}} (нетто, оценка)"
+    },
+    "catalog": {
+      "moveUp": "Переместить {{name}} вверх",
+      "moveDown": "Переместить {{name}} вниз",
+      "vatCodeBadge": "НДС: {{code}}",
+      "field": {
+        "pricingMode": "Ценообразование",
+        "fixedPrice": "Цена пакета",
+        "fixedPriceRequired": "Введите неотрицательную цену пакета в {{currency}}.",
+        "fixedPriceHint": "Отображается в строке пакета; входящие позиции показаны ниже без индивидуальных цен."
+      },
+      "pricingMode": {
+        "sum": "Сумма позиций",
+        "fixed": "Фиксированная цена пакета",
+        "fixedShort": "Фикс."
+      },
+      "packagesIntro": "Наборы услуг из каталога. Рассчитывайте пакет как сумму его позиций или задайте фиксированную цену, при которой входящие позиции указываются без индивидуальных цен."
+    }
   }
 }

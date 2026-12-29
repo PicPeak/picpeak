@@ -145,6 +145,8 @@ function transformQuote(q) {
     replacesQuoteNumber: q.replaces_quote_number ?? null,
     replacedByQuoteId: q.replaced_by_quote_id ?? null,
     replacedByQuoteNumber: q.replaced_by_quote_number ?? null,
+    revisionNumber: q.revision_number == null ? 1 : Number(q.revision_number),
+    revisionReason: q.revision_reason || null,
     convertedEventId: q.converted_event_id,
     // Lineage. Null until quoteService.createFromQuote
     // sets it. Surfaced so QuoteDetailPage can render a "Linked
@@ -876,6 +878,20 @@ function presetCatalogueFields(reqBody) {
 }
 
 router.post(
+  '/presets/line-items/reorder',
+  requirePermission('quotes.manage'),
+  [
+    body('ids').isArray({ min: 1, max: 500 }),
+    body('ids.*').isInt({ min: 1 }).toInt(),
+  ],
+  handleAsync(async (req, res) => {
+    validateRequest(req);
+    await quoteService.reorderLineItemPresets(req.body.ids);
+    return successResponse(res, { reordered: true });
+  })
+);
+
+router.post(
   '/presets/line-items',
   requirePermission('quotes.manage'),
   [
@@ -931,7 +947,7 @@ router.put(
       is_active: req.body.isActive,
       product_id: req.body.productId, product_surcharges: req.body.productSurcharges,
       ...presetCatalogueFields(req.body),
-    });
+    }, req.admin.id);
     const [withIds] = await withFactorIds([row]);
     return successResponse(res, { preset: transformLineItemPreset(withIds) });
   })

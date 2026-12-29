@@ -11276,7 +11276,11 @@
         "vatCode": "Output VAT code",
         "vatCodeHint": "Needed when print sales or album product orders bill this service. Quotes and invoices you write use the VAT rate chosen on the document.",
         "vatCodeMissing": "{{code}} (not configured)",
-        "vatCodeNone": "None"
+        "vatCodeNone": "None",
+        "pricingMode": "Pricing",
+        "fixedPrice": "Package price",
+        "fixedPriceRequired": "Enter a non-negative package price in {{currency}}.",
+        "fixedPriceHint": "Shown on the package line; included items appear below without individual prices."
       },
       "newPackage": "New package",
       "newPromotion": "New promotion",
@@ -11284,7 +11288,7 @@
       "newTextBlock": "New text block",
       "packageItem": "Item",
       "packageItems": "Items",
-      "packagesIntro": "A package with one item shows its price on the package line; with several items, each item keeps its price and the package line shows the sum.",
+      "packagesIntro": "Bundles of catalogue services. Price a package as the sum of its items, or set a fixed package price where included items are listed without individual prices.",
       "perDay": "per day",
       "perHour": "per hour",
       "placeholdersHint": "Placeholders:",
@@ -11337,7 +11341,15 @@
       "noEndDate": "No end date",
       "validFromNoEnd": "From {{date}}, no end date",
       "validUntilOnly": "Until",
-      "examplesHint": "Archived entries named \"Example: …\" show how each part works. Edit one and restore it to use it."
+      "examplesHint": "Archived entries named \"Example: …\" show how each part works. Edit one and restore it to use it.",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
+      "vatCodeBadge": "VAT: {{code}}",
+      "pricingMode": {
+        "sum": "Sum of items",
+        "fixed": "Fixed package price",
+        "fixedShort": "Fixed"
+      }
     },
     "promotions": {
       "panelHint": "Percentages apply first, then fixed amounts — never more than the subtotal.",
@@ -11391,7 +11403,26 @@
       "contractTemplateDefault": "— The default contract template —",
       "contractTemplateUnavailable": "{{name}} (no longer available)",
       "readOnly": "You can see this template but not change it.",
-      "readOnlyArchived": "This template is archived. It can no longer be changed."
+      "readOnlyArchived": "This template is archived. It can no longer be changed.",
+      "previewPdf": "Preview PDF",
+      "previewLoading": "Generating preview…",
+      "previewEmptyHint": "Add at least one line to preview",
+      "filterEventType": "Event type",
+      "allEventTypes": "All event types",
+      "filterContains": "Contains",
+      "filterContainsPlaceholder": "Search name or items…",
+      "filterMinPrice": "Min price",
+      "filterMaxPrice": "Max price",
+      "filterMinPriceCurrency": "Min price ({{currency}})",
+      "filterMaxPriceCurrency": "Max price ({{currency}})",
+      "filterMixedCurrenciesHint": "Templates use multiple currencies; price bounds compare numeric totals.",
+      "filterMatchCount": "Showing {{shown}} of {{total}}",
+      "clearFilters": "Clear filters",
+      "noFilterMatches": "No templates match your filters.",
+      "rateBasedPrice": "Rate-based",
+      "includesRateItems": "Includes rate-based items",
+      "hasAddOns": "Optional add-ons available",
+      "netEstimate": "{{amount}} (net, estimate)"
     },
     "textBlocks": {
       "insert": "Insert text block…"
@@ -12182,7 +12213,9 @@
       "updating": "Updating the total…",
       "totalChanged": "The total is now {{total}}. Please check it and accept again.",
       "locked": "The add-ons were fixed when you accepted. Please contact us for a revised quote.",
-      "changeUntil": "You can change your add-ons until {{time}}. Accept again to confirm a change."
+      "changeUntil": "You can change your add-ons until {{time}}. Confirming a change creates a new revision and closes this link.",
+      "revisionSaved": "Your updated add-on selection has been saved as revision #{{number}}. This link is now closed; we have recorded your updated quote and emailed you a copy.",
+      "openRevision": "Open revision #{{number}}"
     },
     "message": {
       "label": "Your message to us (optional)",

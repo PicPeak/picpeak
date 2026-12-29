@@ -100,30 +100,35 @@ const CRM_EMAIL_TEMPLATES = {
       body_text: 'Angebot {{quote_number}} von {{customer_email}} abgelehnt. Öffnen: {{admin_dashboard_url}}',
     },
   },
-  // #1451: sent to the customer whenever the business changes the add-ons of
-  // an accepted quote; the updated quote PDF is attached.
+  // #1451: sent to the customer whenever add-ons on an accepted quote change
+  // (customer self-service revision or studio edit); the updated PDF is attached
+  // and, when a fresh revision token was issued, the link to view it is included.
   quote_addons_updated: {
     category: 'quotes', feature_flag: 'quotes',
-    variables: ['quote_number', 'customer_name', 'event_name', 'total_amount', 'booked_list', 'removed_list', 'has_pdf'],
+    variables: ['quote_number', 'customer_name', 'event_name', 'total_amount', 'booked_list', 'removed_list', 'has_pdf', 'response_url'],
     en: {
-      subject: 'Your quote {{quote_number}} has been updated',
+      subject: 'Your updated quote {{quote_number}}',
       body_html: `<h2>Quote {{quote_number}} updated</h2>
 <p>Dear {{customer_name}},</p>
-<p>we have updated the add-ons of your accepted quote {{quote_number}}{{#if event_name}} for "{{event_name}}"{{/if}}.</p>
+<p>the add-on selection for your accepted quote {{quote_number}}{{#if event_name}} for "{{event_name}}"{{/if}} has been updated.</p>
 {{#if booked_list}}<p>Now booked: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>No longer booked: {{removed_list}}</p>{{/if}}
-<p>New total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} The updated quote is attached.{{/if}}</p>`,
-      body_text: 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nwe have updated the add-ons of your accepted quote {{quote_number}}.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}.{{#if has_pdf}} The updated quote is attached.{{/if}}',
+<p>New total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} The updated quote is attached.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">View updated quote</a></p>
+<p>Or open it in your browser:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+      body_text: 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nthe add-on selection for your accepted quote {{quote_number}} has been updated.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}.{{#if has_pdf}} The updated quote is attached.{{/if}}{{#if response_url}}\n\nView updated quote: {{response_url}}{{/if}}',
     },
     de: {
-      subject: 'Ihr Angebot {{quote_number}} wurde angepasst',
-      body_html: `<h2>Angebot {{quote_number}} angepasst</h2>
+      subject: 'Ihr aktualisiertes Angebot {{quote_number}}',
+      body_html: `<h2>Angebot {{quote_number}} aktualisiert</h2>
 <p>Sehr geehrte/r {{customer_name}},</p>
-<p>wir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}}{{#if event_name}} für "{{event_name}}"{{/if}} angepasst.</p>
+<p>die Auswahl der Zusatzleistungen für Ihr angenommenes Angebot {{quote_number}}{{#if event_name}} für "{{event_name}}"{{/if}} wurde aktualisiert.</p>
 {{#if booked_list}}<p>Neu gebucht: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Nicht mehr gebucht: {{removed_list}}</p>{{/if}}
-<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}</p>`,
-      body_text: 'Angebot {{quote_number}} angepasst\n\nSehr geehrte/r {{customer_name}},\n\nwir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}} angepasst.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}',
+<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Das aktualisierte Angebot finden Sie im Anhang.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">Aktualisiertes Angebot öffnen</a></p>
+<p>Oder öffnen Sie es im Browser:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+      body_text: 'Angebot {{quote_number}} aktualisiert\n\nSehr geehrte/r {{customer_name}},\n\ndie Auswahl der Zusatzleistungen für Ihr angenommenes Angebot {{quote_number}} wurde aktualisiert.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}.{{#if has_pdf}} Das aktualisierte Angebot finden Sie im Anhang.{{/if}}{{#if response_url}}\n\nAktualisiertes Angebot öffnen: {{response_url}}{{/if}}',
     },
   },
   invoice_sent: {
@@ -807,8 +812,7 @@ const PREVIOUS_DEFAULTS = {
       'body_text': 'Invoice {{invoice_number}}: {{total_amount}}, due {{due_date}}.'
     }
   },
-  // The attachment sentence was unconditional; an install that stored the
-  // first version gets the conditional one as long as nobody edited it.
+  // Previous shipped default (before response_url link and neutral confirmation wording).
   'quote_addons_updated': {
     'en': {
       'subject': 'Your quote {{quote_number}} has been updated',
@@ -817,8 +821,8 @@ const PREVIOUS_DEFAULTS = {
 <p>we have updated the add-ons of your accepted quote {{quote_number}}{{#if event_name}} for "{{event_name}}"{{/if}}.</p>
 {{#if booked_list}}<p>Now booked: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>No longer booked: {{removed_list}}</p>{{/if}}
-<p>New total: <strong>{{total_amount}}</strong>. The updated quote is attached.</p>`,
-      'body_text': 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nwe have updated the add-ons of your accepted quote {{quote_number}}.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}. The updated quote is attached.'
+<p>New total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} The updated quote is attached.{{/if}}</p>`,
+      'body_text': 'Quote {{quote_number}} updated\n\nDear {{customer_name}},\n\nwe have updated the add-ons of your accepted quote {{quote_number}}.\n{{#if booked_list}}Now booked: {{booked_list}}\n{{/if}}{{#if removed_list}}No longer booked: {{removed_list}}\n{{/if}}\nNew total: {{total_amount}}.{{#if has_pdf}} The updated quote is attached.{{/if}}'
     },
     'de': {
       'subject': 'Ihr Angebot {{quote_number}} wurde angepasst',
@@ -827,8 +831,8 @@ const PREVIOUS_DEFAULTS = {
 <p>wir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}}{{#if event_name}} für "{{event_name}}"{{/if}} angepasst.</p>
 {{#if booked_list}}<p>Neu gebucht: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Nicht mehr gebucht: {{removed_list}}</p>{{/if}}
-<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>. Das angepasste Angebot finden Sie im Anhang.</p>`,
-      'body_text': 'Angebot {{quote_number}} angepasst\n\nSehr geehrte/r {{customer_name}},\n\nwir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}} angepasst.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}. Das angepasste Angebot finden Sie im Anhang.'
+<p>Neuer Gesamtbetrag: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}</p>`,
+      'body_text': 'Angebot {{quote_number}} angepasst\n\nSehr geehrte/r {{customer_name}},\n\nwir haben die Zusatzleistungen Ihres angenommenen Angebots {{quote_number}} angepasst.\n{{#if booked_list}}Neu gebucht: {{booked_list}}\n{{/if}}{{#if removed_list}}Nicht mehr gebucht: {{removed_list}}\n{{/if}}\nNeuer Gesamtbetrag: {{total_amount}}.{{#if has_pdf}} Das angepasste Angebot finden Sie im Anhang.{{/if}}'
     }
   },
   'quote_sent': {

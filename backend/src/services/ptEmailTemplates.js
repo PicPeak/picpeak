@@ -495,14 +495,16 @@ const PT_EMAIL_TEMPLATES = {
     body_text: 'Olá, {{customer_name}},\n\nConfirmamos que o orçamento {{quote_number}}{{#if event_name}} referente a "{{event_name}}"{{/if}} foi aceito. Total: {{total_amount}}.\n{{#if accepted_on_behalf}}\nEste aceite foi registrado em seu nome pelo seu fotógrafo.\n{{/if}}\nEm breve entraremos em contato com os próximos passos.',
   },
   quote_addons_updated: {
-    subject: 'Seu orçamento {{quote_number}} foi atualizado',
+    subject: 'Seu orçamento atualizado {{quote_number}}',
     body_html: `<h2>Orçamento {{quote_number}} atualizado</h2>
 <p>Olá, {{customer_name}},</p>
-<p>atualizamos os adicionais do seu orçamento aceito {{quote_number}}{{#if event_name}} referente a "{{event_name}}"{{/if}}.</p>
+<p>a seleção de adicionais do seu orçamento aceito {{quote_number}}{{#if event_name}} referente a "{{event_name}}"{{/if}} foi atualizada.</p>
 {{#if booked_list}}<p>Contratados agora: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Não mais contratados: {{removed_list}}</p>{{/if}}
-<p>Novo total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} O orçamento atualizado segue em anexo.{{/if}}</p>`,
-    body_text: 'Orçamento {{quote_number}} atualizado\n\nOlá, {{customer_name}},\n\natualizamos os adicionais do seu orçamento aceito {{quote_number}}.\n{{#if booked_list}}Contratados agora: {{booked_list}}\n{{/if}}{{#if removed_list}}Não mais contratados: {{removed_list}}\n{{/if}}\nNovo total: {{total_amount}}.{{#if has_pdf}} O orçamento atualizado segue em anexo.{{/if}}',
+<p>Novo total: <strong>{{total_amount}}</strong>.{{#if has_pdf}} O orçamento atualizado segue em anexo.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">Abrir orçamento atualizado</a></p>
+<p>Ou abra no navegador:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+    body_text: 'Orçamento {{quote_number}} atualizado\n\nOlá, {{customer_name}},\n\na seleção de adicionais do seu orçamento aceito {{quote_number}} foi atualizada.\n{{#if booked_list}}Contratados agora: {{booked_list}}\n{{/if}}{{#if removed_list}}Não mais contratados: {{removed_list}}\n{{/if}}\nNovo total: {{total_amount}}.{{#if has_pdf}} O orçamento atualizado segue em anexo.{{/if}}{{#if response_url}}\n\nAbrir orçamento atualizado: {{response_url}}{{/if}}',
   },
   quote_declined_admin: {
     subject: 'Orçamento {{quote_number}} recusado por {{customer_email}}',

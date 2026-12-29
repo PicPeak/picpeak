@@ -184,10 +184,138 @@ function sanitizeDraft(raw) {
 // CRUD
 // ---------------------------------------------------------------------
 
-async function listTemplates({ publishedOnly = false } = {}) {
+/**
+ * Compute a lightweight picker summary from a published version snapshot:
+ * estimated non-optional total (using studio default rates when needed),
+ * flags for rate-based items / add-ons / promotions, and deduplicated item names.
+ */
+function summarizeSnapshot(snapshot, rates) {
+  const lines = Array.isArray(snapshot?.lines) ? snapshot.lines : [];
+  let totalMinor = 0;
+  let hasMissingRate = false;
+  let hasRateBasedItems = false;
+  let hasAddOns = false;
+  const contentSet = new Set();
+
+  const unitFor = (line) => {
+    if (line.rateSource === 'auto') {
+      hasRateBasedItems = true;
+      const rate = rates ? rateResolver.pickRate(rates, line.priceMode) : null;
+      return rate ? rate.rateMinor : null;
+    }
+    if (line.priceMode === 'hour' || line.priceMode === 'day') hasRateBasedItems = true;
+    return ensureInt(line.unitPriceMinor);
+  };
+
+  const lineAmount = (line) => {
+    const unit = unitFor(line);
+    if (unit == null) return null;
+    let qty = ensureNumber(line.quantity, 1);
+    if (line.boundTo === 'hours' && snapshot?.hours != null && snapshot.hours !== '') {
+      qty = ensureNumber(snapshot.hours, qty);
+    } else if (line.boundTo === 'days' && snapshot?.days != null && snapshot.days !== '') {
+      qty = ensureNumber(snapshot.days, qty);
+    }
+    const disc = Math.min(100, Math.max(0, ensureNumber(line.discountPercent, 0)));
+    return Math.round(unit * qty * (1 - disc / 100));
+  };
+
+  for (const line of lines) {
+    if (line.description && contentSet.size < 50) contentSet.add(String(line.description).trim());
+    const children = Array.isArray(line.children) ? line.children : [];
+    for (const child of children) {
+      if (child.description && contentSet.size < 50) contentSet.add(String(child.description).trim());
+    }
+    if (isTruthyFlag(line.isOptional)) {
+      hasAddOns = true;
+      continue;
+    }
+    // Check if children carry prices (sum-of-items package); otherwise use the parent line.
+    const hasPricedChildren = children.some((c) => ensureInt(c.unitPriceMinor) > 0 || c.rateSource === 'auto');
+    if (hasPricedChildren && ensureInt(line.unitPriceMinor) === 0 && line.rateSource !== 'auto') {
+      for (const child of children) {
+        const amt = lineAmount(child);
+        if (amt == null) hasMissingRate = true;
+        else totalMinor += amt;
+      }
+    } else {
+      const amt = lineAmount(line);
+      if (amt == null) hasMissingRate = true;
+      else totalMinor += amt;
+      for (const child of children) {
+        if (!child.addsToParent) continue;
+        const childAmt = lineAmount(child);
+        if (childAmt == null) hasMissingRate = true;
+        else totalMinor += childAmt;
+      }
+    }
+  }
+
+  return {
+    estimatedTotalMinor: hasMissingRate ? null : totalMinor,
+    hasRateBasedItems,
+    hasAddOns,
+    hasPromotions: Array.isArray(snapshot?.promotionIds) && snapshot.promotionIds.length > 0,
+    contentItems: [...contentSet].filter(Boolean).slice(0, 50),
+  };
+}
+
+async function listTemplates({
+  publishedOnly = false,
+  eventType = null,
+  minPriceMinor = null,
+  maxPriceMinor = null,
+  contains = null,
+} = {}) {
   const query = db('quote_templates');
   if (publishedOnly) query.where({ status: 'published' });
-  return query.orderBy('name', 'asc').orderBy('id', 'asc');
+  if (eventType) query.where({ event_type: eventType });
+  const rows = await query.orderBy('name', 'asc').orderBy('id', 'asc');
+
+  const publishedRows = rows.filter((t) => t.current_version != null);
+  let summariesById = new Map();
+  if (publishedRows.length > 0) {
+    const versionRows = await db('quote_template_versions as v')
+      .join('quote_templates as t', function joinCurrentVersion() {
+        this.on('v.template_id', '=', 't.id').andOn('v.version', '=', 't.current_version');
+      })
+      .whereIn('v.template_id', publishedRows.map((t) => t.id))
+      .select('v.template_id', 'v.version', 'v.snapshot');
+    const latestByTemplate = new Map();
+    for (const v of versionRows) {
+      latestByTemplate.set(v.template_id, v);
+    }
+    const rates = await rateResolver.loadRates(null);
+    for (const t of publishedRows) {
+      const latest = latestByTemplate.get(t.id);
+      if (latest) {
+        summariesById.set(t.id, summarizeSnapshot(parseSnapshot(latest.snapshot), rates));
+      }
+    }
+  }
+
+  const withSummaries = rows.map((t) => ({ ...t, _summary: summariesById.get(t.id) || null }));
+  const hasMin = minPriceMinor != null && Number.isFinite(Number(minPriceMinor));
+  const hasMax = maxPriceMinor != null && Number.isFinite(Number(maxPriceMinor));
+  const needle = contains ? String(contains).trim().toLowerCase() : '';
+
+  return withSummaries.filter((t) => {
+    if (hasMin || hasMax) {
+      const total = t._summary ? t._summary.estimatedTotalMinor : null;
+      if (total == null) return false;
+      if (hasMin && total < Number(minPriceMinor)) return false;
+      if (hasMax && total > Number(maxPriceMinor)) return false;
+    }
+    if (needle) {
+      const haystack = [
+        t.name,
+        t.description,
+        ...(t._summary?.contentItems || []),
+      ].filter(Boolean).join(' ').toLowerCase();
+      if (!haystack.includes(needle)) return false;
+    }
+    return true;
+  });
 }
 
 async function getTemplate(id) {
@@ -319,6 +447,24 @@ function packageLine(pkg, isOptional) {
     throw new AppError(`"${archived.preset_name}" in package "${pkg.name}" is archived`, 400, 'TEMPLATE_ITEM_ARCHIVED');
   }
   const itemLines = pkg.items.map((it) => presetLine({ ...it, name: it.preset_name }, it.quantity, it.bound_to));
+
+  if (pkg.pricing_mode === 'fixed' && pkg.fixed_price_minor != null) {
+    return {
+      ...blankLine(),
+      description: pkg.name,
+      detailsText: pkg.description || null,
+      quantity: 1,
+      unitPriceMinor: ensureInt(pkg.fixed_price_minor),
+      isOptional,
+      children: itemLines.map((it) => ({
+        ...blankLine(),
+        description: it.description,
+        quantity: it.quantity,
+        unit: it.unit,
+        boundTo: it.boundTo,
+      })),
+    };
+  }
 
   if (itemLines.length === 1) {
     // One item: the package line carries the price, the item is listed
@@ -721,6 +867,110 @@ async function saveQuoteAsTemplate(quoteId, { name }, adminId) {
   }, adminId);
 }
 
+/**
+ * Render a template preview PDF through the real quote PDF pipeline without
+ * persisting any quote rows. Accepts optional unsaved draft / locale overrides.
+ */
+async function renderTemplatePreviewPdf(templateId, overrides = {}) {
+  const template = await db('quote_templates').where({ id: templateId }).first();
+  if (!template) throw new AppError('Template not found', 404);
+
+  const rawDraft = overrides.draft != null
+    ? overrides.draft
+    : (parseSnapshot(template.draft_snapshot) || emptyDraft());
+  const draft = sanitizeDraft(rawDraft);
+  if (draft.sections.length === 0) {
+    throw new AppError('Add at least one section to preview', 400, 'TEMPLATE_EMPTY');
+  }
+
+  const snapshot = await resolveDraft(draft);
+  const { profile } = await businessProfileService.getProfile();
+  const currency = String(overrides.currency || template.currency || profile?.default_currency || 'CHF').toUpperCase();
+  const language = overrides.language || template.language || profile?.default_locale || 'de';
+  const hours = firstNumber(overrides.hours, snapshot.hours);
+  const days = firstNumber(overrides.days, snapshot.days);
+
+  const lineItems = [];
+  let position = 0;
+  for (const line of snapshot.lines || []) {
+    position += 1;
+    const parentPosition = position;
+    lineItems.push(toServiceLine(line, { position }));
+    for (const child of line.children || []) {
+      position += 1;
+      lineItems.push(toServiceLine(child, { position, parentPosition }));
+    }
+  }
+
+  // Gracefully append applicable promotions (skip inactive/expired/mismatched).
+  const promotionIds = Array.isArray(snapshot.promotionIds) ? snapshot.promotionIds : [];
+  if (promotionIds.length) {
+    const promotions = await db('quote_promotions').whereIn('id', promotionIds);
+    const byId = new Map(promotions.map((p) => [ensureInt(p.id), p]));
+    for (const id of promotionIds) {
+      const promotion = byId.get(ensureInt(id));
+      try {
+        if (!promotion) throw new Error('missing');
+        quoteCatalogService.assertPromotionApplicable(promotion, currency);
+      } catch (_) {
+        continue;
+      }
+      position += 1;
+      lineItems.push({
+        position,
+        quantity: 1,
+        description: promotion.name,
+        unit_price_minor: 0,
+        discount_percent: 0,
+        details_text: promotion.description || null,
+        line_kind: 'discount',
+        promotion_id: promotion.id,
+      });
+    }
+  }
+
+  // Pre-resolve studio default rates for 'auto' lines; fall back to 0 so
+  // template preview renders cleanly even before default rates are configured.
+  if (lineItems.some((li) => li.rate_source === 'auto')) {
+    const rates = await rateResolver.loadRates(null);
+    for (const li of lineItems) {
+      if (li.rate_source !== 'auto') continue;
+      const rate = (li.price_mode === 'hour' || li.price_mode === 'day')
+        ? rateResolver.pickRate(rates, li.price_mode)
+        : null;
+      if (rate) {
+        li.unit_price_minor = rate.rateMinor;
+        li.rate_source = rate.source;
+      } else {
+        li.unit_price_minor = 0;
+        li.rate_source = 'default';
+      }
+    }
+  }
+
+  const validUntil = snapshot.validityDays
+    ? quoteCatalogService.dateOnly(new Date(Date.now() + snapshot.validityDays * 24 * 60 * 60 * 1000))
+    : undefined;
+
+  return quoteService().renderQuotePdfFromPayload({
+    customerAccountId: null,
+    currency,
+    language,
+    eventName: overrides.eventName || template.name || null,
+    eventDate: overrides.eventDate || null,
+    eventType: overrides.eventType || template.event_type || null,
+    hours,
+    days,
+    introText: snapshot.introText || null,
+    outroText: snapshot.outroText || null,
+    vatRate: snapshot.vatRate ?? undefined,
+    paymentNetDaysTemplateId: snapshot.paymentNetDaysTemplateId || null,
+    paymentTimingTemplateId: snapshot.paymentTimingTemplateId || null,
+    validUntil,
+    lineItems,
+  });
+}
+
 module.exports = {
   // The website's pricing block (issue 2618) prices packages the same way,
   // and offers only the packages a quote could be made from.
@@ -729,6 +979,7 @@ module.exports = {
   parseSnapshot,
   emptyDraft,
   sanitizeDraft,
+  summarizeSnapshot,
   listTemplates,
   getTemplate,
   createTemplate,
@@ -738,4 +989,5 @@ module.exports = {
   createQuoteFromTemplate,
   saveQuoteAsTemplate,
   resolveQuoteTexts,
+  renderTemplatePreviewPdf,
 };

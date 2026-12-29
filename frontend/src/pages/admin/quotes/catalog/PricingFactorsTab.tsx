@@ -18,6 +18,7 @@ import {
 } from '../../../../services/quoteCatalog.service';
 import { formatMoneyMinor } from '../../../../utils/money';
 import { CURRENCIES, labelCls, toMinor } from './shared';
+import { ReorderButtons } from './ReorderButtons';
 import { apiErrorText } from '../../../../utils/apiErrorText';
 
 const INPUT_TYPES: FactorInputType[] = ['number', 'choice', 'zone', 'toggle'];
@@ -72,6 +73,7 @@ export const PricingFactorsTab: React.FC = () => {
     queryFn: () => quoteCatalogService.listFactors(),
   });
   const [form, setForm] = useState<FactorForm | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['quote-catalog', 'factors'] });
 
@@ -144,6 +146,22 @@ export const PricingFactorsTab: React.FC = () => {
       refresh();
     } catch (err) {
       toast.error(apiErrorText(err));
+    }
+  };
+
+  const reorder = async (idx: number, dir: -1 | 1) => {
+    const other = idx + dir;
+    if (other < 0 || other >= factors.length) return;
+    const next = [...factors];
+    [next[idx], next[other]] = [next[other], next[idx]];
+    setReordering(true);
+    try {
+      await quoteCatalogService.reorderFactors(next.map((f) => f.id));
+      await refresh();
+    } catch (err) {
+      toast.error(apiErrorText(err));
+    } finally {
+      setReordering(false);
     }
   };
 
@@ -379,9 +397,10 @@ export const PricingFactorsTab: React.FC = () => {
         {factors.length === 0 ? (
           <p className="text-sm text-muted">{t('quotes.factors.empty', 'No pricing factors yet.')}</p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
-              {factors.map((f) => (
+              {factors.map((f, idx) => (
                 <tr key={f.id} className={`border-b border-line-faint ${f.isActive ? '' : 'opacity-60'}`}>
                   <td className="py-2">
                     <span className="font-medium">{f.name}</span>
@@ -396,7 +415,15 @@ export const PricingFactorsTab: React.FC = () => {
                   <td className="py-2 text-right tabular-nums">{effectSummary(f)}</td>
                   <td className="py-2">
                     <PermissionGate permission="quotes.manage">
-                      <div className="flex flex-wrap justify-end gap-2">
+                      <div className="flex flex-wrap justify-end items-center gap-2">
+                        <ReorderButtons
+                          name={f.name}
+                          canMoveUp={idx > 0}
+                          canMoveDown={idx < factors.length - 1}
+                          disabled={reordering}
+                          onMoveUp={() => reorder(idx, -1)}
+                          onMoveDown={() => reorder(idx, 1)}
+                        />
                         <Button variant="outline" size="sm" onClick={() => edit(f)}>{t('common.edit', 'Edit')}</Button>
                         {f.isActive
                           ? <Button variant="outline" size="sm" onClick={() => setActive(f, false)}>{t('quotes.catalog.archive', 'Archive')}</Button>
@@ -408,6 +435,7 @@ export const PricingFactorsTab: React.FC = () => {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

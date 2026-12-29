@@ -708,14 +708,16 @@ Zespół PicPeak</p>`,
     body_text: 'Dzień dobry, {{customer_name}},\n\nPotwierdzamy, że oferta {{quote_number}}{{#if event_name}} dla „{{event_name}}”{{/if}} została zaakceptowana. Razem: {{total_amount}}.\n{{#if accepted_on_behalf}}\nAkceptację zapisał w Twoim imieniu fotograf.\n{{/if}}\nWkrótce odezwiemy się w sprawie kolejnych kroków.',
   },
   quote_addons_updated: {
-    subject: 'Twoja oferta {{quote_number}} została zaktualizowana',
+    subject: 'Twoja zaktualizowana oferta {{quote_number}}',
     body_html: `<h2>Oferta {{quote_number}} zaktualizowana</h2>
 <p>Dzień dobry, {{customer_name}},</p>
-<p>zaktualizowaliśmy dodatki w zaakceptowanej ofercie {{quote_number}}{{#if event_name}} dla „{{event_name}}”{{/if}}.</p>
+<p>wybór dodatków w zaakceptowanej ofercie {{quote_number}}{{#if event_name}} dla „{{event_name}}”{{/if}} został zaktualizowany.</p>
 {{#if booked_list}}<p>Teraz zarezerwowane: {{booked_list}}</p>{{/if}}
 {{#if removed_list}}<p>Już niezarezerwowane: {{removed_list}}</p>{{/if}}
-<p>Nowa kwota łączna: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}</p>`,
-    body_text: 'Oferta {{quote_number}} zaktualizowana\n\nDzień dobry, {{customer_name}},\n\nzaktualizowaliśmy dodatki w zaakceptowanej ofercie {{quote_number}}.\n{{#if booked_list}}Teraz zarezerwowane: {{booked_list}}\n{{/if}}{{#if removed_list}}Już niezarezerwowane: {{removed_list}}\n{{/if}}\nNowa kwota łączna: {{total_amount}}.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}',
+<p>Nowa kwota łączna: <strong>{{total_amount}}</strong>.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}</p>
+{{#if response_url}}<p style="text-align: center; margin: 24px 0;"><a href="{{response_url}}" class="button">Otwórz zaktualizowaną ofertę</a></p>
+<p>Lub otwórz ją w przeglądarce:<br><span style="word-break: break-all; font-size: 13px;">{{response_url}}</span></p>{{/if}}`,
+    body_text: 'Oferta {{quote_number}} zaktualizowana\n\nDzień dobry, {{customer_name}},\n\nwybór dodatków w zaakceptowanej ofercie {{quote_number}} został zaktualizowany.\n{{#if booked_list}}Teraz zarezerwowane: {{booked_list}}\n{{/if}}{{#if removed_list}}Już niezarezerwowane: {{removed_list}}\n{{/if}}\nNowa kwota łączna: {{total_amount}}.{{#if has_pdf}} Zaktualizowana oferta jest w załączniku.{{/if}}{{#if response_url}}\n\nOtwórz zaktualizowaną ofertę: {{response_url}}{{/if}}',
   },
   quote_declined_admin: {
     subject: 'Oferta {{quote_number}} odrzucona przez {{customer_email}}',

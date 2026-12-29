@@ -40,6 +40,7 @@ const { getAppSetting } = require('../utils/appSettings');
 const { cleanNetMinor } = require('../utils/invoiceRounding');
 const { vatMinorFor, roundsVatDown } = require('../utils/vatAmount');
 const { AppError } = require('../utils/errors');
+const { isUniqueViolation } = require('../utils/dbErrors');
 const { validateLineItemHierarchy } = require('../utils/lineItemPositions');
 const { formatBoolean } = require('../utils/dbCompat');
 const { nextDocumentNumber } = require('../utils/documentSequences');
@@ -614,6 +615,8 @@ async function createQuote(payload, adminId) {
       // A reissued quote (#1451) stays in the deal of the quote it replaces.
       deal_uuid: payload.dealUuid || crypto.randomUUID(),
       replaces_quote_id: payload.replacesQuoteId || null,
+      revision_number: payload.revisionNumber == null ? 1 : ensureInt(payload.revisionNumber, 1),
+      revision_reason: payload.revisionReason || null,
       created_by_admin_id: adminId,
       created_at: new Date(),
       updated_at: new Date(),
@@ -916,7 +919,9 @@ async function updateQuote(id, payload, adminId) {
  */
 async function buildRenderContext(quote, lineItems, { paymentTerm: givenPaymentTerm } = {}) {
   const { profile } = await businessProfileService.getProfile();
-  const customer = await db('customer_accounts').where({ id: quote.customer_account_id }).first();
+  const customer = quote.customer_account_id
+    ? await db('customer_accounts').where({ id: quote.customer_account_id }).first()
+    : null;
   // The row keeps the raw intro / outro; {{placeholders}} resolve here (#1451).
   const texts = await require('./quoteTemplateService').resolveQuoteTexts(quote, { customer: customer || null, profile });
   const bank = quote.business_bank_account_id
@@ -1104,7 +1109,9 @@ async function getQuotePdfBuffer(quoteId) {
  * current form state so the admin can validate before saving.
  */
 async function renderQuotePdfFromPayload(payload) {
-  const customer = await db('customer_accounts').where({ id: payload.customerAccountId }).first();
+  const customer = payload.customerAccountId
+    ? await db('customer_accounts').where({ id: payload.customerAccountId }).first()
+    : null;
   // The same fallbacks as createQuote, so the preview is the quote it saves.
   const profile = (await businessProfileService.getProfile()).profile;
   const currency = (payload.currency || profile?.default_currency || 'CHF').toUpperCase();
@@ -1686,7 +1693,7 @@ async function notifyBusinessOfAcceptance(quoteId, { onlyOnce = false } = {}) {
 }
 
 /** Email the customer the quote after their add-ons were changed (#1451). */
-async function emailAddOnChange(quoteId, change) {
+async function emailAddOnChange(quoteId, change, { responseUrl = null } = {}) {
   try {
     const quote = await db('quotes').where({ id: quoteId }).first();
     const customer = await db('customer_accounts').where({ id: quote.customer_account_id }).first();
@@ -1699,6 +1706,7 @@ async function emailAddOnChange(quoteId, change) {
       total_amount: formatMajor(quote.total_amount_minor, quote.currency, quote.language || 'de', (profile && profile.country_code) || null),
       booked_list: change.booked.join(', '),
       removed_list: change.removed.join(', '),
+      ...(responseUrl ? { response_url: responseUrl } : {}),
       // Storing the PDF is best effort; only claim it when it is there.
       has_pdf: Boolean(quote.pdf_path),
       cc: quote.cc_pdf_email || undefined,
@@ -1880,7 +1888,7 @@ async function recordResponse({
   // column is NOT NULL and the route guard already refuses one, so this only
   // matters for a caller that reaches the service another way.
   const tokenExpires = toMillis(tokenRow.expires_at);
-  if (tokenExpires == null || tokenExpires < Date.now()) {
+  if (tokenExpires == null || tokenExpires < Date.now() || tokenRow.used_action === 'superseded') {
     throw new AppError('Token expired', 410);
   }
 
@@ -1955,6 +1963,232 @@ async function recordResponse({
     ? await resolveCustomerSelection(quote, { selectedOptional, expectedTotalMinor, configurations })
     : null;
   let selectionChanged = false;
+  const createAddOnRevision = Boolean(isAccept && quote.selection_accepted_at && selection);
+  const message = isAccept && customerMessage ? String(customerMessage).trim().slice(0, 2000) : '';
+
+  if (createAddOnRevision) {
+    const offered = new Set(offeredOptionalPositions(selection.lineItems));
+    const chosenSet = new Set(selection.chosen);
+    const calcById = new Map(selection.totals.lineItems.filter((li) => li.id != null).map((li) => [li.id, li]));
+    const revisionLines = selection.lineItems.map((li) => {
+      const calc = calcById.get(li.id);
+      const top = topPositionOf(li);
+      const isSelected = offered.has(top) ? chosenSet.has(top) : isTruthyFlag(li.selected);
+      return {
+        ...li,
+        selected: isSelected,
+        unit_price_minor: calc ? ensureInt(calc.unit_price_minor) : ensureInt(li.unit_price_minor),
+        line_total_minor: calc ? ensureInt(calc.line_total_minor) : ensureInt(li.line_total_minor),
+        details_text: calc && calc.details_text !== undefined ? calc.details_text : li.details_text,
+        configuration_snapshot: calc && calc.configuration_snapshot !== undefined
+          ? calc.configuration_snapshot
+          : li.configuration_snapshot,
+      };
+    });
+    const before = Array.isArray(selection.previousChosen)
+      ? selection.previousChosen
+      : currentOptionalSelection(selection.lineItems);
+    const revisionNumber = ensureInt(quote.revision_number, 1) + 1;
+    const nextSnapshot = selectionSnapshot(selection.lineItems, selection.chosen, selection.totals, 'customer');
+    const changeEntry = selectionChange(
+      selection.lineItems, before, selection.chosen, quote.total_amount_minor, selection.totals, 'customer', null, now,
+    );
+    const normalizeConfigSnaps = (lines) => lines
+      .map((li) => ({
+        position: ensureInt(li.position),
+        selected: isTruthyFlag(li.selected),
+        unit: ensureInt(li.unit_price_minor),
+        total: ensureInt(li.line_total_minor),
+        cfg: typeof li.configuration_snapshot === 'string'
+          ? li.configuration_snapshot
+          : (li.configuration_snapshot ? JSON.stringify(li.configuration_snapshot) : null),
+      }))
+      .sort((a, b) => a.position - b.position);
+    const expectedLineSig = JSON.stringify(normalizeConfigSnaps(revisionLines));
+
+    const findIdempotentRevision = async (executor) => {
+      const existing = await executor('quotes')
+        .where({ replaces_quote_id: quote.id, revision_reason: 'add_ons' })
+        .first();
+      if (!existing) return null;
+      const stored = storedJson(existing.optional_selection_snapshot, null);
+      if (!stored) return null;
+      const sameChosen = JSON.stringify(stored.selectedOptional || []) === JSON.stringify(nextSnapshot.selectedOptional || []);
+      const sameTotal = ensureInt(stored.totalAmountMinor) === ensureInt(nextSnapshot.totalAmountMinor);
+      if (!sameChosen || !sameTotal) return null;
+      const existingLines = await executor('quote_line_items').where({ quote_id: existing.id });
+      if (JSON.stringify(normalizeConfigSnaps(existingLines)) !== expectedLineSig) return null;
+      const revTokenRow = await executor('quote_action_tokens')
+        .where({ quote_id: existing.id })
+        .andWhere((q) => q.whereNull('used_action').orWhereNotIn('used_action', ['revoked', 'superseded']))
+        .orderBy('id', 'desc')
+        .first('token', 'expires_at');
+      const revExpires = toMillis(revTokenRow?.expires_at);
+      const validRevToken = revTokenRow && revExpires != null && revExpires > Date.now()
+        ? revTokenRow.token
+        : null;
+      return {
+        status: existing.status,
+        lockedAt: existing.response_locked_at,
+        revisionQuoteId: existing.id,
+        revisionNumber: ensureInt(existing.revision_number, revisionNumber),
+        revisionToken: validRevToken,
+      };
+    };
+
+    let txResult;
+    try {
+      txResult = await db.transaction(async (trx) => {
+        const liveToken = await trx('quote_action_tokens').where({ id: tokenRow.id }).first();
+        const liveExpires = toMillis(liveToken?.expires_at);
+        if (liveToken && liveToken.used_action === 'superseded') {
+          const idempotent = await findIdempotentRevision(trx);
+          if (idempotent) return { idempotent: true, result: idempotent };
+          throw new AppError('Token expired', 410);
+        }
+        if (!liveToken || liveToken.used_action === 'revoked' || liveExpires == null || liveExpires < Date.now()) {
+          throw new AppError('Token expired', 410);
+        }
+        assertQuoteTransition(quote.status, 'declined');
+        const superseded = await auditedUpdate(trx, 'quotes', {
+          id: quote.id, status: quote.status, customer_account_id: quote.customer_account_id,
+        }, {
+          status: 'declined',
+          declined_at: stamp(now),
+          response_locked_at: stamp(now),
+          workflow_response_emitted_at: stamp(now),
+          decline_reason: 'Superseded by add-on revision',
+          updated_at: now,
+        }, history);
+        if (!superseded) {
+          const idempotent = await findIdempotentRevision(trx);
+          if (idempotent) return { idempotent: true, result: idempotent };
+          throw new AppError('This quote changed while you were answering it. Reload the page.', 409, 'QUOTE_CHANGED');
+        }
+        await trx('quote_action_tokens').where({ quote_id: quote.id }).update({
+          used_at: now,
+          used_action: 'superseded',
+          used_ip: ip || null,
+        });
+        const quoteNumber = await nextQuoteNumber(trx);
+        const revRow = {
+          quote_number: quoteNumber,
+          customer_account_id: quote.customer_account_id,
+          project_id: quote.project_id ?? null,
+          status: 'accepted',
+          deal_uuid: quote.deal_uuid || crypto.randomUUID(),
+          replaces_quote_id: quote.id,
+          revision_number: revisionNumber,
+          revision_reason: 'add_ons',
+          language: quote.language,
+          currency: quote.currency,
+          issue_date: quote.issue_date,
+          valid_until: quote.valid_until,
+          event_name: quote.event_name,
+          event_date: quote.event_date,
+          event_type: quote.event_type ?? null,
+          booking_workflow_id: quote.booking_workflow_id ?? null,
+          event_time_start: quote.event_time_start,
+          event_time_end: quote.event_time_end,
+          expected_duration_hours: quote.expected_duration_hours,
+          hours: quote.hours,
+          days: quote.days,
+          source_template_id: quote.source_template_id || null,
+          source_template_version: quote.source_template_version || null,
+          payment_term_template_id: quote.payment_term_template_id,
+          payment_net_days_template_id: quote.payment_net_days_template_id,
+          payment_timing_template_id: quote.payment_timing_template_id,
+          payment_term_installments_override: quote.payment_term_installments_override,
+          payment_term_snapshot: quote.payment_term_snapshot,
+          net_amount_minor: selection.totals.netAmountMinor,
+          vat_rate: quote.vat_rate,
+          vat_code: quote.vat_code ?? null,
+          vat_amount_minor: selection.totals.vatAmountMinor,
+          shipping_amount_minor: selection.totals.shippingAmountMinor,
+          total_amount_minor: selection.totals.totalAmountMinor,
+          intro_text: quote.intro_text,
+          outro_text: quote.outro_text,
+          internal_notes: quote.internal_notes,
+          cc_pdf_email: quote.cc_pdf_email,
+          business_bank_account_id: quote.business_bank_account_id,
+          sent_at: quote.sent_at,
+          responded_at: stamp(now),
+          accepted_at: stamp(now),
+          response_locked_at: stamp(responseLockedAt),
+          selection_accepted_at: stamp(now),
+          tos_accepted_at: quote.tos_accepted_at || (tosAccepted ? stamp(now) : null),
+          tos_text_snapshot: quote.tos_text_snapshot || (tosAccepted ? (tosText || null) : null),
+          customer_message: message || quote.customer_message || null,
+          optional_selection_snapshot: JSON.stringify(nextSnapshot),
+          selection_changes: JSON.stringify([
+            ...storedJson(quote.selection_changes, []),
+            changeEntry,
+          ]),
+          created_by_admin_id: quote.created_by_admin_id,
+          created_at: now,
+          updated_at: now,
+        };
+        const inserted = await auditedInsert(trx, 'quotes', revRow, history);
+        const revisionQuoteId = typeof inserted[0] === 'object' ? inserted[0].id : inserted[0];
+        if (revisionLines.length > 0) {
+          const rows = toQuoteLineRows(revisionLines);
+          validateLineItemHierarchy(rows);
+          await insertLineItemsHierarchical(trx, 'quote_line_items', 'quote_id', revisionQuoteId, rows, history);
+        }
+        // Issue a fresh public token for the revision so the customer can still
+        // view/download the accepted revision and toggle/decline inside the window.
+        const revisionToken = crypto.randomBytes(32).toString('hex');
+        const revisionExpiryMs = Math.max(
+          toMillis(tokenRow.expires_at) || 0,
+          responseLockedAt.getTime() + 7 * 24 * 60 * 60 * 1000,
+        );
+        await trx('quote_action_tokens').insert({
+          quote_id: revisionQuoteId,
+          token: revisionToken,
+          expires_at: stamp(new Date(revisionExpiryMs)),
+          created_at: stamp(now),
+        });
+        return {
+          idempotent: false,
+          revisionQuote: { ...revRow, id: revisionQuoteId },
+          revisionQuoteId,
+          revisionToken,
+        };
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        const idempotent = await findIdempotentRevision(db);
+        if (idempotent) return idempotent;
+        throw new AppError('This quote was already revised. Reload the page.', 409, 'QUOTE_CHANGED');
+      }
+      throw err;
+    }
+
+    if (txResult.idempotent) {
+      return txResult.result;
+    }
+
+    const { revisionQuote, revisionQuoteId, revisionToken } = txResult;
+    try {
+      await storeAcceptedQuotePdf(revisionQuoteId);
+    } catch (err) {
+      logger.warn('Could not render accepted quote PDF for add-on revision', { revisionQuoteId, error: err?.message });
+    }
+    await notifyBusinessOfAcceptance(revisionQuoteId, { onlyOnce: false });
+    const frontendUrl = await getFrontendBaseUrl() || 'http://localhost:3000';
+    await emailAddOnChange(revisionQuoteId, changeEntry, {
+      responseUrl: `${frontendUrl}/quote/${revisionToken}`,
+    });
+    try {
+      await logActivity('quote_add_on_revision_created', {
+        quoteId: quote.id,
+        revisionQuoteId,
+        revisionNumber,
+      }, null, actor);
+    } catch (_) { /* non-fatal */ }
+    await maybeEmitQuoteResponse(revisionQuote, 'accepted', responseLockedAt, history);
+    return { status: 'accepted', lockedAt: responseLockedAt, revisionQuoteId, revisionNumber, revisionToken };
+  }
 
   await db.transaction(async (trx) => {
     const updates = {
@@ -1975,13 +2209,12 @@ async function recordResponse({
     }
     // What the customer wrote with the acceptance (#1451); accepting again
     // without a message keeps the earlier one.
-    const message = isAccept && customerMessage ? String(customerMessage).trim().slice(0, 2000) : '';
     if (message) updates.customer_message = message;
     // The link again, inside the transaction: a customer change after it was
     // read above expires every link the old customer holds.
     const liveToken = await trx('quote_action_tokens').where({ id: tokenRow.id }).first();
     const liveExpires = toMillis(liveToken?.expires_at);
-    if (!liveToken || liveToken.used_action === 'revoked' || liveExpires == null || liveExpires < Date.now()) {
+    if (!liveToken || ['revoked', 'superseded'].includes(liveToken.used_action) || liveExpires == null || liveExpires < Date.now()) {
       throw new AppError('Token expired', 410);
     }
     // Conditional on the status and customer this request read: a conversion
@@ -2371,7 +2604,12 @@ async function reissueQuote(id, adminId, reason = null) {
       .update({ used_at: stamp(now), used_action: 'declined' });
   });
 
-  const newId = await duplicateQuote(id, adminId, { replacesQuoteId: id, dealUuid: quote.deal_uuid });
+  const newId = await duplicateQuote(id, adminId, {
+    replacesQuoteId: id,
+    dealUuid: quote.deal_uuid,
+    revisionNumber: ensureInt(quote.revision_number, 1) + 1,
+    revisionReason: 'reissue',
+  });
 
   try {
     if (await db.schema.hasTable('licence_requests')) {
@@ -2853,7 +3091,9 @@ async function recalculateRates(id, adminId) {
   await updateQuote(id, { lineItems }, adminId);
 }
 
-async function duplicateQuote(id, adminId, { replacesQuoteId = null, dealUuid = null } = {}) {
+async function duplicateQuote(id, adminId, {
+  replacesQuoteId = null, dealUuid = null, revisionNumber = null, revisionReason = null,
+} = {}) {
   const { quote, lineItems } = (await getQuoteById(id)) || {};
   if (!quote) throw new AppError('Quote not found', 404);
 
@@ -2885,6 +3125,8 @@ async function duplicateQuote(id, adminId, { replacesQuoteId = null, dealUuid = 
     // Set only by reissueQuote: the reissued quote keeps the deal.
     replacesQuoteId,
     dealUuid,
+    ...(revisionNumber != null ? { revisionNumber } : {}),
+    ...(revisionReason != null ? { revisionReason } : {}),
   }, adminId);
 }
 
@@ -3105,7 +3347,7 @@ async function createLineItemPreset(payload) {
   return await db('quote_line_item_presets').where({ id }).first();
 }
 
-async function updateLineItemPreset(id, payload) {
+async function updateLineItemPreset(id, payload, adminId = null) {
   const map = {
     name: 'name', description: 'description', currency: 'currency',
     unit_price_minor: 'unit_price_minor', quantity_default: 'quantity_default',
@@ -3148,7 +3390,60 @@ async function updateLineItemPreset(id, payload) {
     // And its own options that no longer fit it leave its list.
     if (existing && updates.option_preset_ids === undefined) await pruneOwnOptions(trx, ensureInt(id));
   });
-  return await db('quote_line_item_presets').where({ id }).first();
+  const updated = await db('quote_line_item_presets').where({ id }).first();
+  if (existing && updated) {
+    const beforePrice = {
+      unitPriceMinor: existing.unit_price_minor == null ? null : Number(existing.unit_price_minor),
+      pinnedRateMinor: existing.pinned_rate_minor == null ? null : Number(existing.pinned_rate_minor),
+      priceMode: existing.price_mode || 'fixed',
+      currency: existing.currency || null,
+    };
+    const afterPrice = {
+      unitPriceMinor: updated.unit_price_minor == null ? null : Number(updated.unit_price_minor),
+      pinnedRateMinor: updated.pinned_rate_minor == null ? null : Number(updated.pinned_rate_minor),
+      priceMode: updated.price_mode || 'fixed',
+      currency: updated.currency || null,
+    };
+    if (
+      beforePrice.unitPriceMinor !== afterPrice.unitPriceMinor
+      || beforePrice.pinnedRateMinor !== afterPrice.pinnedRateMinor
+      || beforePrice.priceMode !== afterPrice.priceMode
+      || beforePrice.currency !== afterPrice.currency
+    ) {
+      try {
+        await logActivity('quote_preset_price_changed', {
+          presetId: Number(id),
+          name: updated.name,
+          before: beforePrice,
+          after: afterPrice,
+        }, null, adminActivityActor(adminId));
+      } catch (_) { /* non-fatal */ }
+    }
+  }
+  return updated;
+}
+
+async function reorderLineItemPresets(ids) {
+  const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((x) => ensureInt(x)).filter((x) => x > 0))];
+  if (cleanIds.length === 0) return;
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (trx) => {
+    const existingRows = await trx('quote_line_item_presets')
+      .select('id')
+      .orderBy('display_order', 'asc')
+      .orderBy('id', 'asc');
+    const existingSet = new Set(existingRows.map((r) => ensureInt(r.id)));
+    const ordered = cleanIds.filter((id) => existingSet.has(id));
+    const orderedSet = new Set(ordered);
+    for (const r of existingRows) {
+      const id = ensureInt(r.id);
+      if (!orderedSet.has(id)) ordered.push(id);
+    }
+    for (let i = 0; i < ordered.length; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await trx('quote_line_item_presets').where({ id: ordered[i] }).update({ display_order: i, updated_at: nowIso });
+    }
+  });
 }
 
 async function deleteLineItemPreset(id) {
@@ -3463,6 +3758,7 @@ module.exports = {
   presetOptionIds,
   createLineItemPreset,
   updateLineItemPreset,
+  reorderLineItemPresets,
   deleteLineItemPreset,
   listPaymentTermTemplates,
   createPaymentTermTemplate,
