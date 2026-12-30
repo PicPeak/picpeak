@@ -20,7 +20,7 @@ i18n
 
     // i18next defaults this to `true`, which makes an empty-string translation
     // a *valid* lookup — it renders as blank UI instead of falling through to
-    // `fallbackLng`. nl/pt/ru/fr/sl/es are deliberately partial locales, so an
+    // `fallbackLng`. ar/nl/pt/ru/fr/sl/es are deliberately partial locales, so an
     // empty value landing in one of them must fail safe to English rather than
     // silently blanking the label. No managed locale has one today; this keeps
     // it true by construction rather than by vigilance.
@@ -45,6 +45,7 @@ i18n
 const syncHtmlLang = (lng: string | undefined) => {
   if (lng) {
     document.documentElement.lang = lng.split('-')[0];
+    document.documentElement.dir = i18n.dir(i18n.resolvedLanguage || 'en');
   }
 };
 syncHtmlLang(i18n.language);

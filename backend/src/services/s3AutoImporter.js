@@ -19,14 +19,13 @@ const path = require('path');
 const mime = require('mime-types');
 const sharp = require('./isolatedSharp');
 const { retryTransient, isResourceError, LIBRARY_UNAVAILABLE } = require('./imageResourcePolicy');
-const { resolveCredit } = require('./photoCredit');
-const { exifColumn } = require('./photoExif');
+const { readIngestMetadata } = require('../utils/ingestMetadata');
 const { sha256File } = require('./photoDuplicates');
 const { buildPhotoRow, insertPhotoRow } = require('./photoRow');
 const { db } = require('../database/db');
 const { formatBoolean } = require('../utils/dbCompat');
 const { getStorage } = require('./storage');
-const { withLocalCopy, extractCapture, captureWallColumn, withProcessableImage } = require('./imageProcessor');
+const { withLocalCopy, captureWallColumn, withProcessableImage } = require('./imageProcessor');
 const { isRawFilename } = require('../utils/rawFormats');
 const { normalizeUploadMimeType } = require('../utils/fileSecurityUtils');
 const { getAllowedExtensions } = require('./uploadSettings');
@@ -178,13 +177,13 @@ async function processEvent(event, storage) {
             }
             checked = true;
             contentSha256 = await sha256File(localPath).catch(() => null);
-            credit = await resolveCredit({ localPath });
-            exif = await exifColumn(localPath);
+            const meta = await readIngestMetadata(localPath, { isVideo: false });
+            credit = meta.credit;
+            exif = meta.exif;
             // The row is inserted complete, so the worker never reads it.
             // With the camera's own clock (issue 2305).
-            const capture = await extractCapture(localPath);
-            capturedAt = capture ? capture.capturedAt : null;
-            captureWall = captureWallColumn(capture);
+            capturedAt = meta.capture ? meta.capture.capturedAt : null;
+            captureWall = captureWallColumn(meta.capture);
             // sharp cannot decode a RAW, so measure its embedded preview.
             const proc = await withProcessableImage(localPath, filename);
             try {

@@ -1219,6 +1219,11 @@
     "favoritesRemoved_other": "{{count}} fotos removidas das favoritas",
     "favoriteSelectedError": "Algumas favoritas não puderam ser salvas",
     "preview": {
+      "eventName": "Prévia da galeria de casamento",
+      "ceremony": "Cerimônia",
+      "reception": "Recepção",
+      "portraits": "Retratos",
+      "party": "Festa",
       "title": "Prévia do tema",
       "description": "É assim que suas galerias ficarão com as configurações atuais do tema."
     },

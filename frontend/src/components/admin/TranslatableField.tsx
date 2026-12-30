@@ -70,6 +70,7 @@ export const TranslatableField: React.FC<TranslatableFieldProps> = ({
       placeholder={onDefault ? placeholder : value || placeholder}
       readOnly={readOnly}
       disabled={disabled}
+      dir={(onDefault ? primary : current) === 'ar' ? 'rtl' : 'auto'}
       lang={onDefault ? primary || undefined : current}
     />
   ) : (
@@ -83,6 +84,7 @@ export const TranslatableField: React.FC<TranslatableFieldProps> = ({
       placeholder={onDefault ? placeholder : value || placeholder}
       readOnly={readOnly}
       disabled={disabled}
+      dir={(onDefault ? primary : current) === 'ar' ? 'rtl' : 'auto'}
       lang={onDefault ? primary || undefined : current}
     />
   );

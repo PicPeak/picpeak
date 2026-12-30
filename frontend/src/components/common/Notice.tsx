@@ -71,7 +71,7 @@ export const Notice: React.FC<NoticeProps> = ({
     >
       {shownIcon && <span className={clsx('flex-shrink-0 mt-px', ICON_COLOR[tone])} aria-hidden="true">{shownIcon}</span>}
       <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex-1 min-w-[12rem] text-body">
+        <div className="flex-1 min-w-[min(12rem,100%)] break-words text-body">
           {title && <p className="font-medium text-heading">{title}</p>}
           {children && <div className={clsx(title && 'mt-0.5')}>{children}</div>}
         </div>

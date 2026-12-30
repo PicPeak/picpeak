@@ -422,7 +422,7 @@ const CustomerDashboardContent: React.FC = () => {
                       className="px-4 py-3 sm:px-5 sm:py-4 flex items-center gap-3 sm:gap-4 border-border-token"
                     >
                       <div className="flex-1 min-w-0">
-                        <h3 className="text-sm sm:text-base font-semibold text-theme truncate">
+                        <h3 className="text-sm sm:text-base font-semibold text-theme break-words sm:truncate">
                           {ev.eventName}
                         </h3>
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-muted-theme">
@@ -504,7 +504,7 @@ const CustomerDashboardContent: React.FC = () => {
                   {expiredEvents.map((ev) => (
                     <li key={ev.id} className="px-4 py-3 sm:px-5 flex items-center gap-3">
                       <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-medium text-theme truncate">{ev.eventName}</h3>
+                        <h3 className="text-sm font-medium text-theme break-words sm:truncate">{ev.eventName}</h3>
                         <p className="mt-0.5 text-xs text-muted-theme">
                           {ev.eventDate && <>{formatDate(ev.eventDate)}{' · '}</>}
                           {t('customer.dashboard.expiredOn', 'Expired {{date}}', { date: formatExpiry(ev.expiresAt) || '' })}

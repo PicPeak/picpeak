@@ -86,6 +86,10 @@ const PLFlag: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => 
   </svg>
 );
 
+const ArabicLabel: React.FC<{ className?: string }> = ({ className }) => (
+  <span aria-hidden="true" className={`inline-grid place-items-center font-bold ${className}`}>ع</span>
+);
+
 export const SUPPORTED_LANGUAGES = [
   { code: 'en', name: 'English', Flag: GBFlag },
   { code: 'de', name: 'Deutsch', Flag: DEFlag },
@@ -96,6 +100,7 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'es', name: 'Español', Flag: ESFlag },
   { code: 'sl', name: 'Slovenščina', Flag: SLFlag },
   { code: 'pl', name: 'Polski', Flag: PLFlag },
+  { code: 'ar', name: 'العربية', Flag: ArabicLabel },
 ];
 
 interface LanguageSelectorProps {
@@ -153,8 +158,8 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ languages, v
         <div
           role="menu"
           className={gallery
-            ? 'absolute right-0 mt-2 w-48 bg-surface rounded-lg shadow-lg border border-border-token py-1 z-50'
-            : 'absolute right-0 mt-2 w-48 bg-panel rounded-lg shadow-lg border border-line py-1 z-50'}
+            ? 'absolute end-0 mt-2 max-h-[65vh] overflow-y-auto w-48 bg-surface rounded-lg shadow-lg border border-border-token py-1 z-50'
+            : 'absolute end-0 mt-2 max-h-[65vh] overflow-y-auto w-48 bg-panel rounded-lg shadow-lg border border-line py-1 z-50'}
         >
           {offered.map((language) => (
             <button

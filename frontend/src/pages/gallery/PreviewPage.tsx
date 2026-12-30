@@ -6,6 +6,8 @@ import { Camera } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { photoMatchesFilenameSearch, photoNameCompare } from '../../utils/photoFilename';
 
+const categorySlugs = ['ceremony', 'reception', 'portraits', 'party'] as const;
+
 // Mock photo data for preview
 const generateMockPhotos = (count: number) => {
   return Array.from({ length: count }, (_, i) => ({
@@ -14,20 +16,12 @@ const generateMockPhotos = (count: number) => {
     url: '',
     thumbnail_url: '',
     type: i % 3 === 0 ? 'collage' : 'individual',
-    category_id: (i % 4) + 1,
-    category_name: ['Ceremony', 'Reception', 'Portraits', 'Party'][i % 4],
-    category_slug: ['ceremony', 'reception', 'portraits', 'party'][i % 4],
+    category_id: (i % categorySlugs.length) + 1,
+    category_slug: categorySlugs[i % categorySlugs.length],
     size: Math.floor(Math.random() * 5000000) + 1000000,
     uploaded_at: new Date().toISOString(),
   }));
 };
-
-const mockCategories = [
-  { id: 1, name: 'Ceremony', slug: 'ceremony', is_global: true },
-  { id: 2, name: 'Reception', slug: 'reception', is_global: true },
-  { id: 3, name: 'Portraits', slug: 'portraits', is_global: true },
-  { id: 4, name: 'Party', slug: 'party', is_global: true },
-];
 
 export const PreviewPage: React.FC = () => {
   const { t } = useTranslation();
@@ -39,9 +33,21 @@ export const PreviewPage: React.FC = () => {
   // upload-date branch below — the mock photos carry no EXIF capture date.
   const [sortBy, setSortBy] = useState<GallerySortBy>('date');
 
-  const mockPhotos = useMemo(() => generateMockPhotos(12), []);
+  const categories = useMemo(() => {
+    const names = {
+      ceremony: t('gallery.preview.ceremony'),
+      reception: t('gallery.preview.reception'),
+      portraits: t('gallery.preview.portraits'),
+      party: t('gallery.preview.party'),
+    };
+    return categorySlugs.map((slug, index) => ({ id: index + 1, slug, is_global: true, name: names[slug] }));
+  }, [t]);
+  const originals = useMemo(() => generateMockPhotos(12), []);
+  const mockPhotos = useMemo(() => originals.map(photo => ({
+    ...photo, category_name: categories[photo.category_id - 1].name,
+  })), [originals, categories]);
   const mockEvent = {
-    event_name: 'Preview Wedding Gallery',
+    event_name: t('gallery.preview.eventName'),
     event_date: new Date().toISOString(),
     expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
   };
@@ -138,7 +144,7 @@ export const PreviewPage: React.FC = () => {
         />
         <GalleryCategoryChips
           className="mt-4"
-          categories={mockCategories}
+          categories={categories}
           photos={mockPhotos}
           selectedCategoryId={selectedCategoryId}
           onCategoryChange={setSelectedCategoryId}

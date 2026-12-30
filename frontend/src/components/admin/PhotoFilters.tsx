@@ -203,7 +203,7 @@ export const PhotoFilters: React.FC<PhotoFiltersProps> = ({
             value={sortBy}
             aria-label={t('admin.photos.sort.label', 'Sort photos')}
             onChange={(e) => onSortChange(e.target.value as PhotoSortKey, sortOrder)}
-            className="px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:ring-2 focus:ring-accent focus:border-accent-dark"
+            className="min-w-0 px-2 sm:px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:ring-2 focus:ring-accent focus:border-accent-dark"
           >
             <option value="date">{t('gallery.sortByDate', 'Sort by Date')}</option>
             <option value="capture_date">{t('gallery.sortByCaptureDate', 'Sort by Capture Date')}</option>

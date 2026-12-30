@@ -9,6 +9,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
+import { LanguageSelector } from '../../components/common/LanguageSelector';
 
 import { Button, Input, Card, Notice, ReCaptcha, PoweredBy } from '../../components/common';
 import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
@@ -136,6 +137,7 @@ export const CustomerLoginPage: React.FC = () => {
       className="min-h-screen flex items-center justify-center p-4 bg-background"
     >
       <div className="w-full max-w-md">
+        <div className="text-end"><LanguageSelector variant="gallery" /></div>
         {/* Logo / header — matches AdminLoginPage. The frame and size
             are admin-controllable via Branding → "Login pages logo"
             settings; both toggles apply to /admin/login and
@@ -201,33 +203,32 @@ export const CustomerLoginPage: React.FC = () => {
               <label htmlFor="customer-password" className="block text-sm font-medium text-theme mb-1">
                 {t('customer.login.password', 'Password')}
               </label>
-              <div className="relative">
-                <Input
-                  themed
-                  id="customer-password"
-                  name="current-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={formData.password}
-                  onChange={handleInputChange('password')}
-                  error={errors.password}
-                  placeholder={t('customer.login.passwordPlaceholder', 'Your password')}
-                  leftIcon={<Lock className="w-5 h-5" />}
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((p) => !p)}
-                  className="absolute right-3 top-3 text-muted-theme hover:text-theme transition-colors"
-                  tabIndex={-1}
-                  aria-label={showPassword
-                    ? t('customer.login.hidePassword', 'Hide password')
-                    : t('customer.login.showPassword', 'Show password')}
-                >
-                  {showPassword
-                    ? <EyeOff className="w-5 h-5" />
-                    : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
+              <Input
+                themed
+                id="customer-password"
+                name="current-password"
+                type={showPassword ? 'text' : 'password'}
+                value={formData.password}
+                onChange={handleInputChange('password')}
+                error={errors.password}
+                placeholder={t('customer.login.passwordPlaceholder', 'Your password')}
+                leftIcon={<Lock className="w-5 h-5" />}
+                rightIcon={
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((p) => !p)}
+                    className="text-muted-theme hover:text-theme transition-colors"
+                    aria-label={showPassword
+                      ? t('customer.login.hidePassword', 'Hide password')
+                      : t('customer.login.showPassword', 'Show password')}
+                  >
+                    {showPassword
+                      ? <EyeOff className="w-5 h-5" />
+                      : <Eye className="w-5 h-5" />}
+                  </button>
+                }
+                autoComplete="current-password"
+              />
             </div>
 
             <ReCaptcha

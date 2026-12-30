@@ -431,6 +431,15 @@
     "passwordHint": "Het wachtwoord is verstrekt door de organisator van het evenement. Neem contact op als u het niet heeft."
   },
   "gallery": {
+    "preview": {
+      "eventName": "Voorbeeld van een trouwgalerij",
+      "ceremony": "Ceremonie",
+      "reception": "Receptie",
+      "portraits": "Portretten",
+      "party": "Feest",
+      "title": "Themavoorbeeld",
+      "description": "Zo zien je galerijen eruit met de huidige thema-instellingen."
+    },
     "studioWebsite": "Website van de studio",
     "selfie": {
       "open": "Mijn foto's vinden met een selfie",

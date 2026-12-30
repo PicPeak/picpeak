@@ -464,7 +464,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
             </label>
             <select
               id="admin-language"
-              value={i18n.language}
+              value={i18n.resolvedLanguage || i18n.language}
               onChange={(e) => { void i18n.changeLanguage(e.target.value); }}
               className="w-full px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
             >

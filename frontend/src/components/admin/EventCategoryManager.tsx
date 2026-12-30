@@ -609,7 +609,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                 key={category.id}
                 className="flex flex-wrap items-center justify-between px-3 py-2 bg-subtle rounded-md"
               >
-                <div className="flex items-center gap-2 flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-[1_1_13rem] min-w-0">
                   {/* Reorder controls (#782). The gallery renders categories in
                       this order; changes here override the global default for
                       this event only. */}
@@ -651,14 +651,14 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
                       <ImageIcon className="w-4 h-4 text-neutral-300" />
                     )}
                   </button>
-                  <span className="text-sm text-body truncate">{category.name}</span>
+                  <span className="text-sm text-body min-w-0 [overflow-wrap:anywhere]" dir="auto">{category.name}</span>
                   {category.is_global && (
                     <span className="flex-shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-fill text-muted">
                       {t('categories.sharedBadge', 'Shared')}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {/* Translated names (issue 2550): while the gallery has more than one language. */}
                   {textLanguages.length > 0 && (
                     <button
@@ -800,7 +800,7 @@ export const EventCategoryManager: React.FC<EventCategoryManagerProps> = ({ even
           {folders.map((folder) => (
             <div key={folder.id} className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-md bg-subtle">
               <FolderOpen className="w-3.5 h-3.5 text-faint shrink-0" aria-hidden="true" />
-              <span className="flex-1 min-w-0 truncate text-sm text-body">{folderPath(folder)}</span>
+              <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm text-body">{folderPath(folder)}</span>
               <button
                 onClick={() => openNameEditor(folder)}
                 className={`p-1 transition-colors ${nameEditId === folder.id ? 'text-accent' : 'text-faint hover:text-accent'}`}
