@@ -14,6 +14,8 @@ it('uses the native language detector, Arabic plurals and document direction', a
     expect(document.documentElement.dir).toBe('rtl');
     expect(i18n.t('settings.general.customerLanguage')).toBe('لغة المعرض والضيوف');
     expect(i18n.t('events.languages.default')).toBe('لغة نصوصك');
+    expect(i18n.t('photoSales.purchased')).toBe('تم الشراء');
+    expect(i18n.t('photoSales.linkedCustomer', { id: 123 })).toBe('الزبون رقم 123');
     for (const count of [0, 1, 2, 3, 11, 100]) {
       expect(i18n.t('gallery.downloadSelected', { count })).toContain('تنزيل الصور');
     }
@@ -48,6 +50,11 @@ it('keeps settings, gallery texts and access controls translated', () => {
   check(en.settings.general, ar.settings.general);
   check(en.gallery, ar.gallery);
   check(en.customer, ar.customer);
+  check(en.customers.photoOrders, ar.customers.photoOrders);
+  // The customer orders card shares its status labels with the gallery orders tab.
+  check(Object.fromEntries(Object.entries(en.photoSales).filter(([key]) =>
+    key.startsWith('status') || key === 'loadingOrders' || key === 'purchasedAt'
+  )), ar.photoSales);
   check(en.publicContract, ar.publicContract);
   check(en.contractSigning, ar.contractSigning);
   check(en.quoteResponse, ar.quoteResponse);

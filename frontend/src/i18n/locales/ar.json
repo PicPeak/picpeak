@@ -1557,6 +1557,19 @@
     }
   },
   "photoSales": {
+    "purchased": "تم الشراء",
+    "linkedCustomer": "الزبون رقم {{id}}",
+    "loadingOrders": "جارٍ تحميل الطلبات…",
+    "purchasedAt": "تاريخ الشراء",
+    "statusAttention": "يحتاج إلى متابعة",
+    "statusPending": "بانتظار الدفع",
+    "statusProcessing": "جارٍ معالجة الدفع",
+    "statusRefundPending": "ردّ المبلغ قيد الانتظار",
+    "statusUnpaid": "غير مدفوع",
+    "statusExpired": "انتهت صلاحية الوصول",
+    "statusRefunded": "تم ردّ المبلغ",
+    "statusRefundFailed": "تعذّر ردّ المبلغ",
+    "statusChargedBack": "استرداد المبلغ",
     "download": "تنزيل",
     "photoCount_other": "عدد الصور {{count}}",
     "photoCount_zero": "عدد الصور {{count}}",
@@ -5418,6 +5431,11 @@
     "pinOff": "أبدًا"
   },
   "customers": {
+    "photoOrders": {
+      "title": "مشتريات الصور",
+      "empty": "لا توجد بعد مشتريات صور مرتبطة بهذا الزبون.",
+      "gallery": "المعرض"
+    },
     "hours": {
       "form": {
         "date": "التاريخ"

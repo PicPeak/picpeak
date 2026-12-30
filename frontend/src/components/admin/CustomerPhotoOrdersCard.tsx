@@ -58,7 +58,7 @@ export const CustomerPhotoOrdersCard: React.FC<CustomerPhotoOrdersCardProps> = (
       {!isLoading && !isError && orders && orders.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead>
+            <thead className="whitespace-nowrap">
               <tr className="border-b border-line text-soft">
                 <th className="py-2 pr-4 font-medium">{t('customers.photoOrders.gallery', 'Gallery')}</th>
                 <th className="py-2 pr-4 font-medium">{t('photoSales.status', 'Status')}</th>
