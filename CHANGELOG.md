@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.233.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.233.0-beta.0...v3.233.1-beta.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* **i18n:** complete Arabic labels for photo purchase history ([#2924](https://github.com/PicPeak/picpeak/issues/2924)) ([bb14b06](https://github.com/PicPeak/picpeak/commit/bb14b064020e4a72bc7be1c632b22b1a88485cea))
+
 ## [3.233.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.232.1-beta.0...v3.233.0-beta.0) (2026-12-30)
 
 
