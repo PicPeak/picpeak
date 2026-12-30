@@ -41,6 +41,9 @@ const customerDocumentRequestsService = require('../services/customerDocumentReq
 const customerGroupsService = require('../services/customerGroupsService');
 const { receiveDocumentUpload, discardTempFile, sendDocumentAttachment } = require('../middleware/customerDocumentUpload');
 const documentFormats = require('../services/documentFormats');
+const { assertMayGrantPortalAccess } = require('../services/portalGrantGuard');
+
+const normaliseAddress = (email) => String(email || '').trim().toLowerCase();
 
 const router = express.Router();
 
@@ -514,6 +517,7 @@ router.post('/:id/send-invite', [
   validateRequest(req);
   const customerId = parseInt(req.params.id, 10);
   const customer = await customerAccountsService.getCustomerById(customerId);
+  await assertMayGrantPortalAccess(req.admin, customerId);
   if (customer.password_hash) {
     return res.status(409).json({
       error: 'Customer already has portal access — no invitation needed.',
@@ -639,6 +643,14 @@ router.put('/:id', [
   body('rebill_attach_proof').optional({ nullable: true }).isBoolean(),
 ], handleAsync(async (req, res) => {
   validateRequest(req);
+  // The address is where the portal login goes (invitation, password reset).
+  if (req.body.email !== undefined) {
+    const customerId = parseInt(req.params.id, 10);
+    const stored = await db('customer_accounts').where('id', customerId).first('email');
+    if (stored && normaliseAddress(req.body.email) !== normaliseAddress(stored.email)) {
+      await assertMayGrantPortalAccess(req.admin, customerId);
+    }
+  }
   const customer = await withVisibleEvents(await customerAccountsService.updateCustomer(
     parseInt(req.params.id, 10),
     req.body,
@@ -720,6 +732,7 @@ router.post('/:id/password-reset', [
   param('id').isInt({ min: 1 }),
 ], handleAsync(async (req, res) => {
   validateRequest(req);
+  await assertMayGrantPortalAccess(req.admin, parseInt(req.params.id, 10));
   const result = await customerAccountsService.createPasswordReset({
     customerId: parseInt(req.params.id, 10),
     requestedByAdminId: req.admin.id,
@@ -760,6 +773,20 @@ const contactFields = [
   body('rights').optional().isObject(),
 ];
 
+// Whether a contact edit moves the login to another address or raises one of
+// its rights: both give the portal login more than it had (portalGrantGuard).
+// Names, phone, mail preference, lowering rights and deactivating do not.
+async function widensContactLogin(req) {
+  if (req.body.email === undefined && req.body.rights === undefined) return false;
+  const contact = await db('customer_contacts')
+    .where({ id: parseInt(req.params.contactId, 10), customer_account_id: parseInt(req.params.id, 10) }).first();
+  if (!contact) return false; // the service answers 404
+  if (req.body.email !== undefined && normaliseAddress(req.body.email) !== normaliseAddress(contact.email)) return true;
+  const stored = customerContactsService.rightsOf(contact);
+  return Object.entries(req.body.rights || {}).some(([area, level]) => level !== 'none'
+    && typeof level === 'string' && !customerContactsService.hasRight(stored, area, level));
+}
+
 router.get('/:id/contacts', contactGuards('customers.view'), handleAsync(async (req, res) => {
   validateRequest(req);
   successResponse(res, {
@@ -773,6 +800,7 @@ router.post('/:id/contacts', [
   ...contactFields,
 ], handleAsync(async (req, res) => {
   validateRequest(req);
+  await assertMayGrantPortalAccess(req.admin, parseInt(req.params.id, 10));
   const contact = await customerContactsService.createContact(parseInt(req.params.id, 10), req.body, req.admin.id);
   successResponse(res, { contact }, 201);
 }));
@@ -782,6 +810,7 @@ router.put('/:id/contacts/:contactId', [
   ...contactFields,
 ], handleAsync(async (req, res) => {
   validateRequest(req);
+  if (await widensContactLogin(req)) await assertMayGrantPortalAccess(req.admin, parseInt(req.params.id, 10));
   // Same gate as adding a contact, for an address that already has a login.
   const mayGrantLogin = req.body.email !== undefined
     && await userHasAnyPermission(req.admin.id, ['customers.create'])
@@ -802,6 +831,7 @@ router.delete('/:id/contacts/:contactId', contactItemGuards('customers.delete'),
 
 router.post('/:id/contacts/:contactId/send-invite', contactItemGuards('customers.create', requirePortal), handleAsync(async (req, res) => {
   validateRequest(req);
+  await assertMayGrantPortalAccess(req.admin, parseInt(req.params.id, 10));
   const result = await customerContactsService.sendInvitation(
     parseInt(req.params.id, 10), parseInt(req.params.contactId, 10), req.admin.id,
   );
@@ -810,6 +840,7 @@ router.post('/:id/contacts/:contactId/send-invite', contactItemGuards('customers
 
 router.post('/:id/contacts/:contactId/password-reset', contactItemGuards('customers.create', requirePortal), handleAsync(async (req, res) => {
   validateRequest(req);
+  await assertMayGrantPortalAccess(req.admin, parseInt(req.params.id, 10));
   const result = await customerContactsService.createPasswordReset(
     parseInt(req.params.id, 10), parseInt(req.params.contactId, 10), req.admin.id,
   );
