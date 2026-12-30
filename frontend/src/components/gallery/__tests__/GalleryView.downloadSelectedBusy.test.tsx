@@ -220,7 +220,7 @@ describe('GalleryView "Download selected" while it runs (issue 2043)', () => {
   it('keeps a zip download busy while its bytes arrive, past a minute', async () => {
     let reportProgress!: () => void;
     service.downloadSelectedPhotos.mockImplementationOnce(
-      (_s: string, _ids: number[], _part: unknown, onProgress: () => void) => {
+      (_s: string, _ids: number[], { onProgress }: { onProgress: () => void }) => {
         reportProgress = onProgress;
         return new Promise(() => {});
       },

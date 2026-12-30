@@ -27,6 +27,8 @@ interface ModalProps {
    * does), which sit at z-[60].
    */
   layerClassName?: string;
+  /** Use the photographer's gallery palette in guest dialogs. */
+  galleryTheme?: boolean;
   /** The body scrolls on its own; header and footer stay. */
   children: React.ReactNode;
   className?: string;
@@ -87,6 +89,7 @@ export const Modal: React.FC<ModalProps> = ({
   closeOnBackdrop = true,
   initialFocusRef,
   layerClassName = 'z-50',
+  galleryTheme = false,
   children,
   className,
 }) => {
@@ -170,21 +173,24 @@ export const Modal: React.FC<ModalProps> = ({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={clsx(
-          'w-full max-h-[90vh] flex flex-col bg-panel border border-line shadow-xl outline-none',
+          'w-full max-h-[90vh] flex flex-col outline-none',
+          galleryTheme ? 'card-themed text-theme' : 'bg-panel border border-line shadow-xl',
           'rounded-t-xl sm:rounded-xl',
           SIZES[size],
           className,
         )}
       >
-        <div className="flex items-start gap-3 px-6 py-4 border-b border-line">
+        <div className={clsx('flex items-start gap-3 px-6 py-4 border-b', galleryTheme ? 'border-surface' : 'border-line')}>
           <div className="flex-1 min-w-0">
-            <h2 id={titleId} className="text-lg font-semibold text-heading">{title}</h2>
-            {description && <p id={descriptionId} className="text-sm text-muted mt-0.5">{description}</p>}
+            <h2 id={titleId} className={clsx('text-lg font-semibold', galleryTheme ? 'text-theme' : 'text-heading')}>{title}</h2>
+            {description && <p id={descriptionId} className={clsx('text-sm mt-0.5', galleryTheme ? 'text-muted-theme' : 'text-muted')}>{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 p-2 rounded-lg text-faint hover:text-body hover:bg-hover"
+            className={clsx('p-2 rounded-lg', galleryTheme
+              ? '-me-2 text-muted-theme hover:text-theme hover:bg-elevated'
+              : '-mr-2 text-faint hover:text-body hover:bg-hover')}
             aria-label={t('common.close', 'Close')}
           >
             <X className="w-5 h-5" />
@@ -192,7 +198,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
         <div data-modal-body className="flex-1 min-h-0 overflow-y-auto px-6 py-4">{children}</div>
         {footer && (
-          <div data-modal-footer className="flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-line">{footer}</div>
+          <div data-modal-footer className={clsx('flex flex-wrap justify-end gap-2 px-6 py-4 border-t', galleryTheme ? 'border-surface' : 'border-line')}>{footer}</div>
         )}
       </div>
     </div>,

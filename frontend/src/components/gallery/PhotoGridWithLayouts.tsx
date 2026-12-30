@@ -477,7 +477,7 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
     // Over the server's per-download cap the selection stays too, to trim.
     let keepSelection = true;
     try {
-      if (!await archives.downloadSelectedPhotos(slug, ids)) return;
+      if (!await archives.downloadSelectedPhotos(slug, ids, { deviceChoices: true })) return;
       keepSelection = false;
       analyticsService.trackGalleryEvent('bulk_download', { gallery: slug, photo_count: ids.length });
     } catch (error) {

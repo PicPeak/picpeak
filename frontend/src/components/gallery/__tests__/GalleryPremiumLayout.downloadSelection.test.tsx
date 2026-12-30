@@ -217,7 +217,7 @@ describe('Gallery Premium — selection controls', () => {
       onToggleSelectionMode={onToggleSelectionMode} />);
     fireEvent.click(screen.getByText(/common\.download \(2\)/));
     await waitFor(() => expect(onToggleSelectionMode).toHaveBeenCalledTimes(1));
-    expect(mocks.downloadSelectedPhotos).toHaveBeenCalledWith('demo', [1, 2]);
+    expect(mocks.downloadSelectedPhotos).toHaveBeenCalledWith('demo', [1, 2], { deviceChoices: true });
     expect(onDeselectAll).toHaveBeenCalledTimes(1);
   });
 

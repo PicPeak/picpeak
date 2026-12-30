@@ -1489,8 +1489,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           const handedOff = await archives.downloadSelectedPhotos(
             slug,
             selectedPhotoList.map((p) => p.id),
-            undefined,
-            () => keepSelectedRunAlive(runId),
+            { deviceChoices: true, onProgress: () => keepSelectedRunAlive(runId) },
           );
           if (!handedOff) return;
         } catch (error) {

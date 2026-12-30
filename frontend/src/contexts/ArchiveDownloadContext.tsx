@@ -7,14 +7,21 @@ import {
 import { isGalleryLimited, isDownloadLimitError } from '../utils/downloadLimit';
 import { DownloadResolutionModal } from '../components/gallery/DownloadResolutionModal';
 import { SaveToPhotosPrompt } from '../components/gallery/SaveToPhotosPrompt';
-import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload } from '../hooks/usePhotoDownloadPending';
+import { toast } from 'react-toastify';
+import { preparingDownloadMessage, beginPhotoDownload, endPhotoDownload, touchPhotoDownload } from '../hooks/usePhotoDownloadPending';
 import { cancelShareTap } from '../services/shareTapPrompt';
 
 export type StartedArchive = Awaited<ReturnType<typeof galleryService.startDownloadJob>>;
 type Part = { index: number; total: number };
+interface SelectionOptions {
+  // Only explicitly selected items should offer per-device actions.
+  deviceChoices?: boolean;
+  part?: Part;
+  onProgress?: () => void;
+}
 interface ArchiveDownloads {
   downloadAllPhotos: (slug: string, zipReady?: boolean) => Promise<boolean>;
-  downloadSelectedPhotos: (slug: string, photoIds: number[], part?: Part, onProgress?: () => void) => Promise<boolean>;
+  downloadSelectedPhotos: (slug: string, photoIds: number[], options?: SelectionOptions) => Promise<boolean>;
   downloadPhotosInParts: (slug: string, photoIds: number[]) => Promise<boolean>;
 }
 
@@ -45,7 +52,10 @@ async function withPhotoGuards<T>(
   try {
     for (const id of ids) {
       const token = beginPhotoDownload(id);
-      if (token === null) return undefined;
+      if (token === null) {
+        toast.info(preparingDownloadMessage());
+        return undefined;
+      }
       marks.set(id, token);
     }
     return await save(() => {
@@ -161,9 +171,9 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     }
     return prepare(slug);
   }, [prepare, ask]);
-  const downloadSelectedPhotos = useCallback(async (slug: string, photoIds: number[], part?: Part, onProgress?: () => void) => {
+  const downloadSelectedPhotos = useCallback(async (slug: string, photoIds: number[], { part, deviceChoices, onProgress }: SelectionOptions = {}) => {
     if (pending.current || sharing.current) return false;
-    if (!part) {
+    if (deviceChoices && !part) {
       sharing.current = true;
       const run = lifetime.current;
       try {
@@ -184,6 +194,8 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
           const action = await ask(prompt, onProgress);
           if (!current() || action === 'cancel') return false;
           if (action === 'zip') return zip();
+          // Limits can change while the guest is choosing.
+          if (isGalleryLimited(slug)) return zip();
           if (device === 'android') {
             // Browsers can silently suppress multiple downloads. Always leave
             // an explicit ZIP alternative, never charge a second time automatically.
@@ -198,6 +210,8 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
               }
               if (!started) return false;
             } catch (error) {
+              // Includes DownloadIdentityCancelledError: closing the name
+              // prompt is not a browser block and must not offer a ZIP.
               if (isDownloadLimitError(error)) throw error;
               status = 'blocked';
             }
@@ -229,7 +243,7 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
     if (parts.length <= 1) return downloadSelectedPhotos(slug, photoIds);
     for (let i = 0; i < parts.length; i += 1) {
       if (run !== lifetime.current) return false;
-      if (!await downloadSelectedPhotos(slug, parts[i], { index: i + 1, total: parts.length })) return false;
+      if (!await downloadSelectedPhotos(slug, parts[i], { part: { index: i + 1, total: parts.length } })) return false;
     }
     return true;
   }, [downloadSelectedPhotos]);

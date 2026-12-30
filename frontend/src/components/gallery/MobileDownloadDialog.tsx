@@ -17,10 +17,10 @@ export function MobileDownloadDialog({ choice, choose }: {
   const done = mode === 'started';
   const hint = mode === 'ios' && mixed ? 'media' : mode;
   return (
-    <Modal open size="sm" layerClassName="z-[10000]"
+    <Modal open size="sm" galleryTheme layerClassName="z-[10000]"
       title={direct ? t('gallery.mobileDownload.title') : t('gallery.download')}
       onClose={() => choose(done ? 'done' : 'cancel')}>
-      <div className="space-y-4 text-start text-sm text-body">
+      <div className="space-y-4 text-start text-sm text-theme">
         <p className="font-semibold">
           {t('gallery.mobileDownload.items', { total })}
           {bytes && <> · {t('gallery.mobileDownload.about', { size: fileSize(bytes) })}</>}

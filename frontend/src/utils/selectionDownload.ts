@@ -61,12 +61,16 @@ export function estimate(files: Media[]) {
 // ceiling as edited files arrive. Android sends individual files without
 // holding the selection in memory, so only the count limit applies there.
 export function selectionChoice(slug: string, files: Media[], device: 'ios' | 'android'): MobileChoice | null {
+  // A limited selection needs one all-or-nothing grant. Check capability
+  // before count so we never suggest reducing a selection that cannot share.
+  if (isGalleryLimited(slug)) return null;
+  if (device === 'ios' && (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function')) return null;
   const total = files.length;
   const bytes = estimate(files);
   const info = { total, bytes, mixed: files.some(file => file.media_type === 'video') };
   if (total > MAX_WEB_SHARE_FILES) return { ...info, mode: device === 'ios' ? 'iosLimit' : 'androidLimit' };
   if (device === 'ios') {
-    if (!canTrySavingSelectionToDevice(slug, total) || !navigator.share || !navigator.canShare) return null;
+    if (!canTrySavingSelectionToDevice(slug, total)) return null;
     if (bytes && bytes > MAX_WEB_SHARE_BYTES) return { ...info, mode: 'size' };
   }
   return { ...info, mode: device };

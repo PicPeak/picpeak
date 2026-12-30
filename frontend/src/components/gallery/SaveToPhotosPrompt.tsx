@@ -87,7 +87,7 @@ export const SaveToPhotosPrompt: React.FC = () => {
       size="sm"
       // Above the gallery's own bands (z-[60]) and its lightbox, like the
       // download-size dialog (codex review).
-      layerClassName="z-[10000]"
+      galleryTheme layerClassName="z-[10000]"
       initialFocusRef={saveRef}
       footer={
         <>
@@ -102,7 +102,7 @@ export const SaveToPhotosPrompt: React.FC = () => {
         </>
       }
     >
-      <p className="text-sm text-body">
+      <p className="text-sm text-theme">
         {t('gallery.saveToPhotos.body', 'Your download is ready. Tap Save to Photos, then choose Save Image in the share sheet.')}
       </p>
     </Modal>

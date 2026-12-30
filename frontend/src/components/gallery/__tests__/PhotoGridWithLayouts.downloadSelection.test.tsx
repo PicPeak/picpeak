@@ -121,7 +121,7 @@ describe('PhotoGridWithLayouts — selection download at the download limit', ()
     const onToggleSelectionMode = vi.fn();
     mount(onSelectionChange, onToggleSelectionMode);
     fireEvent.click(downloadButton());
-    await waitFor(() => expect(mocks.downloadSelectedPhotos).toHaveBeenCalledWith('g', [10, 11]));
+    await waitFor(() => expect(mocks.downloadSelectedPhotos).toHaveBeenCalledWith('g', [10, 11], { deviceChoices: true }));
     await Promise.resolve();
     expect(onSelectionChange).not.toHaveBeenCalled();
     expect(onToggleSelectionMode).not.toHaveBeenCalled();

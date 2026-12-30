@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArchiveDownloadProvider, ArchiveDownloadDialog, useArchiveDownload } from '../ArchiveDownloadContext';
 import { galleryService, MAX_WEB_SHARE_BYTES } from '../../services/gallery.service';
 import { beginPhotoDownload, endPhotoDownload, isPhotoDownloadPending } from '../../hooks/usePhotoDownloadPending';
-import { markGalleryLimited } from '../../utils/downloadLimit';
+import { toast } from 'react-toastify';
+import { DownloadIdentityCancelledError, markGalleryLimited } from '../../utils/downloadLimit';
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: vi.fn() },
@@ -14,10 +15,14 @@ vi.mock('../../components/gallery/DownloadResolutionModal', () => ({
 }));
 
 const handoff = vi.fn();
+const refused = vi.fn();
 function Actions({ count }: { count: number }) {
   const downloads = useArchiveDownload();
   return <>
-    <button onClick={() => downloads.downloadSelectedPhotos('g', Array.from({ length: count }, (_, i) => i)).then(handoff)}>selection</button>
+    <button onClick={() => downloads.downloadSelectedPhotos('g', Array.from({ length: count }, (_, i) => i),
+      { deviceChoices: true }).then(handoff, refused)}>selection</button>
+    <button onClick={() => downloads.downloadSelectedPhotos('g', [0, 1])}>folder</button>
+    <button onClick={() => downloads.downloadPhotosInParts('g', [0, 1])}>people</button>
     <button onClick={() => downloads.downloadAllPhotos('g', true)}>all</button>
   </>;
 }
@@ -36,6 +41,8 @@ const click = (label: string) => fireEvent.click(screen.getByText(label));
 const device = (userAgent: string) => vi.stubGlobal('navigator', { userAgent, share: vi.fn(), canShare: vi.fn() });
 beforeEach(() => {
   handoff.mockClear();
+  refused.mockClear();
+  vi.spyOn(toast, 'info').mockReturnValue('notice');
   device('iPhone');
   vi.spyOn(galleryService, 'savePhotoToDevice').mockResolvedValue(true);
   vi.spyOn(galleryService, 'trySaveSelectedToDevice').mockResolvedValue('shared');
@@ -50,6 +57,47 @@ afterEach(() => {
 });
 
 describe('mobile gallery download actions', () => {
+  it.each(['folder', 'people'])('sends %s downloads directly to the ZIP job', async action => {
+    render(view());
+    click(action);
+    await screen.findByText('zip job');
+    expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+    expect(galleryService.savePhotoToDevice).not.toHaveBeenCalled();
+  });
+  it.each(['Android', 'iPhone'])('uses a single grant on limited %s galleries regardless of count', async ua => {
+    device(ua);
+    markGalleryLimited('g', true);
+    render(view(26));
+    click('selection');
+    await screen.findByText('zip job');
+    expect(galleryService.savePhotoToDevice).not.toHaveBeenCalled();
+    expect(galleryService.startDownloadJob).toHaveBeenCalledTimes(1);
+  });
+  it('skips the count hint without iOS file sharing', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'iPhone' });
+    render(view(26));
+    click('selection');
+    await screen.findByText('zip job');
+  });
+  it('does not charge Android selections file by file on limited galleries', async () => {
+    device('Android');
+    markGalleryLimited('g', true);
+    render(view());
+    click('selection');
+    await screen.findByText('zip job');
+    expect(galleryService.savePhotoToDevice).not.toHaveBeenCalled();
+  });
+  it('propagates a cancelled Android name prompt without a blocked message', async () => {
+    device('Android');
+    const cancelled = new DownloadIdentityCancelledError();
+    vi.mocked(galleryService.savePhotoToDevice).mockRejectedValueOnce(cancelled);
+    render(view());
+    click('selection');
+    click('gallery.mobileDownload.individual');
+    await waitFor(() => expect(refused).toHaveBeenCalledWith(cancelled));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
+  });
   it('waits for an explicit choice on iPadOS and handles real bytes exceeding the estimate', async () => {
     vi.stubGlobal('navigator', { platform: 'MacIntel', maxTouchPoints: 5, share: vi.fn(), canShare: vi.fn() });
     vi.mocked(galleryService.trySaveSelectedToDevice).mockResolvedValue('too_large');
@@ -91,7 +139,6 @@ describe('mobile gallery download actions', () => {
   });
   it('paces mixed Android files through the quota-aware path and offers ZIP for silent blocks', async () => {
     device('Android');
-    markGalleryLimited('g', true);
     render(view());
     click('selection');
     click('gallery.mobileDownload.individual');
@@ -131,7 +178,7 @@ describe('mobile gallery download actions', () => {
     device('Android');
     function Preview() {
       const downloads = useArchiveDownload();
-      return <button onClick={() => downloads.downloadSelectedPhotos('g', [0, 1])}>preview</button>;
+      return <button onClick={() => downloads.downloadSelectedPhotos('g', [0, 1], { deviceChoices: true })}>preview</button>;
     }
     render(<ArchiveDownloadProvider renderDialog={false}>
       <Preview />
@@ -193,6 +240,7 @@ describe('mobile gallery download actions', () => {
       await waitFor(() => expect(handoff).toHaveBeenCalledWith(false));
       expect(isPhotoDownloadPending(0)).toBe(false);
       expect(isPhotoDownloadPending(1)).toBe(true);
+      expect(toast.info).toHaveBeenCalledTimes(1);
       expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
       expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
     } finally {
