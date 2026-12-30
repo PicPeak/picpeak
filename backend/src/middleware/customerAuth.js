@@ -86,7 +86,8 @@ async function customerAuth(req, res, next) {
  * Optional server-side customer identity lookup for public/gallery routes.
  * Reads the signed HttpOnly customer JWT cookie (never req.body or email),
  * verifies HS256 + issuer + live session access, and returns the numeric
- * customer_account_id or null.
+ * customer_account_id or null. Contacts whose `galleries` right is `'none'`
+ * are treated as having no gallery customer session.
  *
  * @param {import('express').Request} req
  * @returns {Promise<number|null>}
@@ -100,12 +101,13 @@ async function optionalCustomerAccountId(req) {
       issuer: 'picpeak-auth',
     });
     const customer = await sessionAccess.customer(decoded);
+    const rights = customer?.contact ? rightsOf(customer.contact) : HOLDER_RIGHTS;
+    if (rights.galleries === 'none') return null;
     const id = Number(customer?.id);
-    return Number.isInteger(id) && id > 0 ? id : null;
-  } catch (_) {
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
     return null;
   }
 }
 
 module.exports = { customerAuth, optionalCustomerAccountId };
-

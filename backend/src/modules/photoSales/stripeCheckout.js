@@ -2,6 +2,7 @@
 const { db } = require('../../database/db');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
 const { grantOrderPurchase, sendPurchaseEmail } = require('./fulfilment');
+const { clearPurchaseAccessCache } = require('./purchaseAccess');
 const { stripeClient, stripeConfiguration } = require('./stripeClient');
 const { quoteOf, checkoutError, OPEN } = require('./checkoutReservation');
 const { REFUSING } = require('./orderStatus');
@@ -90,8 +91,8 @@ async function checkoutSession(order, client = stripeClient()) {
 
 async function revoke(order, status, { releasePromo = false, onlyStatuses = null } = {}) {
   const now = new Date().toISOString();
-  return db.transaction(async (trx) => {
-    const updated = await trx('photo_purchase_orders').where({ id: order.id })
+  const updated = await db.transaction(async (trx) => {
+    const count = await trx('photo_purchase_orders').where({ id: order.id })
       .whereNotIn('status', ['charged_back', 'refunded'])
       .modify((q) => { if (onlyStatuses) q.whereIn('status', onlyStatuses); })
       .update({ status, updated_at: now, ...(['refunded', 'charged_back'].includes(status) ? {
@@ -99,11 +100,13 @@ async function revoke(order, status, { releasePromo = false, onlyStatuses = null
       } : {}) });
     // The caller's order can predate a competing grant. Test the live value
     // under the order lock rather than releasing a fulfilled promo's claim.
-    if (updated && releasePromo) await trx('photo_purchase_orders').where({ id: order.id, promo_used: false })
+    if (count && releasePromo) await trx('photo_purchase_orders').where({ id: order.id, promo_used: false })
       .update({ promo_gallery_id: null });
-    if (updated) await trx('photo_purchases').where({ order_id: order.order_id }).update({ expires_at: now, updated_at: now });
-    return updated;
+    if (count) await trx('photo_purchases').where({ order_id: order.order_id }).update({ expires_at: now, updated_at: now });
+    return count;
   });
+  if (updated) clearPurchaseAccessCache(null, order.gallery_id);
+  return updated;
 }
 
 /** A Dashboard replacement refund has a different id from our failed attempt. */
@@ -264,4 +267,4 @@ async function reconcileWebhook(event, client = stripeClient()) {
   await reconcileSession(order, session, { failed: event.type === 'checkout.session.async_payment_failed', client });
 }
 
-module.exports = { checkoutSession, reconcileSession, reconcileWebhook };
+module.exports = { checkoutSession, reconcileSession, reconcileWebhook, revoke };

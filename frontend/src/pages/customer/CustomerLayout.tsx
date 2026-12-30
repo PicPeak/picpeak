@@ -32,6 +32,7 @@ import {
   Menu,
   Receipt,
   ScrollText,
+  ShoppingBag,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -62,6 +63,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/customer/dashboard', labelKey: 'customer.nav.galleries', fallback: 'Galleries', icon: ImageIcon },
   { to: '/customer/licences', labelKey: 'customer.nav.licences', fallback: 'Licences', icon: FileCheck2, feature: 'licences' },
+  { to: '/customer/purchases', labelKey: 'customer.nav.purchases', fallback: 'Purchases', icon: ShoppingBag },
   { to: '/customer/calendar', labelKey: 'customer.nav.calendar', fallback: 'Calendar', icon: Calendar, feature: 'calendar' },
   { to: '/customer/agreements', labelKey: 'customer.nav.agreements', fallback: 'Agreements', icon: ClipboardList, feature: 'agreements' },
   { to: '/customer/quotes', labelKey: 'customer.nav.quotes', fallback: 'Quotes', icon: FileText, feature: 'quotes' },
@@ -140,10 +142,14 @@ export const CustomerLayout: React.FC = () => {
   const resolvedLogoUrl = logoUrl || '/picpeak-logo-transparent.png';
 
   // Filter out feature-gated entries the customer can't see. Galleries +
-  // Profile have no feature property, so they're always present.
+  // Profile have no feature property, so they're always present; Licences and
+  // Purchases require gallery access (hidden when contact rights.galleries === 'none').
   const visibleNav = NAV.filter((item) => {
-    if (item.to === '/customer/licences' && customer?.rights?.galleries === 'none') return false;
-    return !item.feature || features[item.feature] === true;
+    if (item.feature && features[item.feature] !== true) return false;
+    if ((item.to === '/customer/licences' || item.to === '/customer/purchases') && customer?.rights?.galleries === 'none') {
+      return false;
+    }
+    return true;
   })
     // The dashboard stays the home page of a login without galleries.
     .map((item) => (item.to === '/customer/dashboard' && customer?.rights?.galleries === 'none'

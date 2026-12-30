@@ -327,6 +327,10 @@ router.get('/:slug/photo/:photoId',
         imageCache = photoEdits.editCacheControl(editRow, req.query.e, IMAGE_CACHE_SECONDS);
         photo = await photoEdits.deliveredPhoto(await photoEdits.renditionView(editRow), { interactive: true, headOnly: req.method === 'HEAD' });
       }
+      if (purchasedViewer) {
+        imageCache = 'private, no-store';
+        res.vary('Cookie');
+      }
 
       // Resolve where to read the photo bytes from. For external/reference
       // photos the source is always a local mount path. For managed photos
@@ -890,8 +894,11 @@ router.get('/:slug/thumbnail/:photoId',
         'thumbnail'
       );
 
-      // Check if watermarks are enabled and apply to thumbnail
-      const watermarkSettings = await viewWatermarkSettings(req.event, photo);
+      // Check if watermarks are enabled and apply to thumbnail.
+      // Purchased viewers in a priced gallery see clean thumbnails.
+      const purchasedThumbViewer = isGalleryPriced(req.event) && !req.isAdminPreview
+        && !!(await requestPhotoPurchaseAccess(req, photo));
+      const watermarkSettings = purchasedThumbViewer ? null : await viewWatermarkSettings(req.event, photo);
 
       // ETag uses storage stat mtime + photo id + watermark hash.
       const mtimeMs = stat.mtime ? stat.mtime.getTime() : 0;
@@ -917,8 +924,10 @@ router.get('/:slug/thumbnail/:photoId',
         // once the pick came back to it.
         // An edit the same: `e` names the revision, and while its
         // renditions are still rebuilt the old crop is not cached under it.
-        'Cache-Control': posterVersionStale(photo, req.query.poster) || focalVersionStale(photo, req.query.fp)
-          ? 'no-store' : photoEdits.editCacheControl(photo, req.query.e, IMAGE_CACHE_SECONDS),
+        'Cache-Control': purchasedThumbViewer
+          ? 'private, no-store'
+          : (posterVersionStale(photo, req.query.poster) || focalVersionStale(photo, req.query.fp)
+            ? 'no-store' : photoEdits.editCacheControl(photo, req.query.e, IMAGE_CACHE_SECONDS)),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Protected-Thumbnail': 'true',
@@ -1165,7 +1174,9 @@ router.get('/:slug/preview/:photoId',
       }
 
       const mtimeMs = stat.mtime ? stat.mtime.getTime() : 0;
-      const watermarkSettings = await viewWatermarkSettings(req.event, photo);
+      const purchasedPreviewViewer = isGalleryPriced(req.event) && !req.isAdminPreview
+        && !!(await requestPhotoPurchaseAccess(req, photo));
+      const watermarkSettings = purchasedPreviewViewer ? null : await viewWatermarkSettings(req.event, photo);
       const watermarkHash = watermarkSettings?.enabled
         ? `-wm${watermarkService.versionTag(watermarkSettings)}`
         : '-nowm';
@@ -1192,7 +1203,9 @@ router.get('/:slug/preview/:photoId',
         // re-upload (which generates a new preview key) or settings
         // regenerate (which writes a new mtime + ETag). An edit
         // is a new `e` in the URL; not cached while its renditions are rebuilt.
-        'Cache-Control': photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
+        'Cache-Control': purchasedPreviewViewer
+          ? 'private, no-store'
+          : photoEdits.editCacheControl(photo, req.query.e, PREVIEW_CACHE_SECONDS),
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
         'X-Preview-Image': 'true',

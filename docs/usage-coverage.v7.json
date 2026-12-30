@@ -610,7 +610,8 @@
         "GET /:id/document-requests",
         "POST /:id/document-requests",
         "PATCH /:id/document-requests/:requestId",
-        "DELETE /:id/document-requests/:requestId"
+        "DELETE /:id/document-requests/:requestId",
+        "GET /:id/photo-orders"
       ]
     },
     "adminDashboard.js": {
@@ -1807,7 +1808,10 @@
         "DELETE /documents/:id",
         "GET /documents/:id/download",
         "GET /licences",
-        "GET /licences/:id/pdf"
+        "GET /licences/:id/pdf",
+        "GET /photo-orders",
+        "GET /photo-orders/:orderId/photos/:photoId",
+        "GET /photo-orders/:orderId/photos/:photoId/thumbnail"
       ]
     },
     "customerAuth.js": {

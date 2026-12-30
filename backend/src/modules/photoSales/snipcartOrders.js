@@ -1,6 +1,6 @@
 'use strict';
 const { db } = require('../../database/db');
-const { createPurchaseAccessToken } = require('./purchaseAccess');
+const { createPurchaseAccessToken, clearPurchaseAccessCache } = require('./purchaseAccess');
 const logger = require('../../utils/logger');
 const { grantOrderPurchase, sendPurchaseEmail } = require('./fulfilment');
 const { allocateFreeLines, toMinorUnits } = require('./priceRules');
@@ -115,6 +115,7 @@ async function revokeOrder(orderToken, status, { fullRefund = false, refundedCen
     return updated;
   });
   if (!changed) return false;
+  clearPurchaseAccessCache(null, order.gallery_id);
   logger.info(`Snipcart order ${orderToken} revoked (${status})`);
   return true;
 }
@@ -274,6 +275,10 @@ async function grantOrder(order) {
         total_cents: chargedTotalCents,
         promo_used: codeHonored,
         promo_gallery_id: codeHonored ? gallery.id : null,
+        // Direct Snipcart webhooks without a server-side reservation row carry
+        // no verified customer session. Never trust buyer-writable
+        // order.metadata or match by email; the legacy non-reservation path
+        // intentionally stays unattributed.
       },
       onSaleClosed: () => {
         throw Object.assign(new Error('Gallery closed'), { code: 'SALE_CLOSED' });
@@ -339,4 +344,4 @@ async function reconcileOrder(order) {
   }
 
 }
-module.exports = { fetchSnipcartOrder, reconcileOrder };
+module.exports = { fetchSnipcartOrder, reconcileOrder, revokeOrder };

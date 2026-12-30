@@ -8750,7 +8750,9 @@
     "storeChooseProvider": "Gäste sehen Vorschauen mit Wasserzeichen. Ein Super-Admin kann Stripe, Snipcart oder beide unter Einstellungen → Zahlungen einrichten.",
     "showAbandoned": "Abgelaufene, fehlgeschlagene und abgebrochene Checkouts anzeigen",
     "noVisibleOrders": "Keine Bestellungen vorhanden. Abgelaufene, fehlgeschlagene und abgebrochene Checkouts werden ausgeblendet, sofern oben nicht ausgewählt.",
-    "statusAttention": "Prüfung erforderlich"
+    "statusAttention": "Prüfung erforderlich",
+    "purchased": "Gekauft",
+    "linkedCustomer": "Kunde #{{id}}"
   },
   "photos": {
     "moveToCategory_one": "{{count}} Foto in Kategorie verschieben",
@@ -9044,7 +9046,8 @@
       "company": "Firma",
       "companyById": "Firma {{id}}",
       "switchFailed": "Die Firma konnte nicht gewechselt werden. Bitte versuchen Sie es erneut.",
-      "licences": "Lizenzen"
+      "licences": "Lizenzen",
+      "purchases": "Käufe"
     },
     "comingSoon": {
       "tag": "Demnächst"
@@ -9354,6 +9357,37 @@
       "requestsHeading": "Lizenzanfragen",
       "noRequests": "Noch keine Lizenzanfragen eingereicht.",
       "requestItem": "Lizenzanfrage #{{id}}"
+    },
+    "purchases": {
+      "title": "Gekaufte Fotos",
+      "subtitle": "Laden Sie Ihre gekauften Fotos in voller Auflösung ohne Wasserzeichen herunter, solange der Zugriff aktiv ist.",
+      "loading": "Käufe werden geladen…",
+      "emptyTitle": "Noch keine gekauften Fotos",
+      "emptyDescription": "Fotos, die Sie angemeldet über Ihr Konto kaufen, erscheinen hier zum einfachen Download.",
+      "unknownGallery": "Galerie",
+      "purchasedOn": "Gekauft am {{date}}",
+      "photoCount_one": "{{count}} Foto",
+      "photoCount_other": "{{count}} Fotos",
+      "accessUntil": "Download bis {{date}}",
+      "expiredOn": "Zugriff endete am {{date}}",
+      "pausedNotice": "Diese Galerie ist vorübergehend pausiert. Downloads sind automatisch wieder verfügbar, sobald die Galerie wieder geöffnet wird.",
+      "refundedNotice": "Diese Bestellung wurde erstattet, daher sind Downloads nicht mehr verfügbar.",
+      "expiredNotice": "Der Download-Zeitraum für diese Bestellung ist abgelaufen. Kontaktieren Sie das Studio, falls Sie erneuten Zugriff benötigen.",
+      "photoAlt": "Gekauftes Foto",
+      "downloadPaused": "Pausiert",
+      "downloadUnavailable": "Download nicht verfügbar",
+      "noPhotosAvailable": "Fotos aus dieser Bestellung sind nicht mehr verfügbar.",
+      "status": {
+        "active": "Aktiv",
+        "expired": "Abgelaufen",
+        "paused": "Pausiert",
+        "refunded": "Erstattet",
+        "refundPending": "Erstattung ausstehend",
+        "refundFailed": "Erstattung fehlgeschlagen",
+        "chargedBack": "Rückgebucht"
+      },
+      "disabled": "Gekaufte Fotos sind für diese Anmeldung nicht verfügbar.",
+      "loadError": "Ihre gekauften Fotos konnten nicht geladen werden."
     }
   },
   "customers": {
@@ -9892,6 +9926,11 @@
         "noLogin": "Kein Login"
       },
       "signerHint": "Kontakte unterzeichnen einen Vertrag nur, wenn sie darauf als Unterzeichner eingetragen sind."
+    },
+    "photoOrders": {
+      "title": "Fotokäufe",
+      "empty": "Mit diesem Kunden sind noch keine Fotokäufe verknüpft.",
+      "gallery": "Galerie"
     }
   },
   "clients": {

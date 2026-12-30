@@ -3,6 +3,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { verifyGalleryAccess, denySlideshowToken } = require('../../middleware/gallery');
+const { optionalCustomerAccountId } = require('../../middleware/customerAuth');
 const { noStoreCache } = require('../../middleware/noStoreCache');
 const { blockHiddenGallery } = require('../../utils/revealMode');
 const { rateLimitKey } = require('../../utils/rateLimitKey');
@@ -57,7 +58,8 @@ router.post('/:slug/checkout', noStoreCache, checkoutLimiter, ...checkoutGuards,
   try {
     // A preview session is an editing tool, never a buyer's payment flow.
     if (req.isAdminPreview) return res.status(403).json({ error: 'Purchases are unavailable in preview mode' });
-    const order = await reserveCheckout(req.event, req.body);
+    const customerAccountId = await optionalCustomerAccountId(req);
+    const order = await reserveCheckout(req.event, req.body, { customerAccountId });
     if (order.payment_provider === 'snipcart') return res.json({ snipcart: snipcart.handoff(order) });
     const session = await checkoutSession(order);
     if (session.status !== 'open') {

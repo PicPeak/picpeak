@@ -10,6 +10,7 @@ export interface PurchasePhoto {
   thumbnail_url?: string | null;
   photo_price?: number | null;
   sale_token?: string | null;
+  is_purchased?: boolean;
 }
 
 export interface CartPhoto { id: number; name: string; price: number; thumbnail?: string | null }

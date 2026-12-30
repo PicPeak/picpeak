@@ -2116,7 +2116,8 @@
       "showCompanyName": "Afficher le nom de l'entreprise dans l'en-tête client",
       "showCompanyNameHint": "Masquez si votre logo inclut déjà le nom de l'entreprise.",
       "saved": "Marque du tableau de bord client enregistrée",
-      "error": "Impossible d'enregistrer les paramètres"
+      "error": "Impossible d'enregistrer les paramètres",
+      "save": "Enregistrer les paramètres de l'en-tête"
     },
     "captureDates": {
       "title": "Dates de prise de vue",
@@ -4458,7 +4459,8 @@
       "quotes": "Devis",
       "bills": "Factures",
       "profile": "Profil",
-      "licences": "Licences"
+      "licences": "Licences",
+      "purchases": "Achats"
     },
     "comingSoon": {
       "tag": "Bientôt disponible"
@@ -4579,6 +4581,37 @@
       "requestsHeading": "Demandes de licence",
       "noRequests": "Aucune demande de licence envoyée.",
       "requestItem": "Demande de licence #{{id}}"
+    },
+    "purchases": {
+      "title": "Photos achetées",
+      "subtitle": "Téléchargez vos photos achetées en haute résolution sans filigrane tant que l'accès est actif.",
+      "loading": "Chargement des achats…",
+      "emptyTitle": "Aucune photo achetée pour le moment",
+      "emptyDescription": "Les photos achetées en étant connecté à votre compte apparaîtront ici pour un téléchargement facile.",
+      "unknownGallery": "Galerie",
+      "purchasedOn": "Acheté le {{date}}",
+      "photoCount_one": "{{count}} photo",
+      "photoCount_other": "{{count}} photos",
+      "accessUntil": "Téléchargement jusqu'au {{date}}",
+      "expiredOn": "Accès terminé le {{date}}",
+      "pausedNotice": "Cette galerie est temporairement en pause. Les téléchargements reprendront automatiquement à sa réouverture.",
+      "refundedNotice": "Cette commande a été remboursée, les téléchargements ne sont donc plus disponibles.",
+      "expiredNotice": "La période de téléchargement pour cette commande est terminée. Contactez le studio si vous avez besoin d'un nouvel accès.",
+      "photoAlt": "Photo achetée",
+      "downloadPaused": "En pause",
+      "downloadUnavailable": "Téléchargement indisponible",
+      "noPhotosAvailable": "Les photos de cette commande ne sont plus disponibles.",
+      "status": {
+        "active": "Actif",
+        "expired": "Expiré",
+        "paused": "En pause",
+        "refunded": "Remboursé",
+        "refundPending": "Remboursement en cours",
+        "refundFailed": "Échec du remboursement",
+        "chargedBack": "Rétrofacturé"
+      },
+      "disabled": "Les photos achetées ne sont pas disponibles pour cette connexion.",
+      "loadError": "Impossible de charger vos photos achetées."
     }
   },
   "customers": {
@@ -4711,6 +4744,11 @@
       "area": {
         "agreements": "Accords"
       }
+    },
+    "photoOrders": {
+      "title": "Achats de photos",
+      "empty": "Aucun achat de photo lié à ce client pour le moment.",
+      "gallery": "Galerie"
     }
   },
   "clients": {
@@ -5303,5 +5341,9 @@
       },
       "packagesIntro": "Ensembles de prestations du catalogue. Tarifez un forfait comme la somme de ses éléments, ou définissez un prix fixe avec les éléments inclus affichés sans prix individuels."
     }
+  },
+  "photoSales": {
+    "purchased": "Achetée",
+    "linkedCustomer": "Client #{{id}}"
   }
 }

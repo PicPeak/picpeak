@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
@@ -121,7 +122,20 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ eventId }) => {
                   const active = order.status === 'completed' && order.remaining_days > 0;
                   return (
                     <tr key={order.order_id} className="border-b border-line-faint last:border-0">
-                      <td className="py-3 pr-4 text-heading break-all">{order.buyer_email || '—'}<span className="block text-xs text-muted">{order.payment_provider === 'stripe' ? 'Stripe' : 'Snipcart'}</span></td>
+                      <td className="py-3 pr-4 text-heading">
+                        <span className="block break-all">{order.buyer_email || '—'}</span>
+                        {order.customer_account_id != null && (
+                          <Link
+                            to={`/admin/customers/${order.customer_account_id}`}
+                            className="block text-xs text-accent hover:underline break-words"
+                          >
+                            {order.customer_name
+                              || (order.customer_email && order.customer_email !== order.buyer_email ? order.customer_email : null)
+                              || t('photoSales.linkedCustomer', 'Customer #{{id}}', { id: order.customer_account_id })}
+                          </Link>
+                        )}
+                        <span className="block text-xs text-muted">{order.payment_provider === 'stripe' ? 'Stripe' : 'Snipcart'}</span>
+                      </td>
                       <td className="py-3 pr-4 whitespace-nowrap"><Badge tone={status.tone}>{status.label}</Badge></td>
                       <td className="py-3 pr-4 text-body text-right tabular-nums">{order.status === 'completed' ? order.photo_count : '—'}</td>
                       <td className="py-3 pr-4 text-body text-right tabular-nums whitespace-nowrap">

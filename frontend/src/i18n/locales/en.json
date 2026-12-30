@@ -8659,6 +8659,8 @@
     "cart": "Cart",
     "addToCart": "Add photo to cart",
     "addToCartPrice": "Add photo to cart for {{price}}",
+    "purchased": "Purchased",
+    "linkedCustomer": "Customer #{{id}}",
     "buyTitle": "Buy this photo in full quality, without watermark",
     "promoCodeCopy": "Copy",
     "promoCodeCopied": "Copied!",
@@ -9068,6 +9070,7 @@
     },
     "nav": {
       "galleries": "Galleries",
+      "purchases": "Purchases",
       "calendar": "Calendar",
       "agreements": "Agreements",
       "quotes": "Quotes",
@@ -9080,6 +9083,37 @@
       "companyById": "Company {{id}}",
       "switchFailed": "Could not switch company. Please try again.",
       "licences": "Licences"
+    },
+    "purchases": {
+      "title": "Purchased photos",
+      "subtitle": "Download your purchased full-resolution photos without watermarks while access is active.",
+      "loading": "Loading purchases…",
+      "emptyTitle": "No purchased photos yet",
+      "emptyDescription": "Photos you purchase while signed in to your account will appear here for easy download.",
+      "unknownGallery": "Gallery",
+      "purchasedOn": "Purchased {{date}}",
+      "photoCount_one": "{{count}} photo",
+      "photoCount_other": "{{count}} photos",
+      "accessUntil": "Download until {{date}}",
+      "expiredOn": "Access ended {{date}}",
+      "pausedNotice": "This gallery is temporarily paused. Downloads will resume automatically when the gallery reopens.",
+      "photoAlt": "Purchased photo",
+      "downloadPaused": "Paused",
+      "downloadUnavailable": "Download unavailable",
+      "noPhotosAvailable": "Photos from this order are no longer available.",
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "expired": "Expired",
+        "refunded": "Refunded",
+        "chargedBack": "Charged back",
+        "refundPending": "Refund pending",
+        "refundFailed": "Refund failed"
+      },
+      "refundedNotice": "This order was refunded, so downloads are no longer available.",
+      "expiredNotice": "The download window for this order has ended. Contact the studio if you need renewed access.",
+      "disabled": "Purchased photos are not available for this login.",
+      "loadError": "Could not load your purchased photos."
     },
     "comingSoon": {
       "tag": "Coming soon"
@@ -9392,6 +9426,11 @@
     }
   },
   "customers": {
+    "photoOrders": {
+      "title": "Photo purchases",
+      "empty": "No photo purchases linked to this customer yet.",
+      "gallery": "Gallery"
+    },
     "field": {
       "featureHoursLogging": "Hours logging",
       "hourlyRate": "Default hourly rate",

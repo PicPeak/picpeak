@@ -1,17 +1,10 @@
 const express = require('express');
 const photoEdits = require('../../services/photoEdits');
-const fs = require('fs');
 const { db } = require('../../database/db');
 const { sellablePhotos } = require('../../modules/photoSales/sellable');
 const { errorResponse } = require('../../utils/routeHelpers');
 const { verifyPurchaseAccess, buildPurchasedDownloadUrl, pauseAdjustedExpiry } = require('../../modules/photoSales/purchaseAccess');
-const { resolvePhotoStorageKey, resolvePhotoFilePath } = require('../../services/photoResolver');
-const { getStorage } = require('../../services/storage');
-const { resolvePhotoContentType } = require('../../utils/photoContentType');
-const { getUseOriginalFilenames, pickRawDownloadName } = require('../../services/downloadFilenameService');
-const { buildContentDisposition } = require('../../utils/filenameSanitizer');
-const { pipeStreamToResponse } = require('../../utils/streamResponse');
-const logger = require('../../utils/logger');
+const { streamPurchasedPhoto } = require('../../modules/photoSales/streamPurchasedPhoto');
 const { getSupportEmail } = require('../../services/emailProcessor');
 const { noStoreCache } = require('../../middleware/noStoreCache');
 const { toIso } = require('../../utils/dateNormalize');
@@ -158,32 +151,8 @@ router.get('/purchased-downloads/:accessToken/photos/:photoId', noStoreCache, as
       : null;
     if (!photo) return res.status(404).json({ error: 'Photo not found' });
 
-    const headers = {
-      'Content-Type': resolvePhotoContentType(photo),
-      'Content-Disposition': buildContentDisposition(pickRawDownloadName(photo, await getUseOriginalFilenames())),
-      'Cache-Control': 'private, no-store',
-    };
-
-    // Managed photos go through the storage backend (local or S3); external
-    // and reference photos live on a local mount.
-    const storageKey = resolvePhotoStorageKey(event, photo);
-    if (storageKey) {
-      const storage = getStorage();
-      const stat = await storage.stat(storageKey);
-      if (!stat) return res.status(404).json({ error: 'Photo file not found' });
-      const stream = await storage.get(storageKey);
-      res.set({ ...headers, 'Content-Length': stat.size });
-      return pipeStreamToResponse(stream, res, { context: `purchased download of photo ${photo.id}` });
-    }
-
-    const filePath = resolvePhotoFilePath(event, photo);
-    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Photo file not found' });
-    res.set(headers);
-    return res.sendFile(filePath, (error) => {
-      if (error && !res.headersSent) {
-        logger.warn(`Purchased download of photo ${photo.id} failed: ${error.message}`);
-        res.status(500).json({ error: 'Failed to download photo' });
-      }
+    return streamPurchasedPhoto(res, event, photo, {
+      context: `purchased download of photo ${photo.id}`,
     });
   } catch (error) {
     errorResponse(res, error, 500, 'Failed to download purchased photo');

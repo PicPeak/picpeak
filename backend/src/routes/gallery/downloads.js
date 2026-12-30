@@ -175,10 +175,6 @@ router.get('/:slug/download/:photoId', verifyGalleryAccess, denySlideshowToken, 
   try {
     const { photoId } = req.params;
 
-    // Check if downloads are allowed for this event
-    const denial = await originalAssetDenial(req);
-    if (denial) return res.status(403).json(denial);
-
     // Not one the gallery does not show yet (still processing, or failed).
     let photo = await wherePhotoProcessed(livePhotos(db))
       .where({ id: photoId, event_id: req.event.id })
@@ -193,13 +189,21 @@ router.get('/:slug/download/:photoId', verifyGalleryAccess, denySlideshowToken, 
       return res.status(403).json({ error: 'Photo not available' });
     }
 
-    // Per-category download permission (#640). Photos without a category are
-    // always downloadable when the event allows downloads — only categorised
-    // photos can opt out per-category.
-    const photoDenial = await originalAssetDenial(req, photo);
-    if (photoDenial) return res.status(403).json(photoDenial);
-
+    // A buyer with valid purchase access for this photo can always download
+    // the clean original even when gallery-wide or per-category downloads are off.
     const purchasedAccess = await requestPhotoPurchaseAccess(req, photo);
+
+    if (!purchasedAccess) {
+      // Check if downloads are allowed for this event
+      const denial = await originalAssetDenial(req);
+      if (denial) return res.status(403).json(denial);
+
+      // Per-category download permission (#640). Photos without a category are
+      // always downloadable when the event allows downloads — only categorised
+      // photos can opt out per-category.
+      const photoDenial = await originalAssetDenial(req, photo);
+      if (photoDenial) return res.status(403).json(photoDenial);
+    }
 
     // Download resolution (#858). Resolved BEFORE the counters below: a
     // rejected resolution must not inflate download stats, which a guest

@@ -661,7 +661,38 @@ export const customerService = {
     });
     return data.data || data;
   },
+
+  /** Purchased photo orders owned by this customer account (#2348). */
+  async getPhotoOrders(): Promise<CustomerPhotoOrder[]> {
+    const { data } = await api.get<{ orders: CustomerPhotoOrder[] }>('/customer/photo-orders');
+    return data.orders;
+  },
 };
+
+export interface CustomerPhotoOrderPhoto {
+  id: number;
+  filename: string | null;
+  thumbnail_url: string | null;
+  download_url: string | null;
+}
+
+export interface CustomerPhotoOrder {
+  order_id: string;
+  gallery_id: number | null;
+  gallery_slug: string | null;
+  gallery_name: string | null;
+  payment_provider: 'stripe' | 'snipcart' | string;
+  status: string;
+  total_cents: number | null;
+  currency: string;
+  purchased_at: string | null;
+  expires_at: string | null;
+  is_expired: boolean;
+  is_paused: boolean;
+  is_downloadable: boolean;
+  photo_count: number;
+  photos: CustomerPhotoOrderPhoto[];
+}
 
 export type CustomerContractSigningAccess =
   | { mode: 'session'; sessionToken: string; expiresAt: string }

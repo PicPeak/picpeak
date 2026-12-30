@@ -9,7 +9,19 @@ import { effectivePhotoPrice, formatPhotoPrice } from './photoSales';
 export const PhotoPurchaseButton: React.FC<{ photo: PurchasePhoto; onOpenCart?: () => void }> = ({ photo, onOpenCart }) => {
   const { t } = useTranslation();
   const sales = usePhotoSales();
-  if (!sales.checkoutReady || !photo.sale_token) return null;
+  if (!sales.checkoutReady) return null;
+  if (photo.is_purchased) {
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white shrink-0"
+        data-photo-purchased="true"
+      >
+        <Check className="w-4 h-4" aria-hidden="true" />
+        {t('photoSales.purchased', 'Purchased')}
+      </span>
+    );
+  }
+  if (!photo.sale_token) return null;
   const inCart = sales.cartItemIds.has(photo.id);
   const price = formatPhotoPrice(effectivePhotoPrice(sales.price, photo.photo_price), sales.currency);
   return <Button

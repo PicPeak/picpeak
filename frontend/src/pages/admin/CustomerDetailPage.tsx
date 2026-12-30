@@ -38,6 +38,7 @@ import { CustomerCrmPanels } from '../../components/admin/CustomerCrmPanels';
 import { HoursSection } from '../../components/admin/HoursSection';
 import { CustomerDocumentsCard } from '../../components/admin/CustomerDocumentsCard';
 import { CustomerActivityCard } from '../../components/admin/CustomerActivityCard';
+import { CustomerPhotoOrdersCard } from '../../components/admin/CustomerPhotoOrdersCard';
 import { PermissionGate } from '../../components/admin/PermissionGate';
 import { ReadOnlyNotice } from '../../components/admin/ReadOnlyNotice';
 import { SettingsSaveBar } from '../../components/admin/SettingsSaveBar';
@@ -701,6 +702,13 @@ export const CustomerDetailPage: React.FC = () => {
           <CustomerGiftsCard customerId={customer.id} canManage={hasPermission('customers.gifts.manage')} />
         </PermissionGate>
       )}
+
+      {/* Photo purchases (#2348) linked to this customer account. */}
+      <PermissionGate permission="customers.view">
+        <PermissionGate permission="events.view">
+          <CustomerPhotoOrdersCard customerId={customer.id} />
+        </PermissionGate>
+      </PermissionGate>
 
       {/* The customer's timeline (#1444): documents, account, groups. */}
       <PermissionGate permission="customers.view">

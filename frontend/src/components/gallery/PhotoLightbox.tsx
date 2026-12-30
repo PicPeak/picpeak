@@ -416,11 +416,12 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
   // allowDownloads — disabling at either level hides the download button.
   // Defaults true for uncategorised photos and pre-migration-135 categories.
   const photoAllowsDownload =
-    allowDownloads && currentPhoto?.category_allow_downloads !== false;
-  // Photo sales: every photo of a priced gallery is
-  // delivered through the checkout; the direct download button is hidden.
-  const downloadLockedBySales = photoSales.checkoutReady && currentPhoto != null;
-  const lightboxCartPhoto = photoSales.checkoutReady && currentPhoto?.sale_token ? currentPhoto : null;
+    Boolean(currentPhoto?.is_purchased)
+    || (allowDownloads && currentPhoto?.category_allow_downloads !== false);
+  // Photo sales: every unpurchased photo of a priced gallery is
+  // delivered through the checkout; purchased photos unlock direct download.
+  const downloadLockedBySales = photoSales.checkoutReady && currentPhoto != null && !currentPhoto.is_purchased;
+  const lightboxCartPhoto = photoSales.checkoutReady && (currentPhoto?.sale_token || currentPhoto?.is_purchased) ? currentPhoto : null;
   // Download limit (issue 1560): the button stays, disabled with the reason,
   // once nothing is left — except for photos already downloaded, which are free.
   const downloadQuota = useDownloadQuota();

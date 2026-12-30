@@ -1347,4 +1347,73 @@ router.delete('/:id/document-requests/:requestId', requestItemGuards, handleAsyn
   successResponse(res, { cancelled: true });
 }));
 
+// ---- customer photo orders (#2348) ----------------------------------------
+
+router.get('/:id/photo-orders', [
+  adminAuth,
+  requirePermission('customers.view'),
+  param('id').isInt({ min: 1, max: MAX_ID }),
+], handleAsync(async (req, res) => {
+  validateRequest(req);
+  const customerId = parseInt(req.params.id, 10);
+  // Ensure the customer account exists (throws 404 when missing).
+  await customerAccountsService.getCustomerById(customerId);
+  const { summarisePurchaseOrder } = require('../modules/photoSales/adminOrders');
+
+  const allRows = await db('photo_purchase_orders as ppo')
+    .leftJoin('events as e', 'e.id', 'ppo.gallery_id')
+    .where('ppo.customer_account_id', customerId)
+    .whereNotIn('ppo.status', ['pending', 'creation_unknown', 'failed', 'cancelled', 'expired'])
+    .orderBy('ppo.purchased_at', 'desc')
+    .select(
+      'ppo.*',
+      'e.id as event_id',
+      'e.created_by as event_created_by',
+      'e.slug as gallery_slug',
+      'e.event_name as gallery_name',
+      'e.is_active as gallery_is_active',
+      'e.is_archived as gallery_is_archived',
+      'e.temporarily_disabled as gallery_temporarily_disabled',
+      'e.temporarily_disabled_at as gallery_temporarily_disabled_at',
+      'e.expires_at as gallery_expires_at'
+    );
+
+  // Scope to events this admin can see (matching withVisibleEvents).
+  const rows = seesAllEvents(req.admin)
+    ? allRows
+    : allRows.filter((row) => row.event_id != null && canAccessEvent(req.admin, { id: row.event_id, created_by: row.event_created_by }));
+
+  const orderIds = rows.map((r) => r.order_id);
+  const allPurchases = orderIds.length
+    ? await db('photo_purchases').whereIn('order_id', orderIds).select('id', 'order_id', 'photo_id')
+    : [];
+  const purchasesByOrder = new Map();
+  for (const p of allPurchases) {
+    if (!purchasesByOrder.has(p.order_id)) purchasesByOrder.set(p.order_id, []);
+    purchasesByOrder.get(p.order_id).push(p);
+  }
+
+  const orders = rows.map((row) => {
+    const purchaseRows = purchasesByOrder.get(row.order_id) || [];
+    const gallery = row.gallery_id != null
+      ? {
+        is_active: row.gallery_is_active,
+        is_archived: row.gallery_is_archived,
+        temporarily_disabled: row.gallery_temporarily_disabled,
+        temporarily_disabled_at: row.gallery_temporarily_disabled_at,
+        expires_at: row.gallery_expires_at,
+      }
+      : null;
+    const summary = summarisePurchaseOrder(row, purchaseRows, gallery);
+    return {
+      ...summary,
+      gallery_id: row.gallery_id != null ? Number(row.gallery_id) : null,
+      gallery_slug: row.gallery_slug || null,
+      gallery_name: row.gallery_name || null,
+    };
+  });
+
+  successResponse(res, { orders });
+}));
+
 module.exports = router;
