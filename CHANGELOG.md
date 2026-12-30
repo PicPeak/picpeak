@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.233.2-beta.0](https://github.com/PicPeak/picpeak/compare/v3.233.1-beta.0...v3.233.2-beta.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* **gallery:** align RTL titles with dates and mirror header spacing ([#2926](https://github.com/PicPeak/picpeak/issues/2926)) ([3eed482](https://github.com/PicPeak/picpeak/commit/3eed48299359d8561e74d952fc9de773c1324090))
+
 ## [3.233.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.233.0-beta.0...v3.233.1-beta.0) (2026-12-30)
 
 
