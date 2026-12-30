@@ -541,6 +541,7 @@
     "allMedia": "Tous les médias",
     "photosOnly": "Photos seulement",
     "videosOnly": "Vidéos seulement",
+    "downloadSingleHint": "Pour télécharger une seule photo, ouvrez-la et appuyez sur le bouton de téléchargement.",
     "download": "Télécharger",
     "preparingDownload": "Préparation de votre téléchargement…",
     "noMedia": "Aucun média téléversé pour l'instant",

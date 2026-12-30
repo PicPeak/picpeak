@@ -1886,6 +1886,7 @@
     "allMedia": "All media",
     "photosOnly": "Photos",
     "videosOnly": "Videos",
+    "downloadSingleHint": "To download a single photo, open it and tap its download button.",
     "download": "Download",
     "noMedia": "No media uploaded yet",
     "searchPlaceholder": "Search photos...",

@@ -814,6 +814,7 @@
     "allMedia": "Toda a mídia",
     "photosOnly": "Apenas Fotos",
     "videosOnly": "Apenas Vídeos",
+    "downloadSingleHint": "Para baixar uma única foto, abra a foto e toque no botão de download.",
     "download": "Baixar",
     "noMedia": "Nenhuma mídia enviada ainda",
     "searchPlaceholder": "Buscar fotos...",

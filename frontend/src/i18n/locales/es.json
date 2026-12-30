@@ -525,6 +525,7 @@
     "allMedia": "Todos los medios",
     "photosOnly": "Fotos",
     "videosOnly": "Videos",
+    "downloadSingleHint": "Para descargar una sola foto, ábrela y pulsa el botón de descarga.",
     "download": "Descargar",
     "preparingDownload": "Preparando tu descarga…",
     "noMedia": "No se han subido medios aún",

@@ -556,6 +556,7 @@
     "allMedia": "Все медиа",
     "photosOnly": "Фото",
     "videosOnly": "Видео",
+    "downloadSingleHint": "Чтобы скачать одно фото, откройте его и нажмите кнопку скачивания.",
     "download": "Скачать",
     "preparingDownload": "Готовим загрузку…",
     "noMedia": "Медиафайлы ещё не загружены",

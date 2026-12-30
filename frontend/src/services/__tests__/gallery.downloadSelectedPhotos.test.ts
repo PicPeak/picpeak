@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../config/api', () => ({ api: { post: vi.fn(), get: vi.fn() } }));
 import { api } from '../../config/api';
 import { galleryService } from '../gallery.service';
+import { canTrySavingSelectionToDevice } from '../../utils/selectionDownload';
 import { markGalleryLimited } from '../../utils/downloadLimit';
 import { setDownloadIdentityGate } from '../../utils/downloadIdentity';
 import { MAX_WEB_SHARE_BYTES } from '../gallery.service';
@@ -29,6 +30,20 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('small iOS selection sharing', () => {
+  it('checks selection eligibility without fetching files or opening the share sheet', () => {
+    expect(canTrySavingSelectionToDevice('party', 0)).toBe(false);
+    expect(canTrySavingSelectionToDevice('party', 25)).toBe(true);
+    expect(canTrySavingSelectionToDevice('party', 26)).toBe(false);
+    ios(false);
+    expect(canTrySavingSelectionToDevice('party', 3)).toBe(false);
+    ios(true, true);
+    expect(canTrySavingSelectionToDevice('party', 3)).toBe(true);
+    markGalleryLimited('party', true);
+    expect(canTrySavingSelectionToDevice('party', 3)).toBe(false);
+    expect(galleryService.fetchPhotoBlob).not.toHaveBeenCalled();
+    expect(navigator.share).not.toHaveBeenCalled();
+  });
+
   it('shares files with the server filenames and image types', async () => {
     expect(await galleryService.trySaveSelectedToDevice('party', [1, 2])).toBe('shared');
     expect(navigator.share).toHaveBeenCalledWith({ files: [

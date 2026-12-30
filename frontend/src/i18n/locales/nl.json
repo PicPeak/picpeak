@@ -534,6 +534,7 @@
     "allMedia": "Alle media",
     "photosOnly": "Foto's",
     "videosOnly": "Video's",
+    "downloadSingleHint": "Open een foto en tik op de downloadknop om alleen die foto te downloaden.",
     "download": "Downloaden",
     "preparingDownload": "Je download wordt voorbereid…",
     "noMedia": "Nog geen media geupload",

@@ -1688,6 +1688,7 @@
     "allMedia": "Vsi mediji",
     "photosOnly": "Samo fotografije",
     "videosOnly": "Samo videi",
+    "downloadSingleHint": "Za prenos posamezne fotografije jo odprite in tapnite gumb za prenos.",
     "download": "Prenesi",
     "noMedia": "Mediji še niso naloženi",
     "searchPlaceholder": "Iskanje fotografij...",
