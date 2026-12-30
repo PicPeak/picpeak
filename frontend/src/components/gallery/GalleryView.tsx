@@ -95,6 +95,7 @@ import { PeopleSheet } from './PeopleSheet';
 import { GuestIdentityProvider } from '../../contexts/GuestIdentityContext';
 import { SelectionSubmitBar, selectionStateKey, useSelectionPickRefresh } from './SelectionSubmitBar';
 import { DownloadQuotaProvider, buildDownloadQuotaValue } from '../../contexts/DownloadQuotaContext';
+import { canTrySavingSelectionToDevice } from '../../utils/selectionDownload';
 import { isDownloadLimitError, isSelectionTooLargeError, quotaFromEvent, showDownloadLimitReached, type QuotaPhoto } from '../../utils/downloadLimit';
 import { DownloadQuotaNotice } from './DownloadQuotaNotice';
 import type { FilterType, FeedbackFilterType } from './GalleryFilter';
@@ -2556,6 +2557,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     );
   }
 
+  // The picker prepares an archive. Without it, iOS can save directly to
+  // Photos and the unrestricted sidebar downloads individual files.
+  const selectionAsZip = downloadChoices.length > 1 || (
+    (!showSidebar || downloadQuota.limited || downloadQuota.previewOnly) &&
+    !canTrySavingSelectionToDevice(slug, selectedPhotos.size)
+  );
   const headerDownloadsSelection = isSelectionMode && selectedPhotos.size > 0;
 
   return withDownloadProviders(
@@ -2716,6 +2723,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         // a draft, issue 2088); while it loads the button stays as it was.
         showHeaderDownload={allowDownloads && !(data && (data.photos?.length ?? 0) === 0)}
         onHeaderDownload={headerDownloadsSelection ? handleDownloadSelected : handleDownloadAll}
+        headerSelectionAsZip={selectionAsZip}
         headerDownloadCount={headerDownloadsSelection ? selectedPhotos.size : 0}
         shareUrl={data?.event?.share_url}
         headerExtra={(() => {
@@ -2846,6 +2854,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
               onSelectAll: selectAllVisible,
               onDeselectAll: deselectAll,
               download: allowDownloads ? {
+                asZip: selectionAsZip,
                 onClick: handleDownloadSelected,
                 disabled: !downloadQuota.allows(selectedQuotaPhotos),
                 isLoading: downloadingSelected,

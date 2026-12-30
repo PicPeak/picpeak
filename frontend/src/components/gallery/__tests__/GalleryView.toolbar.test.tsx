@@ -176,7 +176,7 @@ describe('GalleryView toolbar (classic controls)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'gallery.searchPhotos' }), { target: { value: 'ceremony' } });
     await waitFor(() => expect(captured.grid.photos.map((p) => p.id)).toEqual([7]));
     expect(screen.getByText('gallery.photosSelected:2')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('gallery.downloadSelected:2'));
+    fireEvent.click(screen.getByText('gallery.downloadSelectedAsZip:2'));
     await waitFor(() => expect(service.downloadSelectedPhotos).toHaveBeenCalledTimes(1));
     expect([...service.downloadSelectedPhotos.mock.calls[0][1]].sort()).toEqual([7, 8]);
     expect(service.downloadPhoto).not.toHaveBeenCalled();

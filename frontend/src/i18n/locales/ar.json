@@ -663,6 +663,9 @@
         }
       }
     },
+    "downloadAsZip": "تنزيل كملف مضغوط",
+    "downloadSelectedAsZip": "تنزيل كملف مضغوط ({{count}})",
+    "downloadSingleHint": "لتنزيل صورة واحدة، افتحها واضغط على زر التنزيل الخاص بها.",
     "download": "تنزيل",
     "downloadNow": "تنزيل",
     "downloadAll": "تنزيل الكل",

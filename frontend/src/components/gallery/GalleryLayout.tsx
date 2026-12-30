@@ -93,6 +93,7 @@ interface GalleryLayoutProps {
   onHeaderDownload?: () => void;
   /** Number of selected photos when selection mode is active (> 0 routes CTA to selected download). */
   headerDownloadCount?: number;
+  headerSelectionAsZip?: boolean;
   /**
    * The gallery's share link for the header Share button, just left of
    * Download in every header style; absent or null hides the button.
@@ -120,29 +121,39 @@ interface GalleryLayoutProps {
 const HeaderDownloadButton: React.FC<{
   onClick: () => void;
   isDownloading?: boolean;
-  label: string;
   count?: number;
-}> = ({ onClick, isDownloading = false, label, count = 0 }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={isDownloading}
-    aria-label={label}
-    title={label}
-    data-tour="download-all"
-    className="gallery-btn gallery-btn-download inline-flex items-center gap-2 px-3 sm:px-4 h-9 rounded-lg text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-    style={{
-      backgroundColor: 'var(--color-accent)',
-      color: 'var(--color-accent-fg, #ffffff)',
-    }}
-  >
-    <Download className="w-4 h-4 flex-shrink-0" />
-    <span className="hidden sm:inline">{label}</span>
-    {count > 0 && (
-      <span className="sm:hidden text-xs font-semibold leading-none">{count}</span>
-    )}
-  </button>
-);
+  selectionAsZip: boolean;
+}> = ({ onClick, isDownloading = false, count = 0, selectionAsZip }) => {
+  const { t } = useTranslation();
+  const label = count > 0
+    ? t(selectionAsZip ? 'gallery.downloadSelectedAsZip' : 'gallery.downloadSelected', { count })
+    : t('gallery.downloadAsZip', 'Download as ZIP');
+  const title = count > 0
+    ? label
+    : t('gallery.downloadSingleHint', 'To download a single photo, open it and tap its download button.');
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={isDownloading}
+      aria-label={label}
+      title={title}
+      data-tour="download-all"
+      className="gallery-btn gallery-btn-download inline-flex items-center gap-2 px-3 sm:px-4 h-9 rounded-lg text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+      style={{
+        backgroundColor: 'var(--color-accent)',
+        color: 'var(--color-accent-fg, #ffffff)',
+      }}
+    >
+      <Download className="w-4 h-4 flex-shrink-0" />
+      <span className="hidden sm:inline">{label}</span>
+      {count > 0 && (
+        <span className="sm:hidden text-xs font-semibold leading-none">{count}</span>
+      )}
+    </button>
+  );
+};
 
 export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   event,
@@ -158,6 +169,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   showHeaderDownload = false,
   onHeaderDownload,
   headerDownloadCount = 0,
+  headerSelectionAsZip = false,
   shareUrl,
   headerExtra,
   menuButton,
@@ -166,9 +178,6 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   children,
 }) => {
   const { t } = useTranslation();
-  const headerDownloadLabel = headerDownloadCount > 0
-    ? t('gallery.downloadSelected', { count: headerDownloadCount })
-    : t('gallery.download', 'Download');
   const backToAccount = showBackToAccount ? (
     <BackToAccountLink className="gallery-back-to-account inline-flex items-center gap-1.5 flex-shrink-0 text-sm text-muted-theme hover:text-theme transition-colors" />
   ) : null;
@@ -507,7 +516,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
-                    label={headerDownloadLabel}
+                    selectionAsZip={headerSelectionAsZip}
                     count={headerDownloadCount}
                   />
                 )}
@@ -568,7 +577,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
-                    label={headerDownloadLabel}
+                    selectionAsZip={headerSelectionAsZip}
                     count={headerDownloadCount}
                   />
                 )}
@@ -620,7 +629,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
-                    label={headerDownloadLabel}
+                    selectionAsZip={headerSelectionAsZip}
                     count={headerDownloadCount}
                   />
                 )}
@@ -702,7 +711,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <HeaderDownloadButton
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
-                    label={headerDownloadLabel}
+                    selectionAsZip={headerSelectionAsZip}
                     count={headerDownloadCount}
                   />
                 )}

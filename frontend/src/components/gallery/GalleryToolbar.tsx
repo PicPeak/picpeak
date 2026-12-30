@@ -29,6 +29,7 @@ export interface GalleryToolbarSelection {
   onSelectAll: () => void;
   onDeselectAll: () => void;
   download?: {
+    asZip?: boolean;
     onClick: () => void;
     disabled?: boolean;
     isLoading?: boolean;
@@ -387,19 +388,23 @@ export const GalleryToolbar: React.FC<GalleryToolbarProps> = ({
     </Button>
   ) : null;
 
+  const downloadLabel = selection?.download && selection.selectedCount > 0
+    ? t(selection.download.asZip ? 'gallery.downloadSelectedAsZip' : 'gallery.downloadSelected', { count: selection.selectedCount })
+    : undefined;
   const downloadButton = (phone: boolean) => selection?.download && selection.selectedCount > 0 ? (
     <Button
       variant="primary"
       size="sm"
       leftIcon={<Package className="w-4 h-4" />}
+      aria-label={downloadLabel}
       onClick={selection.download.onClick}
       disabled={selection.download.disabled}
       isLoading={selection.download.isLoading}
       focusableWhileLoading
       className={`text-xs sm:text-sm whitespace-nowrap ${phone ? 'flex-1' : ''}`}
     >
-      <span className="hidden xl:inline">{t('gallery.downloadSelected', { count: selection.selectedCount })}</span>
-      <span className="xl:hidden">{t('common.download')} ({selection.selectedCount})</span>
+      <span className="hidden xl:inline">{downloadLabel}</span>
+      <span className="xl:hidden">{selection.download.asZip ? 'ZIP' : t('common.download')} ({selection.selectedCount})</span>
     </Button>
   ) : null;
 
