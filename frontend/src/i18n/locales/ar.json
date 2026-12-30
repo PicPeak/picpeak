@@ -159,7 +159,8 @@
       "company": "الشركة",
       "companyById": "الشركة {{id}}",
       "switchFailed": "تعذّر تبديل الشركة. حاول مجددًا.",
-      "licences": "التراخيص"
+      "licences": "التراخيص",
+      "purchases": "المشتريات"
     },
     "comingSoon": {
       "tag": "قريبًا"
@@ -473,6 +474,41 @@
       "requestsHeading": "طلبات الترخيص",
       "noRequests": "لم تقدّم أي طلبات ترخيص بعد.",
       "requestItem": "طلب الترخيص رقم {{id}}"
+    },
+    "purchases": {
+      "title": "صور تم شراؤها",
+      "subtitle": "يمكنك تنزيل الصور التي اشتريتها بدقّتها الكاملة وبدون علامات مائية ما دامت صلاحية التنزيل سارية.",
+      "loading": "جارٍ تحميل المشتريات…",
+      "emptyTitle": "لم تشترِ أي صور بعد",
+      "emptyDescription": "ستظهر هنا الصور التي تشتريها أثناء تسجيل الدخول إلى حسابك لتتمكّن من تنزيلها بسهولة.",
+      "unknownGallery": "معرض الصور",
+      "purchasedOn": "تاريخ الشراء {{date}}",
+      "photoCount_zero": "عدد الصور {{count}}",
+      "photoCount_one": "عدد الصور {{count}}",
+      "photoCount_two": "عدد الصور {{count}}",
+      "photoCount_few": "عدد الصور {{count}}",
+      "photoCount_many": "عدد الصور {{count}}",
+      "photoCount_other": "عدد الصور {{count}}",
+      "accessUntil": "التنزيل متاح حتى {{date}}",
+      "expiredOn": "انتهت صلاحية التنزيل في {{date}}",
+      "pausedNotice": "هذا المعرض متوقف مؤقتًا. سيُتاح التنزيل تلقائيًا عند إعادة فتحه.",
+      "photoAlt": "صورة تم شراؤها",
+      "downloadPaused": "التنزيل متوقف مؤقتًا",
+      "downloadUnavailable": "التنزيل غير متاح",
+      "noPhotosAvailable": "لم تعد صور هذا الطلب متاحة.",
+      "status": {
+        "active": "متاح",
+        "paused": "متوقف مؤقتًا",
+        "expired": "منتهي الصلاحية",
+        "refunded": "تم ردّ المبلغ",
+        "chargedBack": "استرداد المبلغ",
+        "refundPending": "ردّ المبلغ قيد الانتظار",
+        "refundFailed": "تعذّر ردّ المبلغ"
+      },
+      "refundedNotice": "تم ردّ مبلغ هذا الطلب، لذا لم يعد التنزيل متاحًا.",
+      "expiredNotice": "انتهت مهلة تنزيل صور هذا الطلب. تواصل مع الاستوديو لتجديد صلاحية التنزيل.",
+      "disabled": "الصور التي تم شراؤها غير متاحة لهذا الحساب.",
+      "loadError": "تعذّر تحميل الصور التي اشتريتها."
     }
   },
   "common": {
