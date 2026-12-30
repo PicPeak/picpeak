@@ -154,7 +154,7 @@ describe('galleryService.savePhotoToDevice — iOS gating (#554)', () => {
     const canShare = vi.fn().mockReturnValue(true);
     installNavigator({ userAgent: IOS_UA, share, canShare });
 
-    await galleryService.savePhotoToDevice('slug', 1, 'fallback.jpg');
+    await expect(galleryService.savePhotoToDevice('slug', 1, 'fallback.jpg')).resolves.toBe(false);
 
     expect(share).toHaveBeenCalledTimes(1);
     expect(galleryService.triggerBrowserDownload).not.toHaveBeenCalled();

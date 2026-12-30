@@ -213,20 +213,21 @@ export const galleryService = {
   //
   // A gallery that asks for the guest's name before downloading (issue 2503)
   // opens the guest prompt first.
-  async savePhotoToDevice(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+  // True on handoff only. A dismissed sheet must leave a gallery selection intact.
+  async savePhotoToDevice(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<boolean> {
     return withDownloadIdentity(slug, () => withDownloadLimit(slug, () => this.savePhotoToDeviceUnchecked(slug, photoId, filename, onProgress, resolution, isVideo)));
   },
 
-  async savePhotoToDeviceUnchecked(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+  async savePhotoToDeviceUnchecked(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<boolean> {
     if ((!isIOS() || isVideo) && !isGalleryLimited(slug)) {
       await preflightDirectDownload(slug, photoId, resolution);
       this.triggerDirectDownload(await withGuestTicket(slug, directDownloadUrl(slug, photoId, resolution)), filename);
-      return;
+      return true;
     }
     if (!isIOS()) {
       const direct = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
       this.triggerBrowserDownload(direct.blob, direct.serverFilename || filename);
-      return;
+      return true;
     }
 
     // The gallery this download started in (issue 2787, codex review): if
@@ -234,7 +235,7 @@ export const galleryService = {
     // or saved.
     const startedIn = shareGeneration();
     const fetched = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
-    if (isStaleShare(startedIn)) return;
+    if (isStaleShare(startedIn)) return false;
     const resolvedFilename = fetched.serverFilename || filename;
 
     // canShare() returns false on browsers without Web Share file
@@ -252,24 +253,25 @@ export const galleryService = {
     if (canShareFile) {
       try {
         await navigator.share({ files: [file], title: resolvedFilename });
-        return;
+        return true;
       } catch (err) {
         // AbortError = user dismissed the share sheet. Don't fall back —
         // they made a choice. Any other failure (NotAllowedError,
         // DataError, etc.) is unexpected; surface a download instead so
         // the user still gets the file.
-        if ((err as DOMException)?.name === 'AbortError') return;
+        if ((err as DOMException)?.name === 'AbortError') return false;
         // The tap that started the download has expired by now (issue
         // 2787): ask for another one rather than handing over a file the
         // guest cannot save to Photos.
         if (isExpiredGesture(err)) {
           const choice = await requestShareTap([file], 'file', resolvedFilename, startedIn);
-          if (choice !== 'fallback') return;
+          if (choice !== 'fallback') return choice === 'shared';
         }
       }
     }
 
     this.triggerBrowserDownload(fetched.blob, resolvedFilename);
+    return true;
   },
 
   // Fetch the photo as a Blob + the server-suggested filename, falling

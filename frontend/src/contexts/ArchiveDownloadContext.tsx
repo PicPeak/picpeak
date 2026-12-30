@@ -7,6 +7,7 @@ import {
 import { isGalleryLimited, isDownloadLimitError } from '../utils/downloadLimit';
 import { DownloadResolutionModal } from '../components/gallery/DownloadResolutionModal';
 import { SaveToPhotosPrompt } from '../components/gallery/SaveToPhotosPrompt';
+import { beginPhotoDownload, endPhotoDownload, touchPhotoDownload } from '../hooks/usePhotoDownloadPending';
 import { cancelShareTap } from '../services/shareTapPrompt';
 
 export type StartedArchive = Awaited<ReturnType<typeof galleryService.startDownloadJob>>;
@@ -33,6 +34,27 @@ interface Request {
   photoIds?: number[];
   /** Came here because the selection was too large to save to Photos (issue 2787). */
   shareTooLarge?: boolean;
+}
+
+// A single iOS share is indivisible. If any file is already being prepared,
+// keep the selection rather than sharing a subset. Android calls this per file.
+async function withPhotoGuards<T>(
+  ids: number[], onProgress: (() => void) | undefined, save: (progress: () => void) => Promise<T>,
+): Promise<T | undefined> {
+  const marks = new Map<number, number>();
+  try {
+    for (const id of ids) {
+      const token = beginPhotoDownload(id);
+      if (token === null) return undefined;
+      marks.set(id, token);
+    }
+    return await save(() => {
+      marks.forEach((token, id) => touchPhotoDownload(id, token));
+      onProgress?.();
+    });
+  } finally {
+    marks.forEach((token, id) => endPhotoDownload(id, token));
+  }
 }
 
 const ArchiveDialogContext = createContext<{ media: React.MutableRefObject<Media[] | undefined>; dialog: React.ReactNode; cancel: () => void } | null>(null);
@@ -153,13 +175,10 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
           const files = photoIds.flatMap(id => lookup.get(id) ?? []);
           const zip = () => prepare(slug, [...photoIds], part, onProgress);
           if (files.length !== total) return zip();
-          const save = (file: Media) => galleryService.savePhotoToDevice(
-            slug, file.id, file.filename, onProgress, undefined, file.media_type === 'video',
+          const save = (file: Media) => withPhotoGuards([file.id], onProgress, progress =>
+            galleryService.savePhotoToDevice(slug, file.id, file.filename, progress, undefined, file.media_type === 'video'),
           );
-          if (total === 1) {
-            await save(files[0]);
-            return current();
-          }
+          if (total === 1) return (await save(files[0])) === true && current();
           const prompt = selectionChoice(slug, files, device);
           if (!prompt) return zip();
           const action = await ask(prompt, onProgress);
@@ -169,13 +188,15 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
             // Browsers can silently suppress multiple downloads. Always leave
             // an explicit ZIP alternative, never charge a second time automatically.
             let status: MobileChoice['mode'] = 'started';
+            let started = false;
             try {
               for (const [index, file] of files.entries()) {
                 if (index) await new Promise(resolve => window.setTimeout(resolve, 450));
                 if (!current()) return false;
                 onProgress?.();
-                await save(file);
+                if (await save(file)) started = true;
               }
+              if (!started) return false;
             } catch (error) {
               if (isDownloadLimitError(error)) throw error;
               status = 'blocked';
@@ -186,11 +207,12 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
             return result === 'zip' ? zip() : result === 'done';
           }
         }
-        const share = await galleryService.trySaveSelectedToDevice(slug, photoIds, {
-          onProgress,
-          isCurrent: () => run === lifetime.current,
-        });
-        if (run !== lifetime.current) return false;
+        const shareFiles = (progress?: () => void) =>
+          galleryService.trySaveSelectedToDevice(slug, photoIds, { onProgress: progress, isCurrent: current });
+        const share = device === 'ios' && media.current
+          ? await withPhotoGuards(photoIds, onProgress, shareFiles)
+          : await shareFiles(onProgress);
+        if (!current() || share === undefined) return false;
         // Too much for the phone to hold at once (issue 2787): the zip, and
         // the dialog says why (a toast would sit under it).
         if (share === 'too_large') return prepare(slug, [...photoIds], part, onProgress, true);

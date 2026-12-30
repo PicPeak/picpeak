@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArchiveDownloadProvider, ArchiveDownloadDialog, useArchiveDownload } from '../ArchiveDownloadContext';
 import { galleryService, MAX_WEB_SHARE_BYTES } from '../../services/gallery.service';
+import { beginPhotoDownload, endPhotoDownload, isPhotoDownloadPending } from '../../hooks/usePhotoDownloadPending';
 import { markGalleryLimited } from '../../utils/downloadLimit';
 
 vi.mock('react-i18next', () => ({
@@ -12,10 +13,11 @@ vi.mock('../../components/gallery/DownloadResolutionModal', () => ({
   DownloadResolutionModal: ({ shareTooLarge }: { shareTooLarge: boolean }) => <div>{shareTooLarge ? 'too large' : 'zip job'}</div>,
 }));
 
+const handoff = vi.fn();
 function Actions({ count }: { count: number }) {
   const downloads = useArchiveDownload();
   return <>
-    <button onClick={() => downloads.downloadSelectedPhotos('g', Array.from({ length: count }, (_, i) => i))}>selection</button>
+    <button onClick={() => downloads.downloadSelectedPhotos('g', Array.from({ length: count }, (_, i) => i)).then(handoff)}>selection</button>
     <button onClick={() => downloads.downloadAllPhotos('g', true)}>all</button>
   </>;
 }
@@ -33,8 +35,9 @@ function view(count = 2, size = 100, available = true) {
 const click = (label: string) => fireEvent.click(screen.getByText(label));
 const device = (userAgent: string) => vi.stubGlobal('navigator', { userAgent, share: vi.fn(), canShare: vi.fn() });
 beforeEach(() => {
+  handoff.mockClear();
   device('iPhone');
-  vi.spyOn(galleryService, 'savePhotoToDevice').mockResolvedValue();
+  vi.spyOn(galleryService, 'savePhotoToDevice').mockResolvedValue(true);
   vi.spyOn(galleryService, 'trySaveSelectedToDevice').mockResolvedValue('shared');
   vi.spyOn(galleryService, 'downloadCachedArchive').mockResolvedValue();
   vi.spyOn(galleryService, 'startDownloadJob').mockResolvedValue({ token: 'job', status: 'ready', resolution: 'original' });
@@ -70,7 +73,7 @@ describe('mobile gallery download actions', () => {
   it('delivers one selection through the tile path', () => {
     render(view(1));
     click('selection');
-    expect(galleryService.savePhotoToDevice).toHaveBeenCalledWith('g', 0, 'image.jpg', undefined, undefined, false);
+    expect(galleryService.savePhotoToDevice).toHaveBeenCalledWith('g', 0, 'image.jpg', expect.any(Function), undefined, false);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('starts the cached ZIP immediately with missing sizes', () => {
@@ -94,7 +97,7 @@ describe('mobile gallery download actions', () => {
     click('gallery.mobileDownload.individual');
     await waitFor(() => expect(galleryService.savePhotoToDevice).toHaveBeenCalledTimes(1));
     await screen.findByText('gallery.mobileDownload.started');
-    expect(galleryService.savePhotoToDevice).toHaveBeenLastCalledWith('g', 1, 'clip.mp4', undefined, undefined, true);
+    expect(galleryService.savePhotoToDevice).toHaveBeenLastCalledWith('g', 1, 'clip.mp4', expect.any(Function), undefined, true);
     expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
     click('gallery.mobileDownload.zip');
     await screen.findByText('zip job');
@@ -106,6 +109,7 @@ describe('mobile gallery download actions', () => {
     click('selection');
     click('gallery.mobileDownload.individual');
     await screen.findByText('gallery.mobileDownload.blocked');
+    expect(isPhotoDownloadPending(0)).toBe(false);
     expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
   });
   it('skips the dialog for a narrow desktop window', async () => {
@@ -151,5 +155,77 @@ describe('mobile gallery download actions', () => {
     click('common.cancel');
     expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
     expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
+  });
+  it('keeps the selection on cancellation and allows repeated saves after handoff', async () => {
+    vi.mocked(galleryService.savePhotoToDevice).mockResolvedValueOnce(false);
+    render(view(1));
+    click('selection');
+    await waitFor(() => expect(handoff).toHaveBeenNthCalledWith(1, false));
+    expect(isPhotoDownloadPending(0)).toBe(false);
+    for (const attempt of [2, 3]) {
+      click('selection');
+      expect(isPhotoDownloadPending(0)).toBe(true);
+      expect(beginPhotoDownload(0)).toBeNull();
+      await waitFor(() => expect(handoff).toHaveBeenNthCalledWith(attempt, true));
+      expect(isPhotoDownloadPending(0)).toBe(false);
+    }
+    expect(galleryService.savePhotoToDevice).toHaveBeenCalledTimes(3);
+    expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
+  });
+  it('does not fetch a single photo already being prepared in the lightbox', async () => {
+    const token = beginPhotoDownload(0)!;
+    try {
+      render(view(1));
+      click('selection');
+      await waitFor(() => expect(handoff).toHaveBeenCalledWith(false));
+      expect(galleryService.savePhotoToDevice).not.toHaveBeenCalled();
+      expect(isPhotoDownloadPending(0)).toBe(true);
+    } finally {
+      endPhotoDownload(0, token);
+    }
+  });
+  it('releases only its own marks on an iOS batch conflict', async () => {
+    const token = beginPhotoDownload(1)!;
+    try {
+      render(view());
+      click('selection');
+      click('gallery.saveToPhotos.save');
+      await waitFor(() => expect(handoff).toHaveBeenCalledWith(false));
+      expect(isPhotoDownloadPending(0)).toBe(false);
+      expect(isPhotoDownloadPending(1)).toBe(true);
+      expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+      expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
+    } finally {
+      endPhotoDownload(1, token);
+    }
+  });
+  it('marks all files only during iOS share preparation', async () => {
+    vi.mocked(galleryService.trySaveSelectedToDevice).mockImplementationOnce(async () => {
+      expect([0, 1].every(isPhotoDownloadPending)).toBe(true);
+      return 'dismissed';
+    });
+    render(view());
+    click('selection');
+    expect([0, 1].some(isPhotoDownloadPending)).toBe(false);
+    click('gallery.saveToPhotos.save');
+    await waitFor(() => expect(handoff).toHaveBeenCalledWith(false));
+    expect([0, 1].some(isPhotoDownloadPending)).toBe(false);
+  });
+  it('downloads only the remaining Android files while a tile is busy', async () => {
+    device('Android');
+    const token = beginPhotoDownload(0)!;
+    try {
+      render(view());
+      click('selection');
+      click('gallery.mobileDownload.individual');
+      await screen.findByText('gallery.mobileDownload.started');
+      expect(galleryService.savePhotoToDevice).toHaveBeenCalledExactlyOnceWith(
+        'g', 1, 'clip.mp4', expect.any(Function), undefined, true,
+      );
+      expect(isPhotoDownloadPending(0)).toBe(true);
+      expect(isPhotoDownloadPending(1)).toBe(false);
+    } finally {
+      endPhotoDownload(0, token);
+    }
   });
 });

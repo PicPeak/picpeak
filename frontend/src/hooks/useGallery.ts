@@ -102,7 +102,9 @@ export const useDownloadPhoto = () => {
 // is its own affordance.
 export const useSavePhotoToDevice = () => {
   return useSinglePhotoDownload(
-    ({ slug, photoId, filename, resolution, isVideo }, onProgress) => galleryService.savePhotoToDevice(slug, photoId, filename, onProgress, resolution, isVideo),
+    async ({ slug, photoId, filename, resolution, isVideo }, onProgress) => {
+      await galleryService.savePhotoToDevice(slug, photoId, filename, onProgress, resolution, isVideo);
+    },
     {
       onError: (error) => {
         if (isDownloadLimitError(error)) return;
