@@ -57,14 +57,14 @@ export const CustomerPhotoOrdersCard: React.FC<CustomerPhotoOrdersCardProps> = (
 
       {!isLoading && !isError && orders && orders.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
+          <table className="w-full text-sm text-start">
             <thead className="whitespace-nowrap">
               <tr className="border-b border-line text-soft">
-                <th className="py-2 pr-4 font-medium">{t('customers.photoOrders.gallery', 'Gallery')}</th>
-                <th className="py-2 pr-4 font-medium">{t('photoSales.status', 'Status')}</th>
-                <th className="py-2 pr-4 font-medium text-right">{t('photoSales.photos', 'Photos')}</th>
-                <th className="py-2 pr-4 font-medium text-right">{t('photoSales.amount', 'Amount')}</th>
-                <th className="py-2 font-medium">{t('photoSales.purchasedAt', 'Purchased')}</th>
+                <th className="py-2 pe-4 font-medium text-start">{t('customers.photoOrders.gallery', 'Gallery')}</th>
+                <th className="py-2 pe-4 font-medium text-start">{t('photoSales.status', 'Status')}</th>
+                <th className="py-2 pe-4 font-medium text-end">{t('photoSales.photos', 'Photos')}</th>
+                <th className="py-2 pe-4 font-medium text-end">{t('photoSales.amount', 'Amount')}</th>
+                <th className="py-2 font-medium text-start">{t('photoSales.purchasedAt', 'Purchased')}</th>
               </tr>
             </thead>
             <tbody>
@@ -72,7 +72,7 @@ export const CustomerPhotoOrdersCard: React.FC<CustomerPhotoOrdersCardProps> = (
                 const status = orderStatus(order);
                 return (
                   <tr key={order.order_id} className="border-b border-line-faint last:border-0">
-                    <td className="py-2.5 pr-4 text-heading">
+                    <td className="py-2.5 pe-4 text-heading">
                       {order.gallery_id ? (
                         <Link
                           to={`/admin/events/${order.gallery_id}`}
@@ -84,13 +84,13 @@ export const CustomerPhotoOrdersCard: React.FC<CustomerPhotoOrdersCardProps> = (
                         <span className="text-soft">{order.gallery_name || '—'}</span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap">
+                    <td className="py-2.5 pe-4 whitespace-nowrap">
                       <Badge tone={status.tone}>{status.label}</Badge>
                     </td>
-                    <td className="py-2.5 pr-4 text-body text-right tabular-nums">
+                    <td className="py-2.5 pe-4 text-body text-end tabular-nums">
                       {order.photo_count}
                     </td>
-                    <td className="py-2.5 pr-4 text-body text-right tabular-nums whitespace-nowrap">
+                    <td className="py-2.5 pe-4 text-body text-end tabular-nums whitespace-nowrap">
                       {formatPhotoPrice((Number(order.total_cents) || 0) / 100, order.currency || 'EUR')}
                     </td>
                     <td className="py-2.5 text-soft whitespace-nowrap">
