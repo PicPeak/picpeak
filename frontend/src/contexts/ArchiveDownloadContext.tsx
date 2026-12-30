@@ -1,6 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { galleryService, splitIntoArchives } from '../services/gallery.service';
-import { isGalleryLimited } from '../utils/downloadLimit';
+import { MobileDownloadDialog } from '../components/gallery/MobileDownloadDialog';
+import {
+  mobileDownloadDevice, estimate, selectionChoice, type Media, type MobileChoice, type DownloadAction,
+} from '../utils/selectionDownload';
+import { isGalleryLimited, isDownloadLimitError } from '../utils/downloadLimit';
 import { DownloadResolutionModal } from '../components/gallery/DownloadResolutionModal';
 import { SaveToPhotosPrompt } from '../components/gallery/SaveToPhotosPrompt';
 import { cancelShareTap } from '../services/shareTapPrompt';
@@ -31,12 +35,18 @@ interface Request {
   shareTooLarge?: boolean;
 }
 
-const ArchiveDialogContext = createContext<{ dialog: React.ReactNode; cancel: () => void } | null>(null);
+const ArchiveDialogContext = createContext<{ media: React.MutableRefObject<Media[] | undefined>; dialog: React.ReactNode; cancel: () => void } | null>(null);
 // The host stays below the live quota/rendition providers across layouts.
 // Losing gallery access settles the action instead of hiding a pending promise.
-export const ArchiveDownloadDialog: React.FC<{ available?: boolean }> = ({ available = true }) => {
+export const ArchiveDownloadDialog: React.FC<{ available?: boolean; photos?: Media[] }> = ({ available = true, photos }) => {
   const controller = useContext(ArchiveDialogContext);
   const cancel = controller?.cancel;
+  const media = controller?.media;
+  useEffect(() => {
+    if (!media) return;
+    media.current = available ? photos : undefined;
+    return () => { media.current = undefined; };
+  }, [available, media, photos]);
   useEffect(() => { if (!available) cancel?.(); }, [available, cancel]);
   return available ? controller?.dialog ?? null : null;
 };
@@ -45,6 +55,23 @@ export const ArchiveDownloadDialog: React.FC<{ available?: boolean }> = ({ avail
 export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scopeKey?: string; renderDialog?: boolean }> = ({ children, scopeKey, renderDialog = true }) => {
   const [request, setRequest] = useState<Request | null>(null);
   const pending = useRef<((handedOff: boolean) => void) | null>(null);
+  // GalleryView owns the current list below this provider. Read it at the
+  // time of the tap, even when a filter hides some selected files.
+  const media = useRef<Media[] | undefined>(undefined);
+  const [choice, setChoice] = useState<MobileChoice | null>(null);
+  const decision = useRef<((action: DownloadAction) => void) | null>(null);
+  const choose = useCallback((action: DownloadAction) => {
+    decision.current?.(action);
+    decision.current = null;
+    setChoice(null);
+  }, []);
+  const ask = useCallback((prompt: MobileChoice, progress?: () => void) => {
+    const timer = progress && window.setInterval(progress, 10_000);
+    return new Promise<DownloadAction>(resolve => {
+      decision.current = resolve;
+      setChoice(prompt);
+    }).finally(() => window.clearInterval(timer));
+  }, []);
   const sharing = useRef(false);
   const lifetime = useRef(0);
   const finish = useCallback((handedOff: boolean) => {
@@ -54,10 +81,13 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
   }, []);
   // Leaving the gallery's scope or access also closes a "Save to Photos"
   // prompt still holding its files (issue 2787, codex review).
-  const cancel = useCallback(() => { lifetime.current += 1; cancelShareTap(); finish(false); }, [finish]);
+  const cancel = useCallback(() => { lifetime.current += 1; cancelShareTap(); choose('cancel'); finish(false); }, [choose, finish]);
   useEffect(() => {
     setRequest(null);
+    setChoice(null);
     return () => {
+      decision.current?.('cancel');
+      decision.current = null;
       cancelShareTap();
       lifetime.current += 1;
       pending.current?.(false);
@@ -91,18 +121,71 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
 
   const downloadAllPhotos = useCallback(async (slug: string, zipReady?: boolean) => {
     if (pending.current || sharing.current) return false;
+    const files = mobileDownloadDevice() ? media.current : undefined;
+    const bytes = files && estimate(files);
+    if (files && bytes) {
+      const run = lifetime.current;
+      sharing.current = true;
+      try {
+        const action = await ask({ mode: 'gallery', total: files.length, bytes });
+        if (run !== lifetime.current || action !== 'zip') return false;
+      } finally {
+        sharing.current = false;
+      }
+    }
     if (zipReady && !isGalleryLimited(slug)) {
       await galleryService.downloadCachedArchive(slug);
       return true;
     }
     return prepare(slug);
-  }, [prepare]);
+  }, [prepare, ask]);
   const downloadSelectedPhotos = useCallback(async (slug: string, photoIds: number[], part?: Part, onProgress?: () => void) => {
     if (pending.current || sharing.current) return false;
     if (!part) {
       sharing.current = true;
       const run = lifetime.current;
       try {
+        const device = mobileDownloadDevice();
+        const total = photoIds.length;
+        const current = () => run === lifetime.current;
+        if (device && media.current && total) {
+          const lookup = new Map(media.current.map(file => [file.id, file]));
+          const files = photoIds.flatMap(id => lookup.get(id) ?? []);
+          const zip = () => prepare(slug, [...photoIds], part, onProgress);
+          if (files.length !== total) return zip();
+          const save = (file: Media) => galleryService.savePhotoToDevice(
+            slug, file.id, file.filename, onProgress, undefined, file.media_type === 'video',
+          );
+          if (total === 1) {
+            await save(files[0]);
+            return current();
+          }
+          const prompt = selectionChoice(slug, files, device);
+          if (!prompt) return zip();
+          const action = await ask(prompt, onProgress);
+          if (!current() || action === 'cancel') return false;
+          if (action === 'zip') return zip();
+          if (device === 'android') {
+            // Browsers can silently suppress multiple downloads. Always leave
+            // an explicit ZIP alternative, never charge a second time automatically.
+            let status: MobileChoice['mode'] = 'started';
+            try {
+              for (const [index, file] of files.entries()) {
+                if (index) await new Promise(resolve => window.setTimeout(resolve, 450));
+                if (!current()) return false;
+                onProgress?.();
+                await save(file);
+              }
+            } catch (error) {
+              if (isDownloadLimitError(error)) throw error;
+              status = 'blocked';
+            }
+            if (!current()) return false;
+            const result = await ask({ ...prompt, mode: status }, onProgress);
+            if (!current()) return false;
+            return result === 'zip' ? zip() : result === 'done';
+          }
+        }
         const share = await galleryService.trySaveSelectedToDevice(slug, photoIds, {
           onProgress,
           isCurrent: () => run === lifetime.current,
@@ -117,7 +200,7 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
       }
     }
     return prepare(slug, [...photoIds], part, onProgress);
-  }, [prepare]);
+  }, [prepare, ask]);
   const downloadPhotosInParts = useCallback(async (slug: string, photoIds: number[]) => {
     const run = lifetime.current;
     const parts = splitIntoArchives(photoIds);
@@ -130,7 +213,7 @@ export const ArchiveDownloadProvider: React.FC<{ children: React.ReactNode; scop
   }, [downloadSelectedPhotos]);
 
   return <ArchiveDownloadContext.Provider value={{ downloadAllPhotos, downloadSelectedPhotos, downloadPhotosInParts }}>
-    <ArchiveDialogContext.Provider value={{ cancel, dialog: request && <DownloadResolutionModal
+    <ArchiveDialogContext.Provider value={{ media, cancel, dialog: choice ? <MobileDownloadDialog choice={choice} choose={choose} /> : request && <DownloadResolutionModal
       slug={request.slug} choices={[]} startedJob={request.start} onRetry={request.retry}
       photoIds={request.photoIds}
       part={request.part} shareTooLarge={request.shareTooLarge}

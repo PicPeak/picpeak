@@ -1,3 +1,4 @@
+import { mobileDownloadDevice } from '../../../utils/selectionDownload';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { GallerySecondaryText } from '../../../hooks/useGalleryText';
 import { GalleryEmptyMessage, LikedOnlyEmptyMessage } from '../GalleryEmptyMessage';
@@ -743,7 +744,7 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
       onPickResolution(ids);
       return;
     }
-    toast.info(t('gallery.downloading', { count: ids.length }));
+    if (!mobileDownloadDevice()) toast.info(t('gallery.downloading', { count: ids.length }));
 
     try {
       if (!await archives.downloadSelectedPhotos(slug, ids)) return;

@@ -1,0 +1,155 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ArchiveDownloadProvider, ArchiveDownloadDialog, useArchiveDownload } from '../ArchiveDownloadContext';
+import { galleryService, MAX_WEB_SHARE_BYTES } from '../../services/gallery.service';
+import { markGalleryLimited } from '../../utils/downloadLimit';
+
+vi.mock('react-i18next', () => ({
+  initReactI18next: { type: '3rdParty', init: vi.fn() },
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+vi.mock('../../components/gallery/DownloadResolutionModal', () => ({
+  DownloadResolutionModal: ({ shareTooLarge }: { shareTooLarge: boolean }) => <div>{shareTooLarge ? 'too large' : 'zip job'}</div>,
+}));
+
+function Actions({ count }: { count: number }) {
+  const downloads = useArchiveDownload();
+  return <>
+    <button onClick={() => downloads.downloadSelectedPhotos('g', Array.from({ length: count }, (_, i) => i))}>selection</button>
+    <button onClick={() => downloads.downloadAllPhotos('g', true)}>all</button>
+  </>;
+}
+
+function view(count = 2, size = 100, available = true) {
+  const photos = Array.from({ length: count }, (_, id) => ({
+    id, size, filename: id === 1 ? 'clip.mp4' : 'image.jpg',
+    media_type: id === 1 ? 'video' as const : 'photo' as const,
+  }));
+  return <ArchiveDownloadProvider renderDialog={false}>
+    <Actions count={count} />
+    <ArchiveDownloadDialog available={available} photos={photos} />
+  </ArchiveDownloadProvider>;
+}
+const click = (label: string) => fireEvent.click(screen.getByText(label));
+const device = (userAgent: string) => vi.stubGlobal('navigator', { userAgent, share: vi.fn(), canShare: vi.fn() });
+beforeEach(() => {
+  device('iPhone');
+  vi.spyOn(galleryService, 'savePhotoToDevice').mockResolvedValue();
+  vi.spyOn(galleryService, 'trySaveSelectedToDevice').mockResolvedValue('shared');
+  vi.spyOn(galleryService, 'downloadCachedArchive').mockResolvedValue();
+  vi.spyOn(galleryService, 'startDownloadJob').mockResolvedValue({ token: 'job', status: 'ready', resolution: 'original' });
+});
+afterEach(() => {
+  cleanup();
+  markGalleryLimited('g', false);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('mobile gallery download actions', () => {
+  it('waits for an explicit choice on iPadOS and handles real bytes exceeding the estimate', async () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel', maxTouchPoints: 5, share: vi.fn(), canShare: vi.fn() });
+    vi.mocked(galleryService.trySaveSelectedToDevice).mockResolvedValue('too_large');
+    render(view());
+    click('selection');
+    expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+    expect(screen.getByText('gallery.mobileDownload.media')).toBeInTheDocument();
+    click('gallery.saveToPhotos.save');
+    await screen.findByText('too large');
+    expect(galleryService.startDownloadJob).toHaveBeenCalledExactlyOnceWith('g', undefined, [0, 1]);
+  });
+  it.each([[26, 1, 'iosLimit'], [2, MAX_WEB_SHARE_BYTES, 'size']] as const)('explains ZIP-only for %i files of %i bytes', async (count, size, reason) => {
+    render(view(count, size));
+    click('selection');
+    expect(screen.getByText('gallery.mobileDownload.' + reason)).toBeInTheDocument();
+    expect(screen.queryByText('gallery.saveToPhotos.save')).toBeNull();
+    click('gallery.mobileDownload.zip');
+    await screen.findByText('zip job');
+    expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+  });
+  it('delivers one selection through the tile path', () => {
+    render(view(1));
+    click('selection');
+    expect(galleryService.savePhotoToDevice).toHaveBeenCalledWith('g', 0, 'image.jpg', undefined, undefined, false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('starts the cached ZIP immediately with missing sizes', () => {
+    render(view(2, 0));
+    click('all');
+    expect(galleryService.downloadCachedArchive).toHaveBeenCalledWith('g');
+  });
+  it('cancels a whole-gallery estimate when access disappears', async () => {
+    const { rerender } = render(view());
+    click('all');
+    expect(screen.getByText('gallery.mobileDownload.gallery')).toBeInTheDocument();
+    rerender(view(2, 100, false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(galleryService.downloadCachedArchive).not.toHaveBeenCalled();
+  });
+  it('paces mixed Android files through the quota-aware path and offers ZIP for silent blocks', async () => {
+    device('Android');
+    markGalleryLimited('g', true);
+    render(view());
+    click('selection');
+    click('gallery.mobileDownload.individual');
+    await waitFor(() => expect(galleryService.savePhotoToDevice).toHaveBeenCalledTimes(1));
+    await screen.findByText('gallery.mobileDownload.started');
+    expect(galleryService.savePhotoToDevice).toHaveBeenLastCalledWith('g', 1, 'clip.mp4', undefined, undefined, true);
+    expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+    click('gallery.mobileDownload.zip');
+    await screen.findByText('zip job');
+  });
+  it('offers ZIP after an explicit failure without automatically requesting it', async () => {
+    device('Android');
+    vi.mocked(galleryService.savePhotoToDevice).mockRejectedValue(new Error('blocked'));
+    render(view());
+    click('selection');
+    click('gallery.mobileDownload.individual');
+    await screen.findByText('gallery.mobileDownload.blocked');
+    expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
+  });
+  it('skips the dialog for a narrow desktop window', async () => {
+    device('Mozilla/5.0 (X11; Linux x86_64)');
+    vi.stubGlobal('innerWidth', 320);
+    vi.mocked(galleryService.trySaveSelectedToDevice).mockResolvedValue('fallback');
+    render(view());
+    click('selection');
+    await screen.findByText('zip job');
+  });
+  it('bypasses direct sharing for a limited iPhone gallery', async () => {
+    markGalleryLimited('g', true);
+    render(view());
+    click('selection');
+    await screen.findByText('zip job');
+    expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+  });
+  it('keeps a preview-only video out of individual downloads', async () => {
+    device('Android');
+    function Preview() {
+      const downloads = useArchiveDownload();
+      return <button onClick={() => downloads.downloadSelectedPhotos('g', [0, 1])}>preview</button>;
+    }
+    render(<ArchiveDownloadProvider renderDialog={false}>
+      <Preview />
+      <ArchiveDownloadDialog photos={[{ id: 0, size: 1, filename: 'allowed.jpg' }]} />
+    </ArchiveDownloadProvider>);
+    click('preview');
+    await screen.findByText('zip job');
+    expect(galleryService.savePhotoToDevice).not.toHaveBeenCalled();
+  });
+  it('caps Android individual downloads at 25 even with tiny files', () => {
+    device('Android');
+    render(view(26));
+    click('selection');
+    expect(screen.getByText('gallery.mobileDownload.androidLimit')).toBeInTheDocument();
+    expect(screen.queryByText('gallery.mobileDownload.individual')).toBeNull();
+  });
+  it('does not fetch anything if the guest cancels at the iOS boundary', () => {
+    render(view(2, MAX_WEB_SHARE_BYTES / 2));
+    click('selection');
+    expect(screen.getByText('gallery.saveToPhotos.save')).toBeInTheDocument();
+    click('common.cancel');
+    expect(galleryService.trySaveSelectedToDevice).not.toHaveBeenCalled();
+    expect(galleryService.startDownloadJob).not.toHaveBeenCalled();
+  });
+});

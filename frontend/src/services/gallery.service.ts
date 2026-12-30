@@ -1,4 +1,4 @@
-import { canTrySavingSelectionToDevice, isIOS } from '../utils/selectionDownload';
+import { canTrySavingSelectionToDevice, isIOS, MAX_WEB_SHARE_BYTES } from '../utils/selectionDownload';
 import type { AxiosResponse } from 'axios';
 import { api } from '../config/api';
 import type {
@@ -58,10 +58,7 @@ function withAdminPreview(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}admin_preview=1`;
 }
 
-// Web Share size limit (issue 2787): every file is held in memory before the
-// share sheet opens, and a phone's memory runs out well before 25 originals
-// of a modern camera. Above this the selection goes to the zip.
-export const MAX_WEB_SHARE_BYTES = 30 * 1024 * 1024;
+export { MAX_WEB_SHARE_BYTES } from '../utils/selectionDownload';
 
 /**
  * For the iOS share path of a selection: `onProgress` is called as photos
