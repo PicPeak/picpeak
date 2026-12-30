@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.233.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.232.1-beta.0...v3.233.0-beta.0) (2026-12-30)
+
+
+### Features
+
+* **portal:** show purchased photos in customer portal, gallery, and admin CRM ([#2901](https://github.com/PicPeak/picpeak/issues/2901)) ([97f2d2c](https://github.com/PicPeak/picpeak/commit/97f2d2c532e4887a97362bd58c329141c9abbd60))
+
 ## [3.232.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.232.0-beta.0...v3.232.1-beta.0) (2026-12-29)
 
 
