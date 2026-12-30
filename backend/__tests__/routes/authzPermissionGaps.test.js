@@ -134,6 +134,14 @@ describe('authorization / ownership gaps', () => {
         hero_logo_path: '/etc/passwd',
         is_draft: 1,
         project_id: 99999,
+        // Server-managed: the payment lock, job stamps, feature switches.
+        payment_lock: 'forged',
+        payment_lock_request_id: 4242,
+        payment_unlocked_at: '2020-01-01T00:00:00.000Z',
+        event_reminder_whatsapp_sent_at: '2020-01-01T00:00:00.000Z',
+        face_recognition_enabled: 1,
+        auto_tagging_enabled: 1,
+        snipcart_discount_id: 'forged-discount',
         // Case-variant keys — SQLite matches columns case-insensitively.
         Password_Hash: 'case-hijack-hash',
         Created_By: 88888,
@@ -157,6 +165,13 @@ describe('authorization / ownership gaps', () => {
       expect(row.hero_logo_path).toBeFalsy();       // fs.unlink primitive blocked
       expect(row.is_draft).toBeFalsy();             // publish workflow not bypassed
       expect(row.project_id).toBeFalsy();           // server-managed relationship untouched
+      expect(row.payment_lock).toBeFalsy();         // payment lock is server-managed
+      expect(row.payment_lock_request_id).toBeFalsy();
+      expect(row.payment_unlocked_at).toBeFalsy();
+      expect(row.event_reminder_whatsapp_sent_at).toBeFalsy();
+      expect(row.face_recognition_enabled).toBeFalsy(); // PATCH /:id/faces only
+      expect(row.auto_tagging_enabled).toBeFalsy();     // PATCH /:id/tags only
+      expect(row.snipcart_discount_id).toBeFalsy();
     });
 
     it('returns 200 (no-op) when the body contains only protected fields', async () => {
