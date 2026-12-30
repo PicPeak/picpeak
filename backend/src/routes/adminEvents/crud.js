@@ -1622,6 +1622,19 @@ module.exports = (router) => {
         // Print ordering and its billing owner: PUT /admin/print-sales/events/:eventId
         // only, which needs billing permissions an events.edit holder may not have.
         'print_sales_enabled', 'print_sales_admin_id',
+        // Payment lock (migration 355): set by the booking conversion, opened
+        // by full payment or POST /admin/booking/galleries/:id/unlock, which
+        // is owner-only — an assigned admin must not open it by clearing it.
+        'payment_lock', 'payment_lock_request_id', 'payment_unlocked_at',
+        // Face and tag switches: PATCH /:id/faces and /:id/tags only, behind
+        // their feature flags, which also queue the backfill. Scan and
+        // consolidation stamps are written by those jobs.
+        'face_recognition_enabled', 'faces_visible_to_guests', 'face_selfie_search_enabled',
+        'auto_tagging_enabled', 'faces_last_scan_at', 'faces_last_consolidated_at',
+        'faces_last_consolidated_count',
+        // The Snipcart discount this event's promo code claimed; managed by
+        // photoSales/promoDiscount with a compare-and-set on the stored id.
+        'snipcart_discount_id',
       ];
       // Only canonical keys reach the UPDATE. SQLite resolves quoted
       // identifiers case-insensitively, so `{ "Event_Name": ... }` lands on
