@@ -59,3 +59,13 @@ describe.each(['standard', 'minimal', 'banner'] as HeaderStyleType[])('the %s he
     expect(container.querySelector('[data-gallery-text="secondary"]')).toBeNull();
   });
 });
+
+it.each<HeaderStyleType>(['standard', 'banner'])(
+  'centers the %s title on phones and follows the date direction on larger screens',
+  (style) => {
+    const { container } = renderHeader(style, 'Wedding Anna & Ben');
+    const info = container.querySelector('header h1')?.parentElement;
+    expect(info).toHaveClass('text-center', 'sm:text-start');
+    expect(info).toContainElement(container.querySelector('[data-gallery-text="secondary"]'));
+  },
+);

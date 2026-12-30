@@ -393,14 +393,11 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
         {!isHeroHeader && !isMinimalHeader && !isNoHeader && (
           <div className="container py-3 relative">
             {/*
-             * Menu icon is absolute-positioned at the very left of the header
-             * row instead of sitting inside the flex flow, so the logo's left
-             * edge can align with the leftmost gallery image (both anchored at
-             * `.container` left padding) — see #386. The icon stays vertically
-             * centred via top-1/2 + -translate-y-1/2.
+             * Anchor the menu at the inline start of the container, aligned
+             * with the first gallery tile in either direction (#386).
              */}
             {menuButton && (
-              <div className="absolute left-3 sm:left-6 lg:left-8 top-1/2 -translate-y-1/2 z-10">
+              <div className="absolute start-3 sm:start-6 lg:start-8 top-1/2 -translate-y-1/2 z-10">
                 {menuButton}
               </div>
             )}
@@ -408,8 +405,8 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 download, logout) moves its buttons to a second row instead of
                 squeezing the title to nothing and pushing Logout off screen. */}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-              {/* Left side - Logo (menu lives in the absolute wrapper above) */}
-              <div className={`flex items-center gap-2 sm:gap-4 flex-shrink-0 ${menuButton ? 'pl-12 sm:pl-14' : ''}`}>
+              {/* Leading side - Logo (menu lives in the absolute wrapper above) */}
+              <div className={`flex items-center gap-2 sm:gap-4 flex-shrink-0 ${menuButton ? 'ps-12 sm:ps-14' : ''}`}>
                 {backToAccount}
                 {/* Logo - Show custom logo or fallback to PicPeak logo */}
                 {shouldShowLogo('header') && (
@@ -448,7 +445,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
               </div>
               
               {/* Center - Event info */}
-              <div className="flex-1 min-w-[6rem] text-center sm:text-left">
+              <div className="flex-1 min-w-[6rem] text-center sm:text-start">
                 <h1 
                   className="text-base sm:text-lg lg:text-xl font-bold text-theme leading-tight truncate"
                   style={{ fontFamily: headingFontFamily }}
@@ -461,13 +458,13 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <div className="flex flex-wrap justify-center sm:justify-start gap-x-3 gap-y-0.5 mt-1 text-xs sm:text-sm text-muted-theme">
                     {event.event_date && (
                       <span className="flex items-center">
-                        <Calendar className="w-3 h-3 sm:w-4 sm:h-4 mr-1 flex-shrink-0" />
+                        <Calendar className="w-3 h-3 sm:w-4 sm:h-4 me-1 flex-shrink-0" />
                         <span>{format(parseISO(event.event_date))}</span>
                       </span>
                     )}
                     {event.expires_at && (
                       <span className="flex items-center">
-                        <Clock className="w-3 h-3 sm:w-4 sm:h-4 mr-1 flex-shrink-0" />
+                        <Clock className="w-3 h-3 sm:w-4 sm:h-4 me-1 flex-shrink-0" />
                         <span>{t('gallery.expires')} {formatExpiry(event.expires_at)}</span>
                       </span>
                     )}
@@ -475,8 +472,8 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 )}
               </div>
               
-              {/* Right side - Action buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 flex-shrink-0 ml-auto max-w-full">
+              {/* Trailing side - Action buttons */}
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 flex-shrink-0 ms-auto max-w-full">
                 {/* Extra header items (upload button, etc.) */}
                 {headerExtra}
                 
@@ -545,7 +542,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                   <GallerySecondaryText kind="title" inline />
                 </h1>
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ml-auto max-w-full">
+              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ms-auto max-w-full">
                 {headerExtra}
                 {showDownloadAll && onDownloadAll && (
                   <Button
@@ -597,7 +594,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 {backToAccount}
                 {headerExtra}
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ml-auto max-w-full">
+              <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0 ms-auto max-w-full">
                 {showDownloadAll && onDownloadAll && (
                   <Button
                     variant="primary"
@@ -677,8 +674,8 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 )}
               </div>
 
-              {/* Right side - Action buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-3 flex-shrink-0 ml-auto max-w-full">
+              {/* Trailing side - Action buttons */}
+              <div className="flex flex-wrap items-center justify-end gap-3 flex-shrink-0 ms-auto max-w-full">
                 {/* Download all button */}
                 {showDownloadAll && onDownloadAll && (
                   <Button
@@ -793,13 +790,13 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                 <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 opacity-80" style={{ textShadow: '0 1px 3px rgba(0, 0, 0, 0.3)' }}>
                   {event.event_date && (
                     <span className="flex items-center text-lg">
-                      <Calendar className="w-5 h-5 mr-2" />
+                      <Calendar className="w-5 h-5 me-2" />
                       {format(parseISO(event.event_date))}
                     </span>
                   )}
                   {event.expires_at && (
                     <span className="flex items-center text-lg">
-                      <Clock className="w-5 h-5 mr-2" />
+                      <Clock className="w-5 h-5 me-2" />
                       {t('gallery.expires')} {formatExpiry(event.expires_at)}
                     </span>
                   )}

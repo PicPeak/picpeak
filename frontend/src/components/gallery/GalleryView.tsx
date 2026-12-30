@@ -2697,8 +2697,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           // Menu icon is shown when the event theme uses the sidebar
           // controls style. The button is icon-only — the redundant
           // "Menu" text label was dropped (#386). The wrapper aligns the
-          // icon to the very left of the header so the logo lines up
-          // with the leftmost gallery image.
+          // icon with the first gallery tile in either direction.
           showSidebar ? (
             <Button
               ref={sidebarToggleRef}
