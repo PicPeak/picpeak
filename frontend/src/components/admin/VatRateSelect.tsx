@@ -16,6 +16,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { vatCodesService, type VatCodeOption } from '../../services/vatCodes.service';
+import { formatRate } from '../../utils/money';
 
 const LEGACY = '__legacy__';
 const selectCls =
@@ -66,12 +67,12 @@ export const VatRateSelect: React.FC<Props> = ({ rate, code, onChange, label, di
       >
         {showLegacy && (
           <option value={LEGACY}>
-            {t('ledger.vat.legacyRate', '{{rate}}% (not configured)', { rate: Number(rate || 0).toFixed(1) })}
+            {t('ledger.vat.legacyRate', '{{rate}}% (not configured)', { rate: formatRate(rate) })}
           </option>
         )}
         {codes.map((c) => (
           <option key={c.id} value={String(c.id)}>
-            {c.name} ({Number(c.rate).toFixed(1)}%)
+            {c.name} ({formatRate(c.rate)}%)
           </option>
         ))}
       </select>

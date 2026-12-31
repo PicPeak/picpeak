@@ -44,7 +44,7 @@ import {
   AddOnBookButton,
   AddOnBookingState,
 } from '../../components/common/AddOnBookButton';
-import { formatMoneyMinor } from '../../utils/money';
+import { formatMoneyMinor, formatRate } from '../../utils/money';
 import {
   clearDocumentGrant,
   isVerificationRequired,
@@ -768,7 +768,7 @@ export const QuoteResponseView: React.FC<{ adapter: QuoteDocumentAdapter }> = ({
               <div className="flex gap-6">
                 <span className="text-muted-theme">
                   {t('quoteResponse.vat', 'VAT')} (
-                  {Number(quote.vatRate || 0).toFixed(1)}%):
+                  {formatRate(quote.vatRate)}%):
                 </span>
                 <span className="tabular-nums w-28 text-right">
                   {formatMoneyMinor(

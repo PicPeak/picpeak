@@ -30,6 +30,7 @@ import { taxReportService, type TaxReportParams } from '../../../services/taxRep
 import { ledgerService, type ExportFormat } from '../../../services/ledger.service';
 import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
+import { formatRate } from '../../../utils/money';
 import { toast } from 'react-toastify';
 import { SectionPageHeader } from '../../../components/admin/SectionPageHeader';
 
@@ -466,7 +467,7 @@ export const TaxReportPage: React.FC = () => {
                   {report.totalsByVatRate.map((b) => (
                     <div key={b.vatRate}>
                       <div className="text-xs text-muted">
-                        {Number(b.vatRate).toFixed(1)}%
+                        {formatRate(b.vatRate)}%
                       </div>
                       <div className="flex justify-between gap-3 tabular-nums">
                         <span className="text-body">{t('taxReport.col.net', 'Net')}</span>
@@ -643,7 +644,7 @@ export const TaxReportPage: React.FC = () => {
                       </td>
                       <td className="px-2 py-1.5 whitespace-nowrap">
                         {row.type === 'outgoing'
-                          ? <span className="tabular-nums">{Number(row.vatRate).toFixed(1)}%</span>
+                          ? <span className="tabular-nums">{formatRate(row.vatRate)}%</span>
                           : <span className="text-xs text-muted">{row.taxTreatment}</span>}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">

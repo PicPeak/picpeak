@@ -45,7 +45,7 @@ import { Plus, X, ArrowUp, ArrowDown, ChevronDown, ChevronRight, CornerDownRight
 import { Button, useConfirm } from '../common';
 import { DecimalInput } from '../common/DecimalInput';
 import { AddOnBookButton, AddOnBookingState } from '../common/AddOnBookButton';
-import { formatMoney, formatMoneyMinor } from '../../utils/money';
+import { formatMoney, formatMoneyMinor, formatRate } from '../../utils/money';
 import {
   countedLines, isUnselectedOptional, resolveDiscountAmounts,
   type BoundTo, type LineKind, type LineUnit, type PriceMode, type PromotionSnapshot, type RateSource,
@@ -1179,7 +1179,7 @@ export const LineItemsTable: React.FC<Props> = ({
 
       <div className="flex flex-col items-end gap-1 text-sm pt-2 border-t border-line">
         <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.subtotal', 'Subtotal')}:</span><span className="tabular-nums w-28 text-right">{formatMoney(subtotal, currency)}</span></div>
-        <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.vat', 'VAT')} ({(vatRate * 100).toFixed(1)}%):</span><span className="tabular-nums w-28 text-right">{formatMoney(vatAmount, currency)}</span></div>
+        <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.vat', 'VAT')} ({formatRate(vatRate * 100)}%):</span><span className="tabular-nums w-28 text-right">{formatMoney(vatAmount, currency)}</span></div>
         {!!shippingAmount && (
           <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.shipping', 'Shipping')}:</span><span className="tabular-nums w-28 text-right">{formatMoney(shippingAmount, currency)}</span></div>
         )}

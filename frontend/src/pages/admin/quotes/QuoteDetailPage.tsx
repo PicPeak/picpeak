@@ -21,7 +21,7 @@ import { QuoteAddOnsCard } from './QuoteAddOnsCard';
 import { QuoteVersionsCard } from './QuoteVersionsCard';
 import { quotesService } from '../../../services/quotes.service';
 import { quoteCatalogService } from '../../../services/quoteCatalog.service';
-import { formatMoneyMinor } from '../../../utils/money';
+import { formatMoneyMinor, formatRate } from '../../../utils/money';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
 import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
 import { toast } from 'react-toastify';
@@ -453,7 +453,7 @@ export const QuoteDetailPage: React.FC = () => {
               <div className="flex flex-col items-end gap-1 mt-4 text-sm">
                 <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.subtotal', 'Subtotal')}:</span>
                   <span className="tabular-nums w-28 text-right">{formatMoneyMinor(Number(q.netAmountMinor || 0), q.currency)}</span></div>
-                <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.vat', 'VAT')} ({Number(q.vatRate || 0).toFixed(1)}%):</span>
+                <div className="flex gap-6"><span className="text-soft">{t('crm.lineItems.vat', 'VAT')} ({formatRate(q.vatRate)}%):</span>
                   <span className="tabular-nums w-28 text-right">{formatMoneyMinor(Number(q.vatAmountMinor || 0), q.currency)}</span></div>
                 <div className="flex gap-6 font-semibold text-base"><span>{t('crm.lineItems.total', 'Total')}:</span>
                   <span className="tabular-nums w-28 text-right">{formatMoneyMinor(Number(q.totalAmountMinor || 0), q.currency)}</span></div>

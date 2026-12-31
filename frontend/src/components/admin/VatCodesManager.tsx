@@ -24,6 +24,7 @@ import {
 } from '../../services/ledger.service';
 import { useMutationWithToast } from '../../hooks';
 import { useSaveDraft } from '../../hooks/useSaveDraft';
+import { formatRate } from '../../utils/money';
 import { useSaveCard, type SaveCardHandle, type SaveCardProps } from './saveCard';
 
 const labelCls = 'block text-xs font-medium text-body mb-1';
@@ -211,7 +212,7 @@ export const VatCodesManager = forwardRef<SaveCardHandle, SaveCardProps>(({ onSt
               <TableRow key={v.id} className={v.active ? '' : 'opacity-50'}>
                 <TableCell className="font-medium text-heading">{v.code}</TableCell>
                 <TableCell>{v.name}</TableCell>
-                <TableCell align="right">{Number(v.rate).toFixed(1)}</TableCell>
+                <TableCell align="right">{formatRate(v.rate)}</TableCell>
                 <TableCell className="text-muted">{t(`ledger.vatDirection.${v.direction}`, v.direction)}</TableCell>
                 <TableCell>
                   <div className="flex items-center justify-end gap-1">

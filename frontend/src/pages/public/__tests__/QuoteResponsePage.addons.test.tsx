@@ -107,6 +107,13 @@ beforeEach(() => {
   respond.mockResolvedValue({ status: 'accepted', lockedAt: '2026-09-01T10:15:00Z' });
 });
 
+it('shows the exact tax rate of the quote', async () => {
+  get.mockResolvedValue({ quote: { ...quote, vatRate: 7.25, vatAmountMinor: 8700, totalAmountMinor: 128700 } });
+  renderPage();
+
+  expect(await screen.findByText(/7\.25%/)).toBeInTheDocument();
+});
+
 it('books and removes add-ons, recalculates, and accepts with the total shown and the message', async () => {
   const user = userEvent.setup();
   renderPage();
