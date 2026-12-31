@@ -3,6 +3,7 @@ import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import { syncLanguageScope } from './i18n/config';
 import { analyticsService, AnalyticsRouteTracker } from './services/analytics.service';
 
 import { GalleryAuthProvider, MaintenanceProvider } from './contexts';
@@ -650,6 +651,8 @@ const router = createBrowserRouter(
     </Route>
   )
 );
+
+router.subscribe(({ location }) => syncLanguageScope(location.pathname));
 
 function App() {
   // Track dark mode for toast theming

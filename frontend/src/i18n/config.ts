@@ -11,8 +11,21 @@ const resources = Object.fromEntries(
   })
 );
 
+// Keep the existing browser preference for the admin UI. A gallery default
+// or portal profile can change the active language without changing that choice.
+const isAdminPath = (path: string) => /^\/(admin|setup)(?:\/|$)/i.test(path);
+const detectionOptions = (admin: boolean) => ({
+  order: ['localStorage', 'cookie', 'navigator', 'htmlTag'],
+  caches: ['localStorage', 'cookie'],
+  lookupLocalStorage: admin ? 'i18nextLng' : 'picpeakGuestLng',
+  lookupCookie: admin ? 'i18next' : 'picpeakGuestLng',
+});
+
+let adminScope = isAdminPath(window.location.pathname);
+const detector = new LanguageDetector();
+
 i18n
-  .use(LanguageDetector)
+  .use(detector)
   .use(initReactI18next)
   .init({
     fallbackLng: 'en',
@@ -35,11 +48,18 @@ i18n
     // Use v4 format for pluralization (_one/_other instead of _plural suffix)
     compatibilityJSON: 'v4',
 
-    detection: {
-      order: ['localStorage', 'cookie', 'navigator', 'htmlTag'],
-      caches: ['localStorage', 'cookie'],
-    },
+    detection: detectionOptions(adminScope),
   });
+
+// A client-side navigation reuses the same i18next instance. Re-detect
+// before the next route renders, including browser Back and Forward.
+export function syncLanguageScope(pathname: string) {
+  const admin = isAdminPath(pathname);
+  if (admin === adminScope) return;
+  adminScope = admin;
+  detector.init(i18n.services, detectionOptions(admin));
+  void i18n.changeLanguage();
+}
 
 // Keep the document language in sync for screen readers and crawlers.
 const syncHtmlLang = (lng: string | undefined) => {
