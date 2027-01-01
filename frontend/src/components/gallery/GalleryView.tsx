@@ -73,6 +73,7 @@ import { CountdownTimer } from './CountdownTimer';
 import { GalleryLayout } from './GalleryLayout';
 import { GallerySecondaryTextProvider, useGalleryText } from '../../hooks/useGalleryText';
 import { galleryTextLanguages, resolveCategories } from '../../utils/galleryText';
+import { useGalleryLanguage } from '../../hooks/useGalleryLanguage';
 import { LanguageSelector } from '../common/LanguageSelector';
 import { GallerySidebar } from './GallerySidebar';
 import { GalleryClientAccessDialog } from './GalleryClientAccessDialog';
@@ -355,10 +356,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     [eventTitle.secondary, welcomeText.secondary],
   );
   const textLanguages = galleryTextLanguages(galleryText.config, galleryData?.event, galleryData?.categories);
+  const { data: settingsData } = usePublicSettings();
+  const chooseLanguage = useGalleryLanguage(slug, galleryText.config, textLanguages, settingsData?.default_language);
   // A small switcher, only when the gallery has texts in more than one
   // language; it changes the UI language, and with it the gallery texts.
   const languageSwitcher = textLanguages.length > 1
-    ? <LanguageSelector variant="gallery" languages={textLanguages} />
+    ? <LanguageSelector variant="gallery" languages={textLanguages} onLanguageChange={chooseLanguage} />
     : null;
   const handleFeedbackChange = useFeedbackChange(slug, refetch, { patchRows: !isClient });
   const { isSelectionMode, setIsSelectionMode, selectedPhotos, setSelectedPhotos } = useGallerySelection(data?.photos);
@@ -484,8 +487,6 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
-
-  const { data: settingsData } = usePublicSettings();
 
   // Photo sales: priced galleries get the PicPeak cart
   // and buy buttons; non-priced galleries never load any of it.

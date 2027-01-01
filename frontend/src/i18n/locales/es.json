@@ -1492,7 +1492,7 @@
       "accountEmailInvalid": "Introduce una dirección de correo válida",
       "accountSaveSuccess": "Detalles de la cuenta actualizados",
       "adminLanguage": "Tu idioma de administración",
-      "adminLanguageHelp": "Se aplica al área de administración, solo para ti en este dispositivo. Surte efecto de inmediato — no hace falta guardar.",
+      "adminLanguageHelp": "Se guarda automáticamente para tu cuenta de administrador en todos tus dispositivos.",
       "customerLanguage": "Idioma de la galería y los invitados",
       "accountCreditName": "Crédito fotográfico",
       "accountCreditNameHelp": "Se muestra en las fotos que subes cuando el archivo no tiene nombre de fotógrafo en sus metadatos. Déjalo vacío para no mostrar crédito.",

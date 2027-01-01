@@ -88,7 +88,7 @@ const isDrawerLayout = () => typeof window.matchMedia === 'function' && window.m
 export const CustomerLayout: React.FC = () => {
   const { t } = useTranslation();
   const location = useLocation();
-  const { customer, features, branding, isAuthenticated, isLoading, logout, setSession } = useCustomerAuth();
+  const { customer, features, branding, isAuthenticated, isLoading, logout, setSession, saveLanguage } = useCustomerAuth();
   const navigate = useNavigate();
   const companies = customer?.companies ?? [];
 
@@ -268,7 +268,13 @@ export const CustomerLayout: React.FC = () => {
             })}
           </nav>
 
-          <LanguageSelector variant="gallery" className="px-3 [&>div]:bottom-full [&>div]:mb-2" />
+          <LanguageSelector
+            variant="gallery"
+            className="px-3 [&>div]:bottom-full [&>div]:mb-2"
+            onLanguageChange={language => {
+              void saveLanguage(language).catch(() => toast.error(t('toast.saveError')));
+            }}
+          />
           {/* Footer (logout + greeting on a single line, mirrors admin) */}
           <div className="border-t border-border-token px-4 py-3 flex items-center justify-between gap-2">
             <div className="min-w-0">

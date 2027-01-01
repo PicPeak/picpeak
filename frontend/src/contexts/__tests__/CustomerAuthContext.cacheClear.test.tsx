@@ -58,12 +58,14 @@ vi.mock('../../i18n/config', () => ({
   default: { language: 'en', changeLanguage: vi.fn(() => Promise.resolve()) },
 }));
 
+const updateProfile = vi.hoisted(() => vi.fn());
 const sessionSpy = vi.fn();
 const dashboardSpy = vi.fn();
 const agreementsSpy = vi.fn();
 
 vi.mock('../../services/customer.service', () => ({
   customerService: {
+    updateProfile,
     session: (...a: unknown[]) => sessionSpy(...a),
     logout: vi.fn(async () => undefined),
     getDashboard: (...a: unknown[]) => dashboardSpy(...a),
@@ -280,5 +282,23 @@ describe('customer portal query cache clears on session loss (#1594)', () => {
     expect(removeQueriesSpy).toHaveBeenCalled();
     expect(await screen.findByText('Beta Shoot')).toBeInTheDocument();
     expect(screen.queryByText('Alpha Wedding')).not.toBeInTheDocument();
+  });
+});
+
+it('changes only the signed-in contact language and updates the cached session', async () => {
+  const contact = { ...customerA, contactId: 42 };
+  sessionSpy.mockResolvedValue({ customer: contact, features, branding });
+  updateProfile.mockResolvedValue({ preferredLanguage: 'ar' });
+  function Picker() {
+    const { customer, saveLanguage } = useCustomerAuth();
+    return <button onClick={() => saveLanguage('ar')}>{customer?.preferredLanguage}</button>;
+  }
+  renderApp(new QueryClient(), <Picker />);
+  const button = await screen.findByRole('button', { name: 'en' });
+  await act(async () => button.click());
+  expect(updateProfile).toHaveBeenCalledWith({ preferredLanguage: 'ar' });
+  expect(button.textContent).toBe('ar');
+  expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toMatchObject({
+    contactId: 42, preferredLanguage: 'ar',
   });
 });

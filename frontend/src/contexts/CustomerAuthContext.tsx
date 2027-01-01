@@ -109,6 +109,7 @@ interface CustomerAuthContextType {
    * re-mount, e.g. after navigating to a gallery and back).
    */
   setSession: (s: { customer: CustomerProfile; features: CustomerFeatureFlags; branding: CustomerBrandingFlags }) => void;
+  saveLanguage: (language: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -143,6 +144,9 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
   // Tracks the last-rendered customer id outside React state so refreshSession
   // (a stable useCallback, not recreated per render) can always compare
   // against the *current* identity rather than a stale closure over `customer`.
+  const savingLanguage = React.useRef(false);
+  const languageRevision = React.useRef(0);
+  const invalidateRefresh = React.useCallback(() => { languageRevision.current++; }, []);
   const customerIdRef = React.useRef<string | null>(null);
 
   /**
@@ -165,6 +169,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
     //              caused mysterious "customer keeps getting kicked
     //              out" reports during unrelated admin saves and on
     //              brief connection drops.
+    const revision = languageRevision.current;
     let response: Awaited<ReturnType<typeof customerService.session>>;
     try {
       response = await customerService.session();
@@ -176,6 +181,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       console.warn('[CustomerAuth] session refresh failed transiently, keeping current state', err);
       return;
     }
+    if (revision !== languageRevision.current) return;
     if (response?.customer) {
       // customer_token is a single domain-wide cookie (see
       // customer.service.ts), so a second tab can log out customer A and
@@ -206,6 +212,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       // this customer would otherwise sit in the QueryClient and flash on
       // screen the moment the next customer logs in on the same device.
       customerIdRef.current = null;
+      void i18n.changeLanguage();
       setCustomerState(null);
       sessionStorage.removeItem(STORAGE_KEY);
       sessionStorage.removeItem(FEATURES_KEY);
@@ -263,11 +270,14 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
 
     return () => {
       cancelled = true;
+      invalidateRefresh();
+      customerIdRef.current = null;
+      void i18n.changeLanguage();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
     };
-  }, [refreshSession]);
+  }, [refreshSession, invalidateRefresh]);
 
   // Same identity check as refreshSession's success branch: a direct A→B
   // switch through setSession/setCustomer (a login without an intervening
@@ -295,6 +305,20 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
     sessionStorage.setItem(FEATURES_KEY, JSON.stringify(s.features));
     sessionStorage.setItem(BRANDING_KEY, JSON.stringify(s.branding));
     applyCustomerLocale(s.customer.preferredLanguage);
+  };
+
+  const saveLanguage = async (preferredLanguage: string) => {
+    if (!customer || savingLanguage.current) return;
+    savingLanguage.current = true;
+    try {
+      const profile = await customerService.updateProfile({ preferredLanguage });
+      if (customerIdRef.current !== customerSessionKey(customer)) return;
+      // Ignore a session refresh started before the profile write completed.
+      invalidateRefresh();
+      setCustomer({ ...customer, preferredLanguage: profile.preferredLanguage });
+    } finally {
+      savingLanguage.current = false;
+    }
   };
 
   const logout = async () => {
@@ -325,6 +349,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
         error,
         setCustomer,
         setSession,
+        saveLanguage,
         logout,
       }}
     >

@@ -353,6 +353,18 @@ describe('customer contacts', () => {
   });
 
   describe('profile', () => {
+    it('restores separate languages for the holder and a contact after fresh logins', async () => {
+      await makeContact('mia@example.test', MARKETING);
+      const holder = await login(HOLDER_EMAIL);
+      const contact = await login('mia@example.test');
+      await holder.agent.put('/api/customer/profile').send({ preferredLanguage: 'en' }).expect(200);
+      await contact.agent.put('/api/customer/profile').send({ preferredLanguage: 'ar' }).expect(200);
+      expect((await login(HOLDER_EMAIL)).res.body.customer.preferredLanguage).toBe('en');
+      const { agent } = await login('mia@example.test');
+      const session = await agent.get('/api/customer/auth/session').expect(200);
+      expect(session.body.customer.preferredLanguage).toBe('ar');
+    });
+
     it('a contact edits their own person, never the holder\'s', async () => {
       const contact = await makeContact('mia@example.test', MARKETING);
       const { agent } = await login('mia@example.test');

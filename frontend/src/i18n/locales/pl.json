@@ -3631,7 +3631,7 @@
       "timeFormat12h": "12-godzinny (2:30 PM)",
       "timeFormatHelp": "Określa wyświetlanie godzin w panelu administratora, na stronach dla klientów i w plikach PDF. Zapis pozostaje 24-godzinny (HH:mm); zmienia się tylko wyświetlanie.",
       "adminLanguage": "Twój język panelu",
-      "adminLanguageHelp": "Dotyczy panelu administratora, tylko dla Ciebie na tym urządzeniu. Działa od razu — nie trzeba zapisywać.",
+      "adminLanguageHelp": "Język jest zapisywany automatycznie na Twoim koncie administratora na wszystkich urządzeniach.",
       "customerLanguage": "Język galerii i gości",
       "accountCreditName": "Podpis autora zdjęć",
       "accountCreditNameHelp": "Podpisywane na przesłanych przez Ciebie zdjęciach, gdy plik nie ma nazwiska fotografa w metadanych. Pozostaw puste, aby nie podpisywać.",

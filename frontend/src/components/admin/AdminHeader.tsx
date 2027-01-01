@@ -12,6 +12,7 @@ const NOTIFICATION_ICONS: Record<string, React.ComponentType<{ className?: strin
   CheckCircle, Database, FileText, Folder, Globe, Key, LogOut, Mail, Settings,
   Tag, ToggleRight, Trash2, User, UserCog, Webhook,
 };
+import { useAdminLanguage } from '../../contexts/AdminLanguage';
 import { useTranslation } from 'react-i18next';
 import { DashboardHomeLink } from './DashboardHomeLink';
 import { useLeaveGuard } from '../../contexts/UnsavedChangesContext';
@@ -48,6 +49,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onMenuClick, onOpenSea
   const { confirmLeave, unguarded } = useLeaveGuard();
   const { user, logout } = useAdminAuth();
   const { isDark, toggle: toggleDarkMode, forcedMode } = useAdminDarkMode();
+  const chooseLanguage = useAdminLanguage();
   const { t, i18n } = useTranslation();
   const { format, formatDistanceToNow } = useLocalizedDate();
   const userMenuModal = useModal();
@@ -169,7 +171,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onMenuClick, onOpenSea
     userMenuLangSectionModal.close();
   };
   const handleUserMenuLangSelect = (languageCode: string) => {
-    i18n.changeLanguage(languageCode);
+    chooseLanguage(languageCode);
     closeUserMenu();
   };
 

@@ -2964,7 +2964,7 @@
       "timeFormat12h": "12-urna (2:30 PM)",
       "timeFormatHelp": "Določa prikaz časa v skrbniških pogledih, straneh za stranke in PDF-jih. Shranjevanje ostane 24-urno (HH:mm); spremeni se samo prikaz.",
       "adminLanguage": "Vaš jezik skrbniškega dela",
-      "adminLanguageHelp": "Velja za skrbniški del, samo za vas na tej napravi. Učinkuje takoj — shranjevanje ni potrebno.",
+      "adminLanguageHelp": "Samodejno se shrani za vaš skrbniški račun v vseh napravah.",
       "customerLanguage": "Jezik galerije in gostov",
       "accountCreditName": "Avtor fotografije",
       "accountCreditNameHelp": "Navedeno pri fotografijah, ki jih naložite, če datoteka v metapodatkih nima imena fotografa. Pustite prazno, če ne želite navedbe.",

@@ -12,6 +12,8 @@ const userManagementService = require('../services/userManagementService');
 const { IDENTITY_PRESERVING_NORMALIZE_EMAIL } = require('../utils/emailNormalization');
 const { toIso } = require('../utils/dateNormalize');
 const { parseBoolean } = require('../utils/dbCompat');
+const { db } = require('../database/db');
+const { TEXT_LANGUAGES } = require('../services/contentTranslations');
 const router = express.Router();
 
 /**
@@ -68,6 +70,21 @@ function transformInvitation(invitation) {
     invitedBy: invitation.invited_by
   };
 }
+
+// Personal UI preference. Never accept a target user ID or require users.edit.
+router.get('/me/language', adminAuth, handleAsync(async (req, res) => {
+  const user = await db('admin_users').where({ id: req.admin.id }).first('preferred_language');
+  res.json({ language: user.preferred_language });
+}));
+
+router.put('/me/language', adminAuth, [
+  body('language').isString().isIn(TEXT_LANGUAGES),
+], handleAsync(async (req, res) => {
+  validateRequest(req);
+  const { language } = req.body;
+  await db('admin_users').where({ id: req.admin.id }).update({ preferred_language: language });
+  res.json({ language });
+}));
 
 /**
  * GET /me/permissions

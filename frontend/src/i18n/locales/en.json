@@ -3512,7 +3512,7 @@
       "timeFormat12h": "12-hour (2:30 PM)",
       "timeFormatHelp": "Controls how times render across admin views, customer-facing pages, and PDFs. Storage stays 24-hour (HH:mm); only the display switches.",
       "adminLanguage": "Your admin language",
-      "adminLanguageHelp": "Applies to the admin area, for you on this device only. It takes effect immediately — no need to save.",
+      "adminLanguageHelp": "Saved automatically for your admin account across devices.",
       "customerLanguage": "Gallery & guest language",
       "accountCreditName": "Photo credit",
       "accountCreditNameHelp": "Credited on photos you upload when the file has no photographer name in its metadata. Leave empty for no credit.",

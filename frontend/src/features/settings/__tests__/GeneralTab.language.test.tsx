@@ -2,7 +2,7 @@
  * Language moved out of the admin header.
  *
  * Two languages now sit in Settings → General and they have different scopes:
- * the admin's own UI language is a per-admin browser preference that applies
+ * the admin's own UI language is a per-account preference that applies
  * immediately, and the gallery/guest default is an instance setting saved with
  * the rest of the tab. Wiring the first one into the form state would put a
  * personal preference behind an instance-wide Save button — and let Discard
@@ -10,11 +10,13 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
+import { AdminLanguage } from '../../../contexts/AdminLanguage';
+import { api } from '../../../config/api';
 import { GeneralTab } from '../tabs/GeneralTab';
 import type { GeneralSettings } from '../hooks/useSettingsState';
 
@@ -45,24 +47,26 @@ const base: GeneralSettings = {
   time_format: '24h',
 };
 
-function renderTab() {
+function renderTab(userId?: number) {
   const setGeneralSettings = vi.fn();
   render(
-    <GeneralTab
-      generalSettings={base}
-      setGeneralSettings={setGeneralSettings as never}
-      saveGeneralMutation={{ mutate: vi.fn(), isPending: false }}
-      isDirty={false}
-      onDiscard={() => {}}
-      accountDirty={false}
-      onDiscardAccount={() => {}}
-      accountForm={{ username: 'a', email: 'a@b.c' }}
-      accountErrors={{}}
-      handleAccountChange={() => () => {}}
-      handleAccountSubmit={() => {}}
-      updateAdminProfileMutation={{ isPending: false }}
-      adminProfileLoading={false}
-    />,
+    <AdminLanguage userId={userId}>
+      <GeneralTab
+        generalSettings={base}
+        setGeneralSettings={setGeneralSettings as never}
+        saveGeneralMutation={{ mutate: vi.fn(), isPending: false }}
+        isDirty={false}
+        onDiscard={() => {}}
+        accountDirty={false}
+        onDiscardAccount={() => {}}
+        accountForm={{ username: 'a', email: 'a@b.c' }}
+        accountErrors={{}}
+        handleAccountChange={() => () => {}}
+        handleAccountSubmit={() => {}}
+        updateAdminProfileMutation={{ isPending: false }}
+        adminProfileLoading={false}
+      />
+    </AdminLanguage>,
   );
   return { setGeneralSettings };
 }
@@ -70,14 +74,17 @@ function renderTab() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('GeneralTab — the two language scopes', () => {
-  it('applies the admin language immediately and keeps it out of the save payload', () => {
+  it('applies the admin language immediately and keeps it out of the save payload', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { language: 'en' } });
+    const put = vi.spyOn(api, 'put').mockResolvedValue({});
     const changeLanguage = vi.spyOn(i18n, 'changeLanguage').mockResolvedValue(undefined as never);
-    const { setGeneralSettings } = renderTab();
+    const { setGeneralSettings } = renderTab(1);
 
     const adminSelect = screen.getByLabelText(/your admin language/i);
     fireEvent.change(adminSelect, { target: { value: 'de' } });
 
-    expect(changeLanguage).toHaveBeenCalledWith('de');
+    expect(put).toHaveBeenCalledWith('/admin/users/me/language', { language: 'de' });
+    await waitFor(() => expect(changeLanguage).toHaveBeenCalledWith('de'));
     // The instance settings must be untouched — this is a personal preference.
     expect(setGeneralSettings).not.toHaveBeenCalled();
   });

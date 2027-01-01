@@ -1,6 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import LanguageDetector from 'i18next-browser-languagedetector';
+import { browserDetector as detector } from './browserDetector';
 
 const localeFiles = import.meta.glob<Record<string, string>>('./locales/*.json', { eager: true, import: 'default' });
 
@@ -16,13 +16,12 @@ const resources = Object.fromEntries(
 const isAdminPath = (path: string) => /^\/(admin|setup)(?:\/|$)/i.test(path);
 const detectionOptions = (admin: boolean) => ({
   order: ['localStorage', 'cookie', 'navigator', 'htmlTag'],
-  caches: ['localStorage', 'cookie'],
+  caches: [],
   lookupLocalStorage: admin ? 'i18nextLng' : 'picpeakGuestLng',
   lookupCookie: admin ? 'i18next' : 'picpeakGuestLng',
 });
 
 let adminScope = isAdminPath(window.location.pathname);
-const detector = new LanguageDetector();
 
 i18n
   .use(detector)

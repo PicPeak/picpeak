@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { api } from '../config/api';
 import { noteRestoreSignOut } from '../utils/restoreRelogin';
 import { authService } from '../services';
+import { AdminLanguage } from './AdminLanguage';
 import type { AdminUser } from '../types';
 
 interface AdminAuthContextType {
@@ -125,7 +126,7 @@ export const AdminAuthProvider: React.FC<AdminAuthProviderProps> = ({ children }
         updateUserProfile,
       }}
     >
-      {children}
+      <AdminLanguage userId={isAuthenticated ? user?.id : undefined}>{children}</AdminLanguage>
     </AdminAuthContext.Provider>
   );
 };

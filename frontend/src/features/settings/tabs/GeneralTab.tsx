@@ -1,6 +1,7 @@
 import React from 'react';
 import { Camera, Globe, Mail, User } from 'lucide-react';
 import { Card, Input, Loading } from '../../../components/common';
+import { useAdminLanguage } from '../../../contexts/AdminLanguage';
 import { useTranslation } from 'react-i18next';
 import { SettingsSaveBar } from '../../../components/admin/SettingsSaveBar';
 import type { GeneralSettings } from '../hooks/useSettingsState';
@@ -44,6 +45,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
   updateAdminProfileMutation,
   adminProfileLoading,
 }) => {
+  const chooseLanguage = useAdminLanguage();
   const { t, i18n } = useTranslation();
 
   // The public address reaches the CORS allowlist and the
@@ -449,15 +451,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
         <h2 className="text-lg font-semibold text-heading mb-4">{t('settings.general.language')}</h2>
 
         <div className="space-y-4">
-          {/* Two languages, two scopes, and the order matters: the one the
-              admin is reading right now comes first.
-
-              This one is a per-admin browser preference, not an instance
-              setting — it is the same i18next value the header selector used
-              to write, so it applies the moment it changes and is deliberately
-              NOT part of `generalSettings`. Wiring it into the form state
-              would put a personal preference behind an instance-wide Save
-              button and let Discard revert the language mid-edit. */}
+          {/* Saved separately for this account, outside the instance settings form. */}
           <div>
             <label htmlFor="admin-language" className="block text-sm font-medium text-body mb-2">
               {t('settings.general.adminLanguage', 'Your admin language')}
@@ -465,7 +459,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
             <select
               id="admin-language"
               value={i18n.resolvedLanguage || i18n.language}
-              onChange={(e) => { void i18n.changeLanguage(e.target.value); }}
+              onChange={(e) => { void chooseLanguage(e.target.value); }}
               className="w-full px-3 py-2 border border-line-strong rounded-lg bg-panel text-heading focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
             >
               {SUPPORTED_LANGUAGES.map(lang => (
@@ -473,7 +467,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               ))}
             </select>
             <p className="text-xs text-muted mt-1">
-              {t('settings.general.adminLanguageHelp', 'Applies to the admin area, for you on this device only. It takes effect immediately — no need to save.')}
+              {t('settings.general.adminLanguageHelp', 'Saved automatically for your admin account across devices.')}
             </p>
           </div>
 

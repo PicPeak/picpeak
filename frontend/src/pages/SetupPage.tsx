@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 
+import { LanguageSelector } from '../components/common/LanguageSelector';
 import { Button, Input, Card, Loading } from '../components/common';
 import { useAdminAuth } from '../contexts';
 import { setupService } from '../services/setup.service';
@@ -345,6 +346,7 @@ export const SetupPage: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-canvas">
       <div className="w-full max-w-md">
+        <div className="flex justify-end mb-3"><LanguageSelector /></div>
         <div className="text-center mb-8">
           {/* On a fresh instance there are no branding settings yet, so use the
               bundled PicPeak logo — the same default the login page falls back
@@ -413,7 +415,7 @@ export const SetupPage: React.FC = () => {
                 <div className="mt-4 rounded-lg border border-line bg-subtle p-3">
                   <p className="text-xs font-medium text-soft">{t('setup.tokenCommandLabel')}</p>
                   <div className="mt-2 flex items-center gap-2">
-                    <code className="flex-1 overflow-x-auto whitespace-nowrap rounded bg-neutral-900 px-3 py-2 font-mono text-xs text-neutral-100">
+                    <code dir="ltr" className="min-w-0 flex-1 whitespace-pre-wrap break-words text-left rounded bg-neutral-900 px-3 py-2 font-mono text-xs text-neutral-100">
                       {recoveryCommand}
                     </code>
                     <button
