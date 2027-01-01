@@ -24,7 +24,9 @@ function Actions({ parts = false }: { parts?: boolean }) {
   const [result, setResult] = useState('selected');
   const selected = async () => {
     const ids = parts ? Array.from({ length: 503 }, (_, i) => i + 1) : [1, 2];
-    const done = await downloads[parts ? 'downloadPhotosInParts' : 'downloadSelectedPhotos']('party', ids);
+    const done = parts
+      ? await downloads.downloadPhotosInParts('party', ids)
+      : await downloads.downloadSelectedPhotos('party', ids, { deviceChoices: true });
     setResult(done ? 'handed off' : 'selected');
   };
   return <>

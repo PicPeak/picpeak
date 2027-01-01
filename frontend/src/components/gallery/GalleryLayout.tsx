@@ -121,14 +121,15 @@ const HeaderDownloadButton: React.FC<{
   onClick: () => void;
   isDownloading?: boolean;
   label: string;
+  hint: string;
   count?: number;
-}> = ({ onClick, isDownloading = false, label, count = 0 }) => (
+}> = ({ onClick, isDownloading = false, label, hint, count = 0 }) => (
   <button
     type="button"
     onClick={onClick}
     disabled={isDownloading}
     aria-label={label}
-    title={label}
+    title={count > 0 ? label : hint}
     data-tour="download-all"
     className="gallery-btn gallery-btn-download inline-flex items-center gap-2 px-3 sm:px-4 h-9 rounded-lg text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
     style={{
@@ -166,6 +167,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
   children,
 }) => {
   const { t } = useTranslation();
+  const singlePhotoHint = t('gallery.downloadSingleHint', 'To download a single photo, open it and tap its download button.');
   const headerDownloadLabel = headerDownloadCount > 0
     ? t('gallery.downloadSelected', { count: headerDownloadCount })
     : t('gallery.download', 'Download');
@@ -505,6 +507,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
                     label={headerDownloadLabel}
+                    hint={singlePhotoHint}
                     count={headerDownloadCount}
                   />
                 )}
@@ -566,6 +569,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
                     label={headerDownloadLabel}
+                    hint={singlePhotoHint}
                     count={headerDownloadCount}
                   />
                 )}
@@ -618,6 +622,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
                     label={headerDownloadLabel}
+                    hint={singlePhotoHint}
                     count={headerDownloadCount}
                   />
                 )}
@@ -700,6 +705,7 @@ export const GalleryLayout: React.FC<GalleryLayoutProps> = ({
                     onClick={onHeaderDownload}
                     isDownloading={isDownloading}
                     label={headerDownloadLabel}
+                    hint={singlePhotoHint}
                     count={headerDownloadCount}
                   />
                 )}

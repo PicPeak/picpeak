@@ -1,3 +1,4 @@
+import { mobileDownloadDevice } from '../../utils/selectionDownload';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { GallerySecondaryText, useGallerySecondaryText } from '../../hooks/useGalleryText';
 import { WelcomeMessageContent } from '../common/WelcomeMessageContent';
@@ -471,12 +472,12 @@ export const PhotoGridWithLayouts: React.FC<PhotoGridWithLayoutsProps> = ({
       return;
     }
 
-    toastify.info(t('gallery.downloading', { count: ids.length }));
+    if (!mobileDownloadDevice()) toastify.info(t('gallery.downloading', { count: ids.length }));
 
     // Over the server's per-download cap the selection stays too, to trim.
     let keepSelection = true;
     try {
-      if (!await archives.downloadSelectedPhotos(slug, ids)) return;
+      if (!await archives.downloadSelectedPhotos(slug, ids, { deviceChoices: true })) return;
       keepSelection = false;
       analyticsService.trackGalleryEvent('bulk_download', { gallery: slug, photo_count: ids.length });
     } catch (error) {

@@ -55,7 +55,7 @@ async function selectAllAndDownload() {
   render(<PhotoGridWithLayouts photos={photos} slug="g" />);
   fireEvent.click(screen.getByText('select all'));
   fireEvent.click(screen.getByText('download selected'));
-  await waitFor(() => expect(service.downloadSelectedPhotos).toHaveBeenCalledWith('g', [10, 11, 12]));
+  await waitFor(() => expect(service.downloadSelectedPhotos).toHaveBeenCalledWith('g', [10, 11, 12], { deviceChoices: true }));
 }
 
 describe('PhotoGridWithLayouts — selection over the download cap', () => {

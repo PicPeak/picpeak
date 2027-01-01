@@ -1,3 +1,4 @@
+import { mobileDownloadDevice } from '../../utils/selectionDownload';
 import { PrintSalesProvider, PrintShopEntry } from '../../features/print-sales/GalleryPrintShop';
 import { GalleryProductPanel } from '../../features/album-products/GalleryProductPanel';
 import { GalleryAlbumDraftPanel } from '../../features/album-drafts/GalleryAlbumDraftPanel';
@@ -1475,30 +1476,20 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
         photo_count: selectedPhotos.size
       });
 
-      // Download limit (issue 1560): one zip, which the server grants whole or
-      // not at all. Photo by photo, a refusal halfway through would already have
-      // charged the ones before it. A refusal keeps the selection to trim. A
-      // preview-only guest gets one zip too, which leaves out the videos they
-      // cannot take rather than failing on them one by one.
-      //
-      // The whole selection (issue 1972), as the picker branch above hands over:
-      // a search or filter applied after selecting hides photos, it does not
-      // unselect them.
-      //
-      // The gallery toolbar (every controls style but the sidebar) has always
-      // handed the selection over as one zip as well, and still does (issue
-      // 1733, E8); only the sidebar fetches photo by photo.
-      const asToolbarZip = theme.controlsStyle !== 'sidebar';
-      if (asToolbarZip || downloadQuota.limited || downloadQuota.previewOnly) {
-        if (asToolbarZip && !downloadQuota.limited && !downloadQuota.previewOnly) {
+      // Keep the whole selection across filters (issue 1972). Mobile uses
+      // the same device choices in the sidebar and toolbar. Desktop keeps
+      // its sidebar loop unless the server must enforce a quota or preview.
+      const mobile = mobileDownloadDevice();
+      const useSharedDownload = theme.controlsStyle !== 'sidebar' || !!mobile;
+      if (useSharedDownload || downloadQuota.limited || downloadQuota.previewOnly) {
+        if (!mobile && useSharedDownload && !downloadQuota.limited && !downloadQuota.previewOnly) {
           toast.info(t('gallery.downloading', { count: selectedPhotoList.length }));
         }
         try {
           const handedOff = await archives.downloadSelectedPhotos(
             slug,
             selectedPhotoList.map((p) => p.id),
-            undefined,
-            () => keepSelectedRunAlive(runId),
+            { deviceChoices: true, onProgress: () => keepSelectedRunAlive(runId) },
           );
           if (!handedOff) return;
         } catch (error) {
@@ -1506,7 +1497,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
           // a selection over the server's per-download cap, which the service
           // has already explained.
           if (isDownloadLimitError(error)) return;
-          if (!asToolbarZip) throw error;
+          if (!useSharedDownload) throw error;
           if (isSelectionTooLargeError(error)) return;
           toast.error(t('gallery.downloadError'));
           return;
@@ -1715,7 +1706,12 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
       <PhotoDownloadChoiceProvider {...downloadChoiceProps}>
         <FavoriteListsContext.Provider value={favoriteLists}>
           <GallerySecondaryTextProvider value={secondaryTexts}>
-            <ArchiveDownloadDialog available={downloadsAvailable} />
+            <ArchiveDownloadDialog
+              available={downloadsAvailable}
+              photos={downloadQuota.previewOnly
+                ? allDownloadablePhotos.filter(p => p.media_type !== 'video')
+                : allDownloadablePhotos}
+            />
             <FavoriteListsDialog />
             {children}
           </GallerySecondaryTextProvider>

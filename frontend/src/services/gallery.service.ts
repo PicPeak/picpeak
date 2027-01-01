@@ -1,3 +1,4 @@
+import { canTrySavingSelectionToDevice, isIOS, MAX_WEB_SHARE_BYTES } from '../utils/selectionDownload';
 import type { AxiosResponse } from 'axios';
 import { api } from '../config/api';
 import type {
@@ -57,37 +58,7 @@ function withAdminPreview(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}admin_preview=1`;
 }
 
-// iOS is the only platform whose system share sheet exposes a
-// first-party "Save Image" / "Save to Photos" action for files
-// shared via navigator.share(). On Android the share sheet only
-// lists installed apps that registered an image/* intent (WhatsApp,
-// Telegram, etc.) — there is no built-in save-to-gallery action,
-// so the share path produces a useless app-picker for users who
-// just wanted to save the photo (#554). UA-sniff is the only signal
-// available because feature detection (canShare) is true on both.
-//
-// The MacIntel + maxTouchPoints clause covers iPadOS 13+ which
-// identifies as Mac in navigator.userAgent but supports the same
-// share-to-Photos flow as iOS Safari.
-function isIOS(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  if (/iPad|iPhone|iPod/.test(ua)) return true;
-  return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
-}
-
-// Hard cap on the multi-file Web Share path (#557). iOS Safari's share
-// sheet starts to choke and silently fail beyond ~25–30 files in
-// practice; equally important, every File materialises as an in-memory
-// Blob before share() is invoked, so a 500-photo @ 10 MB selection
-// would buffer 5 GB on the device. Above this cap we fall through to
-// the existing server-side zip flow.
-const MAX_WEB_SHARE_FILES = 25;
-
-// And on their size (issue 2787): every file is held in memory before the
-// share sheet opens, and a phone's memory runs out well before 25 originals
-// of a modern camera. Above this the selection goes to the zip.
-export const MAX_WEB_SHARE_BYTES = 30 * 1024 * 1024;
+export { MAX_WEB_SHARE_BYTES } from '../utils/selectionDownload';
 
 /**
  * For the iOS share path of a selection: `onProgress` is called as photos
@@ -242,20 +213,21 @@ export const galleryService = {
   //
   // A gallery that asks for the guest's name before downloading (issue 2503)
   // opens the guest prompt first.
-  async savePhotoToDevice(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+  // True on handoff only. A dismissed sheet must leave a gallery selection intact.
+  async savePhotoToDevice(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<boolean> {
     return withDownloadIdentity(slug, () => withDownloadLimit(slug, () => this.savePhotoToDeviceUnchecked(slug, photoId, filename, onProgress, resolution, isVideo)));
   },
 
-  async savePhotoToDeviceUnchecked(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<void> {
+  async savePhotoToDeviceUnchecked(slug: string, photoId: number, filename: string, onProgress?: () => void, resolution?: string, isVideo = false): Promise<boolean> {
     if ((!isIOS() || isVideo) && !isGalleryLimited(slug)) {
       await preflightDirectDownload(slug, photoId, resolution);
       this.triggerDirectDownload(await withGuestTicket(slug, directDownloadUrl(slug, photoId, resolution)), filename);
-      return;
+      return true;
     }
     if (!isIOS()) {
       const direct = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
       this.triggerBrowserDownload(direct.blob, direct.serverFilename || filename);
-      return;
+      return true;
     }
 
     // The gallery this download started in (issue 2787, codex review): if
@@ -263,7 +235,7 @@ export const galleryService = {
     // or saved.
     const startedIn = shareGeneration();
     const fetched = await this.fetchPhotoBlob(slug, photoId, onProgress, resolution);
-    if (isStaleShare(startedIn)) return;
+    if (isStaleShare(startedIn)) return false;
     const resolvedFilename = fetched.serverFilename || filename;
 
     // canShare() returns false on browsers without Web Share file
@@ -281,24 +253,25 @@ export const galleryService = {
     if (canShareFile) {
       try {
         await navigator.share({ files: [file], title: resolvedFilename });
-        return;
+        return true;
       } catch (err) {
         // AbortError = user dismissed the share sheet. Don't fall back —
         // they made a choice. Any other failure (NotAllowedError,
         // DataError, etc.) is unexpected; surface a download instead so
         // the user still gets the file.
-        if ((err as DOMException)?.name === 'AbortError') return;
+        if ((err as DOMException)?.name === 'AbortError') return false;
         // The tap that started the download has expired by now (issue
         // 2787): ask for another one rather than handing over a file the
         // guest cannot save to Photos.
         if (isExpiredGesture(err)) {
           const choice = await requestShareTap([file], 'file', resolvedFilename, startedIn);
-          if (choice !== 'fallback') return;
+          if (choice !== 'fallback') return choice === 'shared';
         }
       }
     }
 
     this.triggerBrowserDownload(fetched.blob, resolvedFilename);
+    return true;
   },
 
   // Fetch the photo as a Blob + the server-suggested filename, falling
@@ -413,7 +386,7 @@ export const galleryService = {
   },
 
   async trySaveSelectedToDevice(slug: string, photoIds: number[], options: DeviceSaveOptions = {}): Promise<DeviceSaveResult> {
-    if (!isIOS() || isGalleryLimited(slug) || photoIds.length === 0 || photoIds.length > MAX_WEB_SHARE_FILES) return 'fallback';
+    if (!canTrySavingSelectionToDevice(slug, photoIds.length)) return 'fallback';
     // Asked here, not by the fetches below: a refused fetch only falls back.
     await ensureDownloadIdentity(slug);
     return this.trySaveMultipleToDevice(slug, photoIds, options);
@@ -482,7 +455,7 @@ export const galleryService = {
   // took longer than the gesture lasts), the guest is asked to tap once more
   // (requestShareTap); their choice decides between the sheet and the zip.
   //
-  // Callers must gate by isIOS() + count <= MAX_WEB_SHARE_FILES before
+  // Callers must check canTrySavingSelectionToDevice before
   // invoking this; the method does not re-check those conditions.
   async trySaveMultipleToDevice(
     slug: string,

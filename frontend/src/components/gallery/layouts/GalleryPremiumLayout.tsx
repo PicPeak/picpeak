@@ -1,3 +1,4 @@
+import { mobileDownloadDevice } from '../../../utils/selectionDownload';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { GallerySecondaryText } from '../../../hooks/useGalleryText';
 import { GalleryEmptyMessage, LikedOnlyEmptyMessage } from '../GalleryEmptyMessage';
@@ -498,26 +499,27 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
 
   const reactionsActive = feedbackEnabled && !!feedbackOptions?.allowReactions;
 
+  const reactionPhotoId = currentLightboxPhoto?.id;
   // Fetch the current photo's reaction tallies + my selection when the
   // lightbox lands on it. Optimistic updates below keep it fresh in place.
   useEffect(() => {
-    if (!currentLightboxPhoto || !reactionsActive) {
+    if (reactionPhotoId == null || !reactionsActive) {
       setReactionState(null);
       return undefined;
     }
     let alive = true;
-    feedbackService.getPhotoFeedback(slug, String(currentLightboxPhoto.id))
+    feedbackService.getPhotoFeedback(slug, String(reactionPhotoId))
       .then((d) => {
         if (!alive) return;
         setReactionState({
-          photoId: currentLightboxPhoto.id,
+          photoId: reactionPhotoId,
           mine: d.my_feedback.reaction || null,
           counts: d.reactions || {},
         });
       })
       .catch(() => { /* bar simply stays hidden for this photo */ });
     return () => { alive = false; };
-  }, [currentLightboxPhoto?.id, reactionsActive, slug]);
+  }, [reactionPhotoId, reactionsActive, slug]);
 
   const handleReactionChange = useCallback((next: string | null) => {
     setReactionState((prev) => {
@@ -743,10 +745,10 @@ export const GalleryPremiumLayout: React.FC<GalleryPremiumLayoutProps> = ({
       onPickResolution(ids);
       return;
     }
-    toast.info(t('gallery.downloading', { count: ids.length }));
+    if (!mobileDownloadDevice()) toast.info(t('gallery.downloading', { count: ids.length }));
 
     try {
-      if (!await archives.downloadSelectedPhotos(slug, ids)) return;
+      if (!await archives.downloadSelectedPhotos(slug, ids, { deviceChoices: true })) return;
       analyticsService.trackGalleryEvent('bulk_download', { gallery: slug, photo_count: ids.length });
     } catch (error) {
       if (!isDownloadLimitError(error)) toast.error(t('gallery.downloadError'));

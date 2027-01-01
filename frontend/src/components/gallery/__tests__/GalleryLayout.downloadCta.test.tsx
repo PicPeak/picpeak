@@ -77,7 +77,8 @@ describe('GalleryLayout header download CTA', () => {
     'renders the download CTA with headerStyle "%s"',
     (headerStyle) => {
       const { unmount } = renderLayout(headerStyle);
-      expect(screen.getAllByRole('button', { name: 'Download' }).length).toBeGreaterThan(0);
+      const button = screen.getByRole('button', { name: 'Download' });
+      expect(button).toHaveAttribute('title', 'To download a single photo, open it and tap its download button.');
       unmount();
     }
   );
@@ -89,6 +90,7 @@ describe('GalleryLayout header download CTA', () => {
       const buttons = screen.getAllByRole('button', { name: 'Download 7 photos' });
       expect(buttons.length).toBeGreaterThan(0);
       expect(buttons[0]).toHaveTextContent('7');
+      expect(buttons[0]).toHaveAttribute('title', 'Download 7 photos');
       unmount();
     }
   );
