@@ -302,3 +302,64 @@ it('changes only the signed-in contact language and updates the cached session',
     contactId: 42, preferredLanguage: 'ar',
   });
 });
+
+describe('overlapping language saves and session refreshes', () => {
+  const contact = { ...customerA, contactId: 42, rights: { company: 'act' } };
+  const restricted = { ...contact, rights: { company: 'none' } };
+
+  function Picker() {
+    const { customer, saveLanguage } = useCustomerAuth();
+    return <button onClick={() => saveLanguage('ar')}>
+      {customer?.email}:{customer?.preferredLanguage}:{customer?.rights?.company}
+    </button>;
+  }
+
+  async function start(next: CustomerProfile | typeof restricted | null) {
+    sessionStorage.clear();
+    sessionSpy.mockResolvedValue({ customer: contact, features, branding });
+    const qc = new QueryClient();
+    renderApp(qc, <Picker />);
+    const button = await screen.findByRole('button', { name: 'a@example.com:en:act' });
+    qc.setQueryData(['customer-dashboard'], 'private');
+    let finishSave!: () => void;
+    let finishRefresh!: () => void;
+    updateProfile.mockReturnValueOnce(new Promise(resolve => {
+      finishSave = () => resolve({ preferredLanguage: 'ar' });
+    }));
+    sessionSpy.mockReturnValueOnce(new Promise(resolve => {
+      finishRefresh = () => resolve(next ? { customer: next, features, branding } : null);
+    }));
+    await act(async () => {
+      button.click();
+      window.dispatchEvent(new Event('focus'));
+    });
+    return { qc, button, save: () => act(async () => finishSave()), refresh: () => act(async () => finishRefresh()) };
+  }
+
+  it.each([null, customerB, customerA])('still processes logout or identity switch to %j after saving', async next => {
+    const { qc, save, refresh } = await start(next);
+    await save();
+    await refresh();
+    expect(qc.getQueryData(['customer-dashboard'])).toBeUndefined();
+    expect(JSON.parse(sessionStorage.getItem('customer_profile') || 'null')).toEqual(next);
+    if (!next) expect(screen.getByText('login-page')).toBeInTheDocument();
+  });
+
+  it.each([null, customerB, customerA])('ignores a late save after logout or a switch to %j', async next => {
+    const { save, refresh } = await start(next);
+    await refresh();
+    await save();
+    expect(JSON.parse(sessionStorage.getItem('customer_profile') || 'null')).toEqual(next);
+    if (!next) expect(screen.getByText('login-page')).toBeInTheDocument();
+  });
+
+  it.each(['save', 'refresh'] as const)('keeps fresh rights and language when %s finishes first', async first => {
+    const pending = await start(restricted);
+    await pending[first]();
+    await pending[first === 'save' ? 'refresh' : 'save']();
+    expect(pending.button.textContent).toBe('a@example.com:ar:none');
+    expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toEqual({
+      ...restricted, preferredLanguage: 'ar',
+    });
+  });
+});
