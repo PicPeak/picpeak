@@ -905,7 +905,7 @@ describe('guided album order', () => {
     });
     const ready = async (name = 'full') => (await db('webhook_deliveries')
       .where({ event_type: 'album.ready_for_design', webhook_id: hooks[name] }).orderBy('id'))
-      .map((r) => JSON.parse(r.payload).data);
+      .map((r) => (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload).data);
 
     test('fires once when a guided album is released, not for its assignment or a repeated release', async () => {
       const gallery = await makeGallery();

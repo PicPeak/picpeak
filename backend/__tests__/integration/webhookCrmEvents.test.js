@@ -32,7 +32,7 @@ async function subscribe(events) {
 /** The payloads enqueued for `type`, for the full webhook and the PII-free one. */
 async function delivered(type, hooks) {
   const rows = await db('webhook_deliveries').where({ event_type: type }).orderBy('id');
-  const of = (id) => rows.filter((r) => r.webhook_id === id).map((r) => JSON.parse(r.payload));
+  const of = (id) => rows.filter((r) => r.webhook_id === id).map((r) => (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload));
   return { full: of(hooks.full), nopii: of(hooks.nopii) };
 }
 
