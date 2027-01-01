@@ -211,6 +211,39 @@ function createService({ db, storage, sharp }) {
     customerId == null
       ? query.whereNull('released_customer_id')
       : query.where({ released_customer_id: customerId });
+  /**
+   * album.ready_for_design: the offer is open for its customer to make their
+   * choice — released (guided), assigned already open, or reopened. Called
+   * after the commit; never throws. The customer is the offer's own, else the
+   * gallery's only assigned customer.
+   */
+  async function announceReady(eventId, row, reason) {
+    try {
+      const webhookService = require('../webhookService');
+      const event = await db('events').where({ id: eventId }).first();
+      let customerId = row.released_customer_id ?? null;
+      if (customerId == null) {
+        const assigned = await db('event_customer_assignments')
+          .where({ event_id: eventId })
+          .pluck('customer_account_id');
+        if (assigned.length === 1) customerId = assigned[0];
+      }
+      const product = (await catalogue()).products.find((p) => p.id === row.product_id);
+      await webhookService.fire('album.ready_for_design', {
+        reason,
+        album: {
+          offer_id: row.id,
+          product_id: row.product_id,
+          product_name: product?.name ?? null,
+          guided: Boolean(product?.guided),
+          status: row.status,
+          revision: row.revision,
+        },
+        event: webhookService.buildEventSubject(event),
+        customer: await webhookService.buildCustomerSubject(customerId),
+      });
+    } catch (_) { /* a webhook never fails the offer */ }
+  }
   async function assign(eventId, productId, customerId = null) {
     const { products } = await catalogue(),
       product = products.find((p) => p.id === productId && p.active);
@@ -232,15 +265,17 @@ function createService({ db, storage, sharp }) {
       })
       .onConflict()
       .ignore();
-    return shape(
-      await forAudience(
-        db('event_album_products').where({
-          event_id: eventId,
-          product_id: product.id,
-        }),
-        customerId,
-      ).first(),
-    );
+    const row = await forAudience(
+      db('event_album_products').where({
+        event_id: eventId,
+        product_id: product.id,
+      }),
+      customerId,
+    ).first();
+    // Only the insert announces: a conflict returned the existing offer.
+    if (row.id === id && normalizeBoolean(row.enabled))
+      await announceReady(eventId, row, 'assigned');
+    return shape(row);
   }
   function selectionMatchesProduct(product, snapshot) {
     const next = V.selection(
@@ -350,7 +385,8 @@ function createService({ db, storage, sharp }) {
     V.revision(input.revision);
     V.uuid(input.mutationId);
     const outcome = (row) => (admin ? shape(row) : clientShape(shape(row)));
-    return db.transaction(async (tx) => {
+    let ready = null;
+    const result = await db.transaction(async (tx) => {
       // Catalogue precedes offer in the shared lock order for writes.
       const catalog = await tx('album_product_catalogue')
         .where({ id: 1 })
@@ -583,9 +619,17 @@ function createService({ db, storage, sharp }) {
             actor,
             tx,
           );
+        const released =
+          update.enabled !== undefined &&
+          normalizeBoolean(update.enabled) &&
+          !normalizeBoolean(current.enabled);
+        if (normalizeBoolean(next.enabled) && (released || reopening))
+          ready = { row: next, reason: released ? 'released' : 'reopened' };
       }
       return outcome(next);
     });
+    if (ready) await announceReady(event.id, ready.row, ready.reason);
+    return result;
   }
   async function clientImage(eventId, id, viewer = {}) {
     V.uuid(id);

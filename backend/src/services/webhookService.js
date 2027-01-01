@@ -27,6 +27,18 @@ const EVENT_TYPES = Object.freeze([
   // An external-media scan of a gallery finished and changed something
   // (issue 2357); fired from importExternalFolder.
   'external_scan.completed',
+  // A customer account was created: added by an admin, from a booking
+  // request, or by accepting a portal invitation (customerAccountsService).
+  'customer.created',
+  // An album offer became open for the customer to configure: released,
+  // assigned already open, or reopened (albumProducts/service).
+  'album.ready_for_design',
+  // A contract moved in a way the customer notices; data.change says how
+  // (contract/helpers.emitContractWebhook).
+  'contract.updated',
+  // A reminder email to a customer or guest was queued; data.reminder_type
+  // says which (webhookService.fireReminderSent).
+  'reminder.sent',
 ]);
 
 const SENSITIVE_PII_KEYS = new Set([
@@ -489,8 +501,85 @@ function buildEventSubject(input = {}) {
   };
 }
 
+async function adminLink(pathname) {
+  try {
+    const { getAbsoluteFrontendUrl } = require('../utils/frontendUrl');
+    const base = await getAbsoluteFrontendUrl(null, { override: process.env.ADMIN_URL });
+    return `${base}${pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function customerDisplayName(c) {
+  const full = [c.first_name, c.last_name].filter(Boolean).join(' ').trim();
+  return c.display_name || full || c.company_name || null;
+}
+
+/**
+ * Customer sub-object for the CRM events. Name, email and phone use the
+ * customer_* keys so `exclude_pii` strips them like on event.* payloads.
+ * Takes a customer_accounts row or its id; null when there is none or the
+ * read fails — never throws.
+ */
+async function buildCustomerSubject(customerOrId) {
+  try {
+    if (customerOrId == null) return null;
+    const c = typeof customerOrId === 'object'
+      ? customerOrId
+      : await db('customer_accounts').where({ id: customerOrId }).first();
+    if (!c) return null;
+    return {
+      id: c.id ?? null,
+      customer_name: customerDisplayName(c),
+      customer_email: c.email ?? null,
+      customer_phone: c.phone ?? null,
+      customer_kind: c.customer_kind ?? null,
+      preferred_language: c.preferred_language ?? null,
+      admin_url: c.id != null ? await adminLink(`/admin/clients/accounts/${c.id}`) : null,
+    };
+  } catch (err) {
+    logger.debug(`[webhookService.buildCustomerSubject] skipped: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Fire reminder.sent once a reminder email is committed to the email queue
+ * (the queue may hold it for business hours before SMTP sends it). The
+ * recipient is who the email went to: `customer` (row or id) fills the gaps
+ * in `recipient` ({ name, email, phone }). `subject` names the record the
+ * reminder is about ({ type, id }). Never throws.
+ */
+async function fireReminderSent({
+  reminderType, templateKey = null, customer = null, recipient = {}, subject = null, event = null, details = {},
+}) {
+  try {
+    const c = await buildCustomerSubject(customer);
+    await fire('reminder.sent', {
+      reminder_type: reminderType,
+      channel: 'email',
+      template_key: templateKey,
+      recipient: {
+        customer_id: c?.id ?? null,
+        customer_name: recipient.name ?? c?.customer_name ?? null,
+        customer_email: recipient.email ?? c?.customer_email ?? null,
+        customer_phone: recipient.phone ?? c?.customer_phone ?? null,
+        preferred_language: c?.preferred_language ?? null,
+      },
+      subject: subject ? { type: subject.type, id: subject.id ?? null } : null,
+      ...(event ? { event: buildEventSubject(event) } : {}),
+      ...details,
+    });
+  } catch (err) {
+    logger.error(`[webhookService.fireReminderSent] ${reminderType}: ${err.message}`);
+  }
+}
+
 module.exports = {
   fire,
+  fireReminderSent,
+  buildCustomerSubject,
   enqueueForWebhook,
   generateSecret,
   signPayload,

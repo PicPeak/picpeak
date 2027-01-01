@@ -32,7 +32,7 @@ const { db, logActivity } = require('../../database/db');
 const { AppError } = require('../../utils/errors');
 const { auditedUpdate } = require('../accountingHistory');
 const signingEvents = require('./signingEvents');
-const { adminActor, ensureCustomerActive } = require('./helpers');
+const { adminActor, emitContractWebhook, ensureCustomerActive } = require('./helpers');
 
 const FIELDS = ['address_line1', 'address_line2', 'postal_code', 'city', 'country_code', 'company_name', 'vat_id', 'phone'];
 const REQUIRED = ['address_line1', 'postal_code', 'city', 'country_code'];
@@ -149,6 +149,7 @@ async function requestData(contractId, adminId) {
   try {
     await logActivity('contract_data_requested', { contractId, signersInvited: invited }, null, actor);
   } catch (_) { /* logging is best-effort */ }
+  await emitContractWebhook(contract, 'data_requested');
   return invitationFailed ? { status: 'awaiting_data', invited, invitationFailed: true } : { status: 'awaiting_data', invited };
 }
 

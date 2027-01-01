@@ -263,8 +263,21 @@ async function sendReminderForEvent(eventId, { templateGroup = null } = {}) {
     if (row.event_reminder_body_override) payload.body_override = row.event_reminder_body_override;
     // Inline → pass eventId (event language). Assigned account → no eventId so
     // the resolver picks the customer's preferred_language.
-    await emailProcessor.queueEmail(r.fromEvent ? row.id : null, r.email, templateKey, payload);
+    const queued = await emailProcessor.queueEmail(r.fromEvent ? row.id : null, r.email, templateKey, payload);
     sent += 1;
+    if (queued === true) {
+      await require('./webhookService').fireReminderSent({
+        reminderType: 'event_upcoming',
+        templateKey,
+        customer: r.customerId ?? null,
+        recipient: r.fromEvent
+          ? { name: row.customer_name || row.host_name || null, email: r.email, phone: row.customer_phone || null }
+          : { email: r.email },
+        subject: { type: 'event', id: row.id },
+        event: row,
+        details: { days_before: offsetDays },
+      });
+    }
   }
   await db('events').where({ id: row.id }).update({ event_reminder_sent_at: new Date() });
   // The WhatsApp copy rides on the email send (migration 394): it is tried
@@ -337,13 +350,13 @@ async function resolveReminderRecipients(eventRow) {
     .where('a.event_id', eventRow.id)
     .where('c.is_active', formatBoolean(true))
     .whereNotNull('c.email')
-    .select('c.email');
+    .select('c.email', 'c.id');
   // De-dup emails defensively (a customer assigned twice, etc.).
   const seen = new Set();
   const out = [];
   for (const a of assigned) {
     const e = String(a.email).toLowerCase();
-    if (!seen.has(e)) { seen.add(e); out.push({ email: a.email, fromEvent: false }); }
+    if (!seen.has(e)) { seen.add(e); out.push({ email: a.email, fromEvent: false, customerId: a.id }); }
   }
   return out;
 }

@@ -4096,7 +4096,7 @@
     "webhooks": {
       "title": "Webhooki",
       "subtitle": "Wysyłaj powiadomienia POST na Twój adres w chwili, gdy coś się dzieje — galeria opublikowana, zdjęcie przesłane, wydarzenie zarchiwizowane itp. Podpisywane HMAC-SHA256 w nagłówku X-PicPeak-Signature.",
-      "piiNotice": "Dane event.* zawierają dane kontaktowe klienta (imię, e-mail, telefon) i token udostępniania galerii, jeśli je zapisano. Kieruj webhooki tylko do zaufanych odbiorców — mają wszystko, czego trzeba, by napisać do klienta lub otworzyć galerię.",
+      "piiNotice": "Dane event.*, customer.*, album.*, contract.* i reminder.* zawierają dane kontaktowe klienta (imię, e-mail, telefon) i token udostępniania galerii, jeśli je zapisano. Kieruj webhooki tylko do zaufanych odbiorców — mają wszystko, czego trzeba, by napisać do klienta lub otworzyć galerię.",
       "copyNow": "Skopiuj ten sekret podpisu teraz — nie zostanie pokazany ponownie.",
       "name": "Nazwa",
       "url": "Adres URL odbiorcy",

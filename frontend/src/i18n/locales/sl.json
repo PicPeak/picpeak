@@ -3397,7 +3397,7 @@
     "webhooks": {
       "title": "Webhooki",
       "subtitle": "Pošiljajte POST obvestila o dogodkih na svoj URL takoj, ko se kaj zgodi — galerija je objavljena, fotografija naložena, dogodek arhiviran itd. Podpisano s HMAC-SHA256 v glavi X-PicPeak-Signature.",
-      "piiNotice": "event.* payloadi vključujejo kontaktne podatke stranke (ime, e-pošta, telefon) in žeton za deljenje galerije, če so shranjeni. Webhooke usmerite samo na prejemnike, ki jim zaupate — imajo vse potrebno za sporočanje stranki ali odpiranje galerije.",
+      "piiNotice": "Payloadi event.*, customer.*, album.*, contract.* in reminder.* vključujejo kontaktne podatke stranke (ime, e-pošta, telefon) in žeton za deljenje galerije, če so shranjeni. Webhooke usmerite samo na prejemnike, ki jim zaupate — imajo vse potrebno za sporočanje stranki ali odpiranje galerije.",
       "copyNow": "Kopirajte to skrivnost za podpisovanje zdaj — pozneje ne bo več prikazana.",
       "name": "Ime",
       "url": "URL prejemnika",

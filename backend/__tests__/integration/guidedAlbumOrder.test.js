@@ -891,6 +891,66 @@ describe('guided album order', () => {
     });
   });
 
+  describe('album.ready_for_design webhook', () => {
+    let hooks;
+    beforeEach(async () => {
+      await db('webhook_deliveries').del();
+      await db('webhooks').del();
+      const hook = (name, excludePii) => ({
+        name, url: `https://example.com/${name}`, secret: `whsec_${name}`, secret_preview: name.slice(0, 8),
+        events: JSON.stringify(['album.ready_for_design']), active: true, exclude_pii: excludePii, created_by: owner,
+      });
+      await db('webhooks').insert([hook('full', false), hook('nopii', true)]);
+      hooks = Object.fromEntries((await db('webhooks').select('id', 'name')).map((h) => [h.name, h.id]));
+    });
+    const ready = async (name = 'full') => (await db('webhook_deliveries')
+      .where({ event_type: 'album.ready_for_design', webhook_id: hooks[name] }).orderBy('id'))
+      .map((r) => JSON.parse(r.payload).data);
+
+    test('fires once when a guided album is released, not for its assignment or a repeated release', async () => {
+      const gallery = await makeGallery();
+      const anna = await addCustomer(gallery);
+      await db('customer_accounts').where({ id: anna }).update({ first_name: 'Anna', last_name: 'Album', phone: '+41790001122' });
+      const offer = (await assign(gallery, albumA.id)).body;
+      expect(await ready()).toEqual([]);
+      const released = (await adminPut(gallery, offer, { enabled: true })).body;
+      expect((await adminPut(gallery, released, { enabled: true })).status).toBe(200);
+
+      const [payload] = await ready();
+      expect(await ready()).toHaveLength(1);
+      expect(payload).toMatchObject({
+        reason: 'released',
+        album: { offer_id: offer.id, product_id: albumA.id, product_name: 'Album A', guided: true, status: 'draft' },
+        event: { id: gallery.id, slug: gallery.slug },
+        customer: { id: anna, customer_name: 'Customer', customer_phone: '+41790001122' },
+      });
+      const [stripped] = await ready('nopii');
+      expect(stripped.customer).toMatchObject({ id: anna, customer_name: null, customer_email: null, customer_phone: null });
+      expect(stripped.event.share_token).toBeNull();
+    });
+
+    test('fires for an offer that is open when assigned, and again when a confirmed choice is reopened', async () => {
+      const gallery = await makeGallery();
+      await assign(gallery, classic.id);
+      expect((await ready()).map((p) => [p.reason, p.album.guided])).toEqual([['assigned', false]]);
+
+      const offer = await released(gallery);
+      const client = asClient(pinToken(gallery));
+      await client.put(gallery, await clientOffer(client, gallery, offer.id), { ...complete(gallery), submit: true });
+      const submitted = (await adminOffers(gallery)).find((o) => o.id === offer.id);
+      await adminPut(gallery, submitted, { action: 'reopen' });
+      expect((await ready()).map((p) => p.reason)).toEqual(['assigned', 'released', 'reopened']);
+    });
+
+    test('does not fire when an offer is withdrawn', async () => {
+      const gallery = await makeGallery();
+      const offer = await released(gallery);
+      await db('webhook_deliveries').del();
+      expect((await adminPut(gallery, offer, { enabled: false })).status).toBe(200);
+      expect(await ready()).toEqual([]);
+    });
+  });
+
   describe('personal data, backup and schema', () => {
     test('customer erasure drops the name and session digest and withdraws the offer', async () => {
       const gallery = await makeGallery();

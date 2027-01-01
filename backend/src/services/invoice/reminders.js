@@ -214,6 +214,27 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
       invoice.event_id || null, normalizeActor(actor));
   } catch (_) { /* non-fatal */ }
 
+  await require('../webhookService').fireReminderSent({
+    reminderType: 'invoice_payment',
+    templateKey,
+    customer,
+    recipient: { email: reminderTo },
+    subject: { type: 'invoice', id: invoice.id },
+    details: {
+      invoice: {
+        id: invoice.id,
+        invoice_number: invoice.invoice_number,
+        reminder_level: level,
+        due_date: toDateOnly(invoice.due_date),
+        days_overdue: daysOverdue,
+        currency: invoice.currency,
+        outstanding_amount_minor: outstandingMinor,
+        late_fee_amount_minor: lateFeeGross,
+        event_id: invoice.event_id || null,
+      },
+    },
+  });
+
   return { level, lateFeeMinor: lateFeeGross };
 }
 

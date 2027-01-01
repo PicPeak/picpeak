@@ -1963,6 +1963,7 @@
       "description": "Los campos de un briefing de proyecto: para toda ocasión y por tipo de evento."
     },
     "webhooks": {
+      "piiNotice": "Los payloads event.*, customer.*, album.*, contract.* y reminder.* incluyen los datos de contacto del cliente (nombre, e-mail, teléfono) y el token de compartir de la galería si los ha guardado. Dirija los webhooks solo a receptores de confianza: tienen todo lo necesario para escribir al cliente o abrir la galería.",
       "templateHelp": "Sustituye el sobre JSON predeterminado como cuerpo de la solicitud. Solo sustitución ${dot.path} desde el payload — las plantillas JSON escapan cadenas automáticamente, o usa ${json:dot.path}.",
       "presetLabel": "Preajuste",
       "presetCustom": "Personalizado",

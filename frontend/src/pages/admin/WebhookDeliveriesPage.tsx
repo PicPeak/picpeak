@@ -22,6 +22,10 @@ const WEBHOOK_EVENT_TYPES = [
   'selection.submitted',
   'selection.changed',
   'external_scan.completed',
+  'customer.created',
+  'album.ready_for_design',
+  'contract.updated',
+  'reminder.sent',
 ] as const;
 
 interface DeliveryRow {

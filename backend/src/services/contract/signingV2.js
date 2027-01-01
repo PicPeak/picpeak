@@ -617,6 +617,33 @@ async function sendReminder(contractId, signerId, { adminId = null, expectedCoun
       .update({ reminder_count: count, reminded_at: row.reminded_at || null });
     throw err;
   }
+  try {
+    const contract = await db('contracts').where({ id: contractId }).first();
+    // The contract's customer only when they are this signer: another
+    // signer's phone is not the customer's.
+    const holder = await isAccountHolder(contract, row);
+    await require('../webhookService').fireReminderSent({
+      reminderType: 'contract_signature',
+      templateKey: contract.status === 'awaiting_data' ? 'contract_data_request' : 'contract_signature_reminder',
+      customer: holder ? contract.customer_account_id : null,
+      recipient: { name: signerName(row) || null, email: signerEmail(row) || null },
+      subject: { type: 'contract', id: contract.id },
+      details: {
+        contract: {
+          id: contract.id,
+          contract_number: contract.contract_number || null,
+          title: contract.title || null,
+          status: contract.status,
+          customer_account_id: contract.customer_account_id || null,
+        },
+        signer_id: row.id,
+        step: count + 1,
+        manual: Boolean(adminId),
+      },
+    });
+  } catch (err) {
+    logger.warn('Failed to fire reminder.sent for a contract reminder', { contractId, error: err.message });
+  }
   return { reminded: true, step: count + 1 };
 }
 

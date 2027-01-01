@@ -1949,7 +1949,7 @@
     "webhooks": {
       "title": "Webhooks",
       "subtitle": "Verstuur POST-meldingen naar uw URL zodra er iets gebeurt — galerij gepubliceerd, foto geüpload, evenement gearchiveerd, etc. Ondertekend met HMAC-SHA256 in de X-PicPeak-Signature header.",
-      "piiNotice": "event.*-payloads bevatten klantcontactgegevens (naam, e-mail, telefoon) en het galerij-deeltoken indien opgeslagen. Wijs webhooks alleen toe aan vertrouwde ontvangers.",
+      "piiNotice": "event.*-, customer.*-, album.*-, contract.*- en reminder.*-payloads bevatten klantcontactgegevens (naam, e-mail, telefoon) en het galerij-deeltoken indien opgeslagen. Wijs webhooks alleen toe aan vertrouwde ontvangers.",
       "copyNow": "Kopieer dit handtekeninggeheim nu — het wordt niet opnieuw getoond.",
       "name": "Naam",
       "url": "Ontvanger-URL",
