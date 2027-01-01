@@ -128,6 +128,7 @@ test.each([
   ['POST', '/webhooks/123/test', 'webhooks'], ['POST', '/webhooks/123/deliveries/456/replay', 'webhooks'],
   ['POST', '/email/send', 'messaging'], ['PUT', '/feedback/feedback/123/approve', 'feedback_moderation'],
   ['GET', '/events/123/guests/export-all', 'guest_management'], ['POST', '/backup/picpeak/import', 'portable_backup'],
+  ['PUT', '/users/123', 'admin_management'],
   ['PUT', '/roles/123', 'admin_management'], ['POST', '/newsletters/123/queue', 'newsletters'],
   // usage.v7
   ['POST', '/customers/123/documents', 'customer_documents'], ['POST', '/customers/123/document-requests', 'customer_documents'],
@@ -152,6 +153,7 @@ test.each([
   ['POST', '/photos/123/chunked-upload/456/chunk/0'], ['GET', '/dashboard/health'],
   ['GET', '/customers'], ['GET', '/email/queue'], ['POST', '/email/flush-queue'],
   ['POST', '/newsletters/123/recipients/resolve'], ['POST', '/newsletters/123/preview'],
+  ['GET', '/users/me/language'], ['PUT', '/users/me/language'],
   ['POST', '/users/123/reset-password'], ['PUT', '/settings/security'],
   ['POST', '/gallery/a/feedback'], ['POST', '/public/newsletter/unsubscribe'],
   ['POST', '/customer/quotes/123/accept'], ['POST', '/usage/consent'],

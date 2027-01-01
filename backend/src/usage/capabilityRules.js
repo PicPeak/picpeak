@@ -66,7 +66,7 @@ const RULES_V2 = [
   [['PUT'], /^\/settings\/seo\/?$/, ['seo_customization']],
   [WRITE, /^\/cms\/pages(?:\/|$)/, ['cms']],
   [['POST'], /^\/webhooks\/[^/]+\/(?:test|deliveries\/[^/]+\/replay)\/?$/, ['webhooks']],
-  [WRITE, /^\/users(?:\/(?![^/]+\/reset-password(?:\/|$))|$)/, ['admin_management']],
+  [WRITE, /^\/users(?:\/(?!(?:me|[^/]+\/reset-password)(?:\/|$))|$)/, ['admin_management']],
   [WRITE, /^\/roles(?:\/|$)/, ['admin_management']],
   [['POST'], /^\/restore\/start\/?$/, ['restore']],
   [['GET'], /^\/backup\/picpeak\/export\/?$/, ['backup', 'portable_backup']],
