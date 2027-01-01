@@ -50,7 +50,9 @@ describe('parseIntakeMessage', () => {
     // eslint-disable-next-line no-console
     console.log(`parseIntakeMessage: ${source.length} bytes in ${elapsed} ms`);
 
-    expect(elapsed).toBeLessThan(5000);
+    // ~1.6 s locally, ~5.7 s on a busy CI runner; the old html-to-text path
+    // needs ~17 s for this payload locally, so the bound still separates them.
+    expect(elapsed).toBeLessThan(12000);
     expect(parsed.subject).toBe('table');
     expect(bodyHtml).toContain('<table>');
     expect(bodyHtml).not.toContain('<script');
