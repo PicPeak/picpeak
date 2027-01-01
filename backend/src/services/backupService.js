@@ -7,7 +7,7 @@ const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 
 const cron = require('node-cron');
-const cronParser = require('cron-parser');
+const { CronExpressionParser } = require('cron-parser');
 const { db } = require('../database/db');
 const { queueEmail } = require('./emailProcessor');
 const logger = require('../utils/logger');
@@ -1973,7 +1973,7 @@ function getNextScheduledRun(config) {
     return null;
   }
   try {
-    return cronParser.parseExpression(resolveScheduleCron(config)).next().toISOString();
+    return CronExpressionParser.parse(resolveScheduleCron(config)).next().toISOString();
   } catch (error) {
     logger.warn(`Could not compute next backup run: ${error.message}`);
     return null;
