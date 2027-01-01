@@ -15,6 +15,7 @@ import { useFeatureFlags } from '../../../contexts/FeatureFlagsContext';
 import { businessProfileService } from '../../../services/businessProfile.service';
 import { vatCodesService } from '../../../services/vatCodes.service';
 import { sortedCountryOptions } from '../../../constants/countries';
+import { formatRate } from '../../../utils/money';
 import { VatCodesManager } from '../../../components/admin/VatCodesManager';
 import { ChartOfAccountsManager } from '../../../components/admin/ChartOfAccountsManager';
 import { useSaveCardHost } from '../../../components/admin/saveCard';
@@ -274,7 +275,7 @@ export const AccountingTab: React.FC = () => {
           <label className={labelCls}>{t('settings.accounting.vat.defaultOutputCode', 'Default VAT code for new invoices')}</label>
           <select value={defaultOutputVatCode} onChange={(e) => setDefaultOutputVatCode(e.target.value)} className={inputCls}>
             <option value="">{t('settings.accounting.vat.defaultOutputCodeNone', '— none (start at 0%) —')}</option>
-            {outputVatCodes.map((c) => <option key={c.id} value={c.code}>{c.name} ({Number(c.rate).toFixed(1)}%)</option>)}
+            {outputVatCodes.map((c) => <option key={c.id} value={c.code}>{c.name} ({formatRate(c.rate)}%)</option>)}
           </select>
           <p className="mt-1 text-xs text-muted">{t('settings.accounting.vat.defaultOutputCodeHint', 'New invoices and quotes start with this VAT code selected. Existing documents are unaffected.')}</p>
         </div>

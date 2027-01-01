@@ -122,6 +122,14 @@ export function formatMoneyMinor(
 }
 
 /**
+ * A VAT / sales tax rate in percent, without the % sign: 8.1, 19, 7.25.
+ * Rates are stored with two decimals, and the PDFs print them this way.
+ */
+export function formatRate(rate: number | string | null | undefined): string {
+  return String(Number(toFiniteAmount(rate).toFixed(2)));
+}
+
+/**
  * A MAJOR-unit amount from an editor field (12.5) as integer MINOR units
  * (1250). Anything that is not a number counts as 0.
  */

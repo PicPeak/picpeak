@@ -23,7 +23,7 @@ import {
   quoteCatalogService,
   type PricingFactor, type QuotePackage, type QuotePromotion, type QuoteTextBlock, type TextBlockKind,
 } from '../../../../services/quoteCatalog.service';
-import { formatMoneyMinor } from '../../../../utils/money';
+import { formatMoneyMinor, formatRate } from '../../../../utils/money';
 import { PermissionGate } from '../../../../components/admin/PermissionGate';
 import { useLocalizedDate } from '../../../../hooks/useLocalizedDate';
 import { PricingFactorsTab } from './PricingFactorsTab';
@@ -471,7 +471,7 @@ const ServicesTab: React.FC = () => {
                     </option>
                   )}
                   {vatCodes.map((c) => (
-                    <option key={c.id} value={c.code}>{c.name} ({Number(c.rate).toFixed(1)}%)</option>
+                    <option key={c.id} value={c.code}>{c.name} ({formatRate(c.rate)}%)</option>
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-muted">
