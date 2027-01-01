@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.9](https://github.com/PicPeak/picpeak/compare/v3.212.8...v3.212.9) (2027-01-01)
+
+
+### Bug Fixes
+
+* **security:** email intake DoS, payment-lock bypass, portal login grants, dependency updates ([#2932](https://github.com/PicPeak/picpeak/issues/2932)) ([d56d995](https://github.com/PicPeak/picpeak/commit/d56d9950764a919f42ca8ba58cf4abff6a138da2))
+
 ## [3.212.8](https://github.com/PicPeak/picpeak/compare/v3.212.7...v3.212.8) (2026-12-29)
 
 
