@@ -218,7 +218,9 @@ export const CustomerDetailPage: React.FC = () => {
   const passwordResetMutation = useMutationWithToast({
     mutationFn: () => customerAdminService.sendPasswordReset(customerId),
     successMessage: t('customers.detail.passwordReset.success', 'Password reset email sent'),
-    errorMessage: () => t('customers.detail.passwordReset.error', 'Could not send password reset'),
+    // A refusal to hand out the login says why (PORTAL_GRANT_FORBIDDEN).
+    errorMessage: (err: any) => (err?.response?.data?.code === 'PORTAL_GRANT_FORBIDDEN' && err.response.data.error)
+      || t('customers.detail.passwordReset.error', 'Could not send password reset'),
   });
 
   // Promote a passive customer to active by firing the standard

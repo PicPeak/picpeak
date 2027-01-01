@@ -281,6 +281,33 @@ function sanitizeBody(html) {
   }
 }
 
+// Parses one downloaded message into the stored body fields.
+//
+// keepCidLinks: leave `cid:` references as they are instead of inlining the
+// matching attachment as a data: URI at every reference. Inlining multiplies
+// one attachment by the number of references, so the parsed body would no
+// longer be bounded by MAX_MESSAGE_BYTES. The sanitizer allows cid: and drops
+// data: anyway, so the stored body is unchanged in meaning.
+//
+// skipHtmlToText: mailparser otherwise derives `text` for an HTML-only mail
+// with html-to-text, whose DOM walk grows worse than quadratically with the
+// node count: a ~10 MB table of short cells blocks the event loop for over a
+// minute. The text fallback comes from the sanitized HTML through the linear
+// htmlToText of the outgoing mail path instead. (skipTextToHtml stays off:
+// mailparser also uses that conversion to put the text/plain parts of a mixed
+// message into `html`, which is stored.)
+async function parseIntakeMessage(source) {
+  const parsed = await simpleParser(source, { keepCidLinks: true, skipHtmlToText: true });
+  const bodyHtml = sanitizeBody(parsed.html || null);
+  let bodyText = parsed.text || null;
+  if (!bodyText && bodyHtml) {
+    // Lazy: emailProcessor pulls in the whole outgoing-mail stack.
+    const { htmlToText } = require('./emailProcessor');
+    bodyText = htmlToText(bodyHtml) || null;
+  }
+  return { parsed, bodyHtml, bodyText };
+}
+
 /**
  * Poll ONE mailbox once and return the count of newly-processed messages.
  * `opts.accountKey` tags each received_emails row; `opts.routeToExpenses`
@@ -372,21 +399,13 @@ async function pollAccountOnce(cfg, { accountKey = 'accounting', routeToExpenses
           const one = await client.fetchOne(String(cand.uid), { source: true }, { uid: true });
           if (!one || !one.source) throw new Error('Message source unavailable');
           if (one.source.length > MAX_MESSAGE_BYTES) throw new Error('Downloaded message exceeds the message-size limit');
-          // keepCidLinks: leave `cid:` references as they are instead of
-          // inlining the matching attachment as a data: URI at every
-          // reference. Inlining multiplies one attachment by the number of
-          // references, so the parsed body would no longer be bounded by
-          // MAX_MESSAGE_BYTES. The sanitizer allows cid: and drops data:
-          // anyway, so the stored body is unchanged in meaning.
-          const parsed = await simpleParser(one.source, { keepCidLinks: true });
+          const { parsed, bodyHtml, bodyText } = await parseIntakeMessage(one.source);
           messageId = boundedMessageId(parsed.messageId, cand.messageId);
           if (!(await mailRetention.rekey(claim, messageId))) {
             await client.messageFlagsAdd(cand.uid, ['\\Seen'], { uid: true });
             continue;
           }
 
-          const bodyHtml = sanitizeBody(parsed.html || null);
-          const bodyText = parsed.text || null;
 
           // Attachment handling. The accounting mailbox drops PDF/image
           // attachments into the incoming-invoices inbox (isolated so one bad
@@ -526,4 +545,4 @@ const mailPoller = require('./scheduledTask').scheduledTask(pollOnce, { interval
 function startIncomingMailPoller() { mailPoller.start(); }
 const stopIncomingMailPoller = () => mailPoller.stop();
 
-module.exports = { stopIncomingMailPoller, pollOnce, startIncomingMailPoller, listFolders, testConnection, roundTripTest, _internal: { getImapConfig, isEnabled, saveAttachment, sanitizeBody } };
+module.exports = { stopIncomingMailPoller, pollOnce, startIncomingMailPoller, listFolders, testConnection, roundTripTest, parseIntakeMessage, _internal: { getImapConfig, isEnabled, saveAttachment, sanitizeBody } };
