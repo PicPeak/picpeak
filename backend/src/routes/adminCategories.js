@@ -533,6 +533,8 @@ router.delete('/:id', adminAuth, requirePermission('settings.edit'), async (req,
     await db('photos').where('category_id', id).update({ category_id: null });
     // Chapter markers in every event (migration 369): SQLite leaves the FK cascade inert.
     await db('event_category_chapters').where('category_id', id).del();
+    // Its place in the folder order of each event (migration 160), the same reason.
+    await db('event_category_order').where('category_id', id).del();
     // Its translated names and chapter texts (migration 373), the same reason.
     await deleteCategoryTranslations(db, id);
     await db('photo_categories').where('id', id).delete();
