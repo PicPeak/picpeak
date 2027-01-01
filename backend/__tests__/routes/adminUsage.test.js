@@ -70,6 +70,7 @@ beforeAll(async () => {
     // throws and every route in this file 401s before reaching the
     // permission check it's meant to test.
     t.boolean('must_change_password');
+    t.string('preferred_language', 8).nullable();
   });
   await mockDb.schema.createTable('permissions', (t) => {
     t.increments('id');
