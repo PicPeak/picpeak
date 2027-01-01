@@ -3,8 +3,9 @@
  * that incoming invoice (fetched on its own, it may be past the first page),
  * and its detail links back to the client invoice it is billed on (as text
  * for an admin without bills.view). A dead link toasts once and is dropped.
+ * The dialog offers the original file as a download.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -39,6 +40,9 @@ const doc = {
   supplierPaid: false, createdAt: '2026-12-01',
 };
 const getInbound = vi.fn();
+const getInboundFileBlob = vi.fn();
+const saveBlob = vi.fn();
+vi.mock('../../../../utils/saveBlob', () => ({ saveBlob: (...a: unknown[]) => saveBlob(...a) }));
 vi.mock('../../../../services/accounting.service', async () => {
   const actual = await vi.importActual<typeof import('../../../../services/accounting.service')>('../../../../services/accounting.service');
   return {
@@ -48,7 +52,7 @@ vi.mock('../../../../services/accounting.service', async () => {
       listCategories: () => Promise.resolve([]),
       listPendingRebills: () => Promise.resolve([]),
       getInbound: (...a: unknown[]) => getInbound(...a),
-      getInboundFileBlob: () => new Promise(() => {}),
+      getInboundFileBlob: (...a: unknown[]) => getInboundFileBlob(...a),
       getInboundPageBlob: () => new Promise(() => {}),
     },
   };
@@ -70,7 +74,8 @@ function renderInbox(url: string) {
   );
 }
 
-afterEach(() => { getInbound.mockReset(); toastError.mockReset(); permissions.add('bills.view'); });
+beforeEach(() => { getInboundFileBlob.mockImplementation(() => new Promise(() => {})); });
+afterEach(() => { getInbound.mockReset(); getInboundFileBlob.mockReset(); saveBlob.mockReset(); toastError.mockReset(); permissions.add('bills.view'); });
 
 test('?doc= opens that incoming invoice, which links back to its invoice', async () => {
   getInbound.mockResolvedValue(doc);
@@ -93,4 +98,27 @@ test('a document that cannot be opened toasts once and drops ?doc=', async () =>
   renderInbox('/admin/accounting/inbox?doc=99');
   await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(currentSearch).toBe(''));
+});
+
+test.each([
+  ['its original filename', 'dhl zoll.pdf', 'dhl zoll.pdf'],
+  ['a fallback name when none was stored', null, 'incoming-invoice-42.pdf'],
+  ['the stored name plus its type when that has no extension', 'attachment', 'attachment.pdf'],
+])('downloads the original PDF under %s', async (_label, originalFilename, expected) => {
+  const blob = new Blob(['%PDF'], { type: 'application/pdf' });
+  getInbound.mockResolvedValue({ ...doc, mimeType: 'application/pdf', pageCount: 5, originalFilename });
+  getInboundFileBlob.mockResolvedValue(blob);
+  renderInbox('/admin/accounting/inbox?doc=42');
+  fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+  await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(blob, expected));
+  expect(getInboundFileBlob).toHaveBeenCalledWith(42);
+});
+
+test('a failed download toasts and saves nothing', async () => {
+  getInbound.mockResolvedValue({ ...doc, mimeType: 'application/pdf' });
+  getInboundFileBlob.mockRejectedValue(new Error('404'));
+  renderInbox('/admin/accounting/inbox?doc=42');
+  fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Download failed'));
+  expect(saveBlob).not.toHaveBeenCalled();
 });

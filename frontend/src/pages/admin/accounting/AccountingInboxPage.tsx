@@ -10,7 +10,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { Camera, Upload, Inbox, Circle, Eye, RotateCcw, Send, Pencil } from 'lucide-react';
+import { Camera, Download, Upload, Inbox, Circle, Eye, RotateCcw, Send, Pencil } from 'lucide-react';
 import { Badge, Button, Card, CardContent, EmptyState, ErrorState, Input, LocalizedDateInput, Loading, Modal } from '../../../components/common';
 import type { BadgeTone } from '../../../components/common';
 import { DecimalInput } from '../../../components/common/DecimalInput';
@@ -19,6 +19,7 @@ import { EventBookingSelect } from '../../../components/admin/EventBookingSelect
 import { formatMoneyMinor } from '../../../utils/money';
 import { sortedCountryOptions } from '../../../constants/countries';
 import { useLocalizedDate } from '../../../hooks/useLocalizedDate';
+import { saveBlob } from '../../../utils/saveBlob';
 import { useMutationWithToast, usePermission } from '../../../hooks';
 import {
   accountingService, categoryLabel,
@@ -41,11 +42,37 @@ const statusTones: Record<string, BadgeTone> = {
 
 
 /**
+ * Name to save a document under. A mail attachment without a filename is stored
+ * as plain "attachment", so a missing extension is added from the MIME type.
+ */
+const downloadName = (doc: InboundDocument) => {
+  const name = doc.originalFilename || `incoming-invoice-${doc.id}`;
+  const mime = doc.mimeType || '';
+  const ext = mime.includes('pdf') ? '.pdf' : mime.includes('png') ? '.png' : mime.includes('jpeg') ? '.jpg' : '';
+  return /\.(pdf|png|jpe?g)$/i.test(name) ? name : `${name}${ext}`;
+};
+
+/** Saves the original file; sits at the left end of a dialog's footer. */
+const DownloadButton: React.FC<{ doc: InboundDocument }> = ({ doc }) => {
+  const { t } = useTranslation();
+  const download = useMutationWithToast({
+    mutationFn: () => accountingService.getInboundFileBlob(doc.id),
+    errorMessage: t('errors.downloadFailed', 'Download failed'),
+    onSuccess: (blob) => saveBlob(blob, downloadName(doc)),
+  });
+  return (
+    <Button variant="outline" className="me-auto" leftIcon={<Download className="w-4 h-4" />} onClick={() => download.mutate()} isLoading={download.isPending} focusableWhileLoading>
+      {t('common.download', 'Download')}
+    </Button>
+  );
+};
+
+/**
  * Reusable rasterised-document preview. PDFs render as server-side page
  * images (never raw); images stream inline. Defaults to the LAST page
  * (Swiss QR-bill usually sits at the bottom of the final page). Used by
  * the triage, view, and mark-paid modals so the admin can always re-read
- * the slip — #1.
+ * the slip — #1. Each of them also offers the original file (DownloadButton).
  */
 const DocumentPreview: React.FC<{ doc: InboundDocument; maxHeight?: string; initialPage?: 'first' | 'last' }> = ({ doc, maxHeight = '60vh', initialPage = 'first' }) => {
   const { t } = useTranslation();
@@ -105,6 +132,7 @@ const PayModal: React.FC<{ doc: InboundDocument; onClose: () => void; onDone: ()
       title={t('accounting.incoming.payTitle', 'Mark supplier paid')}
       footer={(
         <>
+          <DownloadButton doc={doc} />
           <Button variant="outline" onClick={onClose}>{t('common.cancel', 'Cancel')}</Button>
           <Button onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? t('common.saving', 'Saving…') : t('accounting.incoming.confirmPaid', 'Mark paid')}</Button>
         </>
@@ -151,6 +179,7 @@ const ViewModal: React.FC<{ doc: InboundDocument; onClose: () => void }> = ({ do
       title={doc.supplierName || doc.originalFilename || t('accounting.inbox.untitled', 'Untitled document')}
       footer={(
         <>
+          <DownloadButton doc={doc} />
           <Button variant="outline" onClick={onClose}>{t('common.close', 'Close')}</Button>
         </>
       )}
@@ -257,8 +286,9 @@ const TriageModal: React.FC<{ doc: InboundDocument; categories: ExpenseCategory[
       title={t('accounting.incoming.triageTitle', 'Categorize incoming invoice')}
       footer={(
         <>
+          <DownloadButton doc={doc} />
           {rebillNeedsAmount && (
-            <span className="mr-auto text-xs text-warning-text">
+            <span className="order-first w-full text-end text-xs text-warning-text">
               {t('accounting.incoming.amountRequired', 'Enter the invoice amount before re-billing (0 is allowed).')}
             </span>
           )}

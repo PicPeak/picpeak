@@ -143,7 +143,7 @@ const ExpenseFormModal: React.FC<{ categories: ExpenseCategory[]; expense?: Expe
         <div>
           <label className={labelCls}>{t('accounting.expense.proof', 'Proof')}{requireProof ? ' *' : ''}</label>
           {isEdit && expense!.hasProof && !file && <p className="mb-1 text-xs text-muted">{t('accounting.expense.proofExisting', 'A proof file is already attached — upload a new one to replace it.')}</p>}
-          <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-sm" />
+          <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-sm text-body" />
           {requireProof && !file && <p className="mt-1 text-xs text-warning-text">{t('accounting.expense.proofRequired', 'A proof file is required.')}</p>}
         </div>
       </div>
