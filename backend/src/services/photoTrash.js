@@ -203,6 +203,9 @@ async function deletePhotoForGood(event, photo, { strict = false } = {}) {
     await trx('photo_tags').where({ photo_id: photo.id }).del();
     // Its extra categories (issue 2742), the same inert-cascade reason.
     await trx('photo_extra_categories').where({ photo_id: photo.id }).del();
+    // Its guest feedback and access logs, the same reason.
+    await trx('photo_feedback').where({ photo_id: photo.id }).del();
+    await trx('image_access_logs').where({ photo_id: photo.id }).del();
   });
   await require('./videoHlsService').deleteLadder(ladder);
 }

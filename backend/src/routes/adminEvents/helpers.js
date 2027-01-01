@@ -448,6 +448,18 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   await trx('photo_tags').where('event_id', eventId).del();
   // Extra categories (issue 2742), the same reason.
   await trx('photo_extra_categories').where('event_id', eventId).del();
+  // Guest feedback and image access logs of its photos, its feedback
+  // settings, identity adoptions (migration 234), folder order (migration
+  // 160), import exclusions (migration 209) and customer assignments
+  // (migration 090): the same inert-cascade reason. After the photos, whose
+  // delete takes the photo-level rows with it on PostgreSQL.
+  await trx('photo_feedback').where('event_id', eventId).del();
+  await trx('image_access_logs').where('event_id', eventId).del();
+  await trx('event_feedback_settings').where('event_id', eventId).del();
+  await trx('feedback_identity_adoptions').where('event_id', eventId).del();
+  await trx('event_category_order').where('event_id', eventId).del();
+  await trx('external_import_exclusions').where('event_id', eventId).del();
+  await trx('event_customer_assignments').where('event_id', eventId).del();
   // The archive claim row (event_archive:<id>) has no FK to the event, so
   // it would outlive it. The archive delete removes only a claim nobody
   // holds, on claim()'s own terms: a restore that took the gallery after its

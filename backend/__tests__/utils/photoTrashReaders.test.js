@@ -94,15 +94,15 @@ const ALL_ROWS = {
 // reference changes a number here; check it the same way before raising it.
 const CHILD_TABLES = /\(\s*['"`](?:photo_feedback|photo_admin_marks|transfer_files|photo_faces|event_download_grants)(?: as \w+)?['"`]/g;
 const CHILD_REFERENCES = {
-  'routes/adminEvents/faces.js': 2, 'routes/adminEvents/helpers.js': 2,
+  'routes/adminEvents/faces.js': 2, 'routes/adminEvents/helpers.js': 3,
   'routes/adminFeedback.js': 7, 'routes/adminGuests.js': 4, 'routes/adminPhotos.js': 1,
   'routes/galleryFeedback.js': 4, 'services/downloadQuota.js': 10, 'services/externalPhotoDedupe.js': 4,
   'services/faceAutoCategories.js': 1, 'services/faceClustering.js': 8, 'services/faceSearch.js': 1, 'services/faceFocalPoint.js': 1, 'services/facePeopleService.js': 3,
   'services/faceProcessor.js': 7, 'services/favoriteLists.js': 4, 'services/feedbackIntegrity.js': 8,
-  'services/feedbackService.js': 34,
+  'services/feedbackService.js': 34, 'services/fileWatcher.js': 1,
   'services/galleryPhotoQuery.js': 1, 'services/galleryQueryService.js': 6,
   'services/marksDigestService.js': 1,
-  'services/photoAdminMarksService.js': 8, 'services/photoHighlights.js': 1, 'services/picpeakImportService.js': 2,
+  'services/photoAdminMarksService.js': 8, 'services/photoHighlights.js': 1, 'services/photoTrash.js': 1, 'services/picpeakImportService.js': 2,
   'services/selectionSubmissions.js': 2, 'services/transferCleanupService.js': 1, 'services/transferService.js': 12,
   'utils/anonymousFeedbackIdentity.js': 3, 'utils/photoFilterBuilder.js': 6,
 };

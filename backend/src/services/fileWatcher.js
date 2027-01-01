@@ -516,6 +516,8 @@ async function removePhoto(filePath) {
       await trx('photos').whereIn('id', ids).delete();
       await trx('photo_tags').whereIn('photo_id', ids).del();
       await trx('photo_extra_categories').whereIn('photo_id', ids).del();
+      await trx('photo_feedback').whereIn('photo_id', ids).del();
+      await trx('image_access_logs').whereIn('photo_id', ids).del();
     });
   }
 
