@@ -5,6 +5,18 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.234.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.233.2-beta.0...v3.234.0-beta.0) (2027-01-01)
+
+
+### Features
+
+* **gallery:** add mobile download options for iOS and Android ([#2929](https://github.com/PicPeak/picpeak/issues/2929)) ([721f568](https://github.com/PicPeak/picpeak/commit/721f568915d43831b4a46fef6f73e46f04e56bea))
+
+
+### Bug Fixes
+
+* **security:** email intake DoS, payment-lock bypass, portal login grants, dependency updates ([#2930](https://github.com/PicPeak/picpeak/issues/2930)) ([9ce6111](https://github.com/PicPeak/picpeak/commit/9ce61117e159b49ce62babc6ef4bc2b19eb8e297))
+
 ## [3.233.2-beta.0](https://github.com/PicPeak/picpeak/compare/v3.233.1-beta.0...v3.233.2-beta.0) (2026-12-30)
 
 
