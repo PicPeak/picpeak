@@ -306,3 +306,88 @@ describe('reminder.sent', () => {
     expect(JSON.stringify(mine[0])).not.toContain('/customer/invite/');
   });
 });
+
+describe('only what went out, and the seal always', () => {
+  const emailProcessor = () => require('../../src/services/emailProcessor');
+  const mkQuote = async () => {
+    const [row] = await db('quotes').insert({
+      quote_number: `Q-${crypto.randomBytes(4).toString('hex')}`,
+      customer_account_id: customerId,
+      deal_uuid: crypto.randomUUID(),
+      status: 'accepted',
+      currency: 'EUR',
+      issue_date: '2026-08-01',
+      total_amount_minor: 1000,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }).returning('id');
+    return row.id ?? row;
+  };
+  const sentContract = async () => {
+    const { contractId } = await contractService.createFromQuote(await mkQuote(), adminId);
+    await contractService.sendContract(contractId, adminId);
+    const customerSigner = (await signers.listSigners(contractId)).find((s) => s.role === 'customer');
+    return { contractId, customerSigner };
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('no reminder.sent for an invoice reminder held back for a customer who takes no administrative emails', async () => {
+    const hooks = await subscribe(['reminder.sent']);
+    const invoiceService = require('../../src/services/invoiceService');
+    require('../../src/services/pdfService').renderInvoiceToBuffer = async () => Buffer.from('%PDF-stub');
+    const res = await invoiceService.createInvoice({
+      customerAccountId: customerId, currency: 'CHF', vatRate: 0,
+      lineItems: [{ description: 'Service', quantity: 1, unit_price_minor: 100000 }],
+    }, adminId);
+    const invoiceId = res.invoiceIds[0];
+    await db('invoices').where({ id: invoiceId }).update({ status: 'sent' });
+    await db('customer_accounts').where({ id: customerId }).update({ no_admin_emails: true });
+    try {
+      const data = await invoiceService.getInvoiceById(invoiceId);
+      await invoiceService.applyReminder(data.invoice, data.lineItems, 1, adminId);
+    } finally {
+      await db('customer_accounts').where({ id: customerId }).update({ no_admin_emails: false });
+    }
+    const held = await db('email_queue').where({ email_type: 'invoice_reminder_first', status: 'suppressed' });
+    expect(held.length).toBeGreaterThan(0);
+    expect((await delivered('reminder.sent', hooks)).full).toHaveLength(0);
+  });
+
+  it('a contract reminder fires reminder.sent once it is queued, never when it is held back', async () => {
+    const { contractId, customerSigner } = await sentContract();
+    const hooks = await subscribe(['reminder.sent']);
+    await signingV2.sendReminder(contractId, customerSigner.id, { adminId });
+    const { full } = await delivered('reminder.sent', hooks);
+    expect(full).toHaveLength(1);
+    expect(full[0].data).toMatchObject({ reminder_type: 'contract_signature', subject: { type: 'contract', id: contractId } });
+
+    const real = emailProcessor().queueEmail;
+    jest.spyOn(emailProcessor(), 'queueEmail').mockImplementation(async (...args) => (
+      args[2] === 'contract_signature_reminder' ? 'suppressed' : real(...args)));
+    await signingV2.sendReminder(contractId, customerSigner.id, { adminId });
+    expect((await delivered('reminder.sent', hooks)).full).toHaveLength(1);
+  });
+
+  it('a sealed contract reports fully_signed exactly once when the completion mail fails', async () => {
+    const { contractId, customerSigner } = await sentContract();
+    const { token } = await signers.createSession(customerSigner.id, 'otp');
+    await signingV2.sign(token, { name: 'Anna Muster', mode: 'typed', consents: [{ key: 'acceptance', accepted: true }] });
+    const hooks = await subscribe(['contract.updated']);
+
+    const real = emailProcessor().queueEmail;
+    jest.spyOn(emailProcessor(), 'queueEmail').mockImplementation(async (...args) => {
+      if (args[2] === 'contract_fully_signed') throw new Error('smtp down');
+      return real(...args);
+    });
+    await signingV2.countersign(contractId, { name: 'Studio Admin', mode: 'typed' }, { adminId });
+    const sealed = await db('contracts').where({ id: contractId }).first();
+    expect(sealed.status).toBe('fully_signed');
+    expect(sealed.follow_up_error).toMatch(/^completion:/);
+
+    // The admin's resend repairs the completion without a second fully_signed.
+    jest.restoreAllMocks();
+    await contractService.rerenderAndResend(contractId, adminId);
+    const changes = (await delivered('contract.updated', hooks)).full.map((p) => p.data.change);
+    expect(changes.filter((c) => c === 'fully_signed')).toHaveLength(1);
+  });
+});

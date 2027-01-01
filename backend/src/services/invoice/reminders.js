@@ -185,8 +185,9 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
     customer, invoice.cc_pdf_email,
     contactRecipients.map((contact) => contact.email),
   );
+  let queued;
   try {
-    await emailProcessor.queueEmail(invoice.event_id || null, reminderTo, templateKey, {
+    queued = await emailProcessor.queueEmail(invoice.event_id || null, reminderTo, templateKey, {
       // Render in the customer/invoice language, not the gallery event's (#760).
       __language: locale,
       invoice_number: invoice.invoice_number,
@@ -214,26 +215,30 @@ async function applyReminder(invoice, lineItems, level, adminId, actor = adminId
       invoice.event_id || null, normalizeActor(actor));
   } catch (_) { /* non-fatal */ }
 
-  await require('../webhookService').fireReminderSent({
-    reminderType: 'invoice_payment',
-    templateKey,
-    customer,
-    recipient: { email: reminderTo },
-    subject: { type: 'invoice', id: invoice.id },
-    details: {
-      invoice: {
-        id: invoice.id,
-        invoice_number: invoice.invoice_number,
-        reminder_level: level,
-        due_date: toDateOnly(invoice.due_date),
-        days_overdue: daysOverdue,
-        currency: invoice.currency,
-        outstanding_amount_minor: outstandingMinor,
-        late_fee_amount_minor: lateFeeGross,
-        event_id: invoice.event_id || null,
+  // Only a reminder that was queued to go out: a customer who takes no
+  // administrative emails gets 'suppressed', a missing address false.
+  if (queued === true) {
+    await require('../webhookService').fireReminderSent({
+      reminderType: 'invoice_payment',
+      templateKey,
+      customer,
+      recipient: { email: reminderTo },
+      subject: { type: 'invoice', id: invoice.id },
+      details: {
+        invoice: {
+          id: invoice.id,
+          invoice_number: invoice.invoice_number,
+          reminder_level: level,
+          due_date: toDateOnly(invoice.due_date),
+          days_overdue: daysOverdue,
+          currency: invoice.currency,
+          outstanding_amount_minor: outstandingMinor,
+          late_fee_amount_minor: lateFeeGross,
+          event_id: invoice.event_id || null,
+        },
       },
-    },
-  });
+    });
+  }
 
   return { level, lateFeeMinor: lateFeeGross };
 }
