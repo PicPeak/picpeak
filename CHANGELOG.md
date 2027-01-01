@@ -5,6 +5,18 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.235.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.234.0-beta.0...v3.235.0-beta.0) (2027-01-01)
+
+
+### Features
+
+* **accounting:** download incoming invoices, readable fields in dark mode ([#2937](https://github.com/PicPeak/picpeak/issues/2937)) ([98f8ba8](https://github.com/PicPeak/picpeak/commit/98f8ba8483c7952e7fa44cc3cebec1dc8ded319e))
+
+
+### Bug Fixes
+
+* **i18n:** keep the admin language separate from gallery and portal visitors ([#2933](https://github.com/PicPeak/picpeak/issues/2933)) ([a07c3a9](https://github.com/PicPeak/picpeak/commit/a07c3a9ea828399f7b71c25d3855a6c942eb43a5))
+
 ## [3.234.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.233.2-beta.0...v3.234.0-beta.0) (2027-01-01)
 
 
