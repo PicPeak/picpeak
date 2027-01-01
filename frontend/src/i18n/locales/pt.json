@@ -14101,6 +14101,7 @@
     "nextYear": "Próximo ano",
     "currency": "Moeda",
     "revenue": "Receita",
+    "costsHint": "Custos repassados a um cliente contam no mês da fatura desse cliente. No relatório fiscal, contam na data do fornecedor.",
     "skontoHint": "Os descontos por pagamento antecipado não são deduzidos, tal como no relatório fiscal.",
     "costs": "Custos",
     "profit": "Lucro",
@@ -14126,7 +14127,6 @@
     },
     "chart": {
       "revenue": "Receita por mês",
-      "revenueHint": "Custos repassados não contam para a meta.",
       "profit": "Custos e lucro por mês",
       "revenueYear": "Meta de receita ao longo do ano",
       "profitYear": "Meta de lucro ao longo do ano",
@@ -14152,7 +14152,7 @@
     "goals": {
       "title": "Metas para {{year}}",
       "hint": "A meta é distribuída pelos meses em que você trabalha. Deixe um campo vazio para não ter meta.",
-      "revenueHint": "Custos repassados a um cliente não contam, só a sua margem sobre eles.",
+      "revenueHint": "Custos repassados a um cliente também contam.",
       "profitHint": "Receita menos todos os custos registrados.",
       "saved": "Metas salvas.",
       "saveFailed": "Não foi possível salvar as metas.",

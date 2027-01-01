@@ -11590,6 +11590,7 @@
     "nextYear": "Naslednje leto",
     "currency": "Valuta",
     "revenue": "Prihodki",
+    "costsHint": "Stroški, preneseni na stranko, se štejejo v mesecu računa stranki. V davčnem poročilu se štejejo na datum dobavitelja.",
     "skontoHint": "Popusti za predčasno plačilo niso odšteti, enako kot v davčnem poročilu.",
     "costs": "Stroški",
     "profit": "Dobiček",
@@ -11615,7 +11616,6 @@
     },
     "chart": {
       "revenue": "Prihodki po mesecih",
-      "revenueHint": "Preneseni stroški se ne štejejo v cilj.",
       "profit": "Stroški in dobiček po mesecih",
       "revenueYear": "Cilj prihodkov skozi leto",
       "profitYear": "Cilj dobička skozi leto",
@@ -11641,7 +11641,7 @@
     "goals": {
       "title": "Cilji za {{year}}",
       "hint": "Cilj se porazdeli na mesece, ko delate. Polje pustite prazno, če cilja ne želite.",
-      "revenueHint": "Stroški, ki jih prenesete na stranko, se ne štejejo, le vaš pribitek.",
+      "revenueHint": "Stroški, ki jih prenesete na stranko, se prav tako štejejo.",
       "profitHint": "Prihodki minus vsi zabeleženi stroški.",
       "saved": "Cilji shranjeni.",
       "saveFailed": "Ciljev ni bilo mogoče shraniti.",

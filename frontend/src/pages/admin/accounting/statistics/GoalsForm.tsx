@@ -112,7 +112,7 @@ export const GoalsForm: React.FC<Props> = ({ year, currency, goal, reminder, mon
           <div>
             <label htmlFor="goal-revenue" className={labelCls}>{t('statistics.goal.revenue', 'Revenue goal')} ({currency})</label>
             <DecimalInput id="goal-revenue" value={revenue} onChange={setRevenue} fractionDigits={2} className={selectCls} />
-            <p className="mt-1 text-xs text-muted">{t('statistics.goals.revenueHint', 'Costs you pass on to a client do not count, only your markup on them.')}</p>
+            <p className="mt-1 text-xs text-muted">{t('statistics.goals.revenueHint', 'Costs you pass on to a client count too.')}</p>
           </div>
           <div>
             <label htmlFor="goal-profit" className={labelCls}>{t('statistics.goal.profit', 'Profit goal')} ({currency})</label>

@@ -15858,6 +15858,7 @@
     "nextYear": "Nächstes Jahr",
     "currency": "Währung",
     "revenue": "Umsatz",
+    "costsHint": "Weiterverrechnete Kosten zählen im Monat der Kundenrechnung. Im Steuerbericht zählen sie am Datum des Lieferanten.",
     "skontoHint": "Skonto ist nicht abgezogen, wie im Steuerbericht.",
     "costs": "Kosten",
     "profit": "Gewinn",
@@ -15883,7 +15884,6 @@
     },
     "chart": {
       "revenue": "Umsatz pro Monat",
-      "revenueHint": "Weiterverrechnete Kosten zählen nicht zum Ziel.",
       "profit": "Kosten und Gewinn pro Monat",
       "revenueYear": "Umsatzziel im Jahresverlauf",
       "profitYear": "Gewinnziel im Jahresverlauf",
@@ -15909,7 +15909,7 @@
     "goals": {
       "title": "Ziele für {{year}}",
       "hint": "Das Ziel wird auf die Monate verteilt, in denen Sie arbeiten. Lassen Sie ein Feld leer, wenn Sie kein Ziel möchten.",
-      "revenueHint": "Kosten, die Sie an Kunden weiterverrechnen, zählen nicht, nur Ihr Aufschlag darauf.",
+      "revenueHint": "Kosten, die Sie an Kunden weiterverrechnen, zählen mit.",
       "profitHint": "Umsatz minus alle erfassten Kosten.",
       "saved": "Ziele gespeichert.",
       "saveFailed": "Die Ziele konnten nicht gespeichert werden.",
