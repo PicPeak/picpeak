@@ -654,6 +654,7 @@ export interface ResolvedGalleryIdentifier {
 
 // Auth types
 export interface AdminUser {
+  preferredLanguage?: string | null;
   id: number;
   username: string;
   email: string;

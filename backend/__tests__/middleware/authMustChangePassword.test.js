@@ -27,7 +27,7 @@ jest.mock('../../src/middleware/ownership', () => ({
 let mockMustChangePassword = false;
 // A joined admin_users + roles row (roles table present).
 const mockAdminRow = {
-  id: 7, username: 'scoped', email: 's@example.com', password_changed_at: null,
+  id: 7, username: 'scoped', email: 's@example.com', password_changed_at: null, preferred_language: null,
   role_id: 1, role_name: 'editor', role_display_name: 'Editor',
 };
 

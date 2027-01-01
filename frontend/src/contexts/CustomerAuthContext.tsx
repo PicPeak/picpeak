@@ -75,14 +75,7 @@ function clearCustomerPortalQueryCache(queryClient: QueryClient) {
   });
 }
 
-/**
- * Apply a customer's preferred language to the portal UI. The admin-set
- * `preferred_language` already drives PDF rendering and queued email
- * locale resolution; this closes the third surface so the portal UI
- * actually honours the same setting. Swallows errors because i18n init
- * can race with the auth flow — failing to switch language must never
- * break login. Pattern lifted from QuoteResponsePage.tsx.
- */
+// The correspondence language is the initial default until a portal choice is saved.
 function applyCustomerLocale(lang?: string | null) {
   if (!lang) return;
   if (lang === i18n.language) return;
@@ -158,7 +151,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
     }
     setCustomerState(profile);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
-    applyCustomerLocale(profile.preferredLanguage);
+    applyCustomerLocale(profile.portalLanguage || profile.preferredLanguage);
   }, [queryClient]);
 
   /**
@@ -201,7 +194,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       const preserveLanguage = latest && revision !== current.languageRevision
         && customerSessionKey(latest) === customerSessionKey(response.customer);
       setCustomer(preserveLanguage
-        ? { ...response.customer, preferredLanguage: latest.preferredLanguage }
+        ? { ...response.customer, portalLanguage: latest.portalLanguage }
         : response.customer);
       setFeatures(response.features);
       setBranding(response.branding);
@@ -234,7 +227,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
         setCustomerState(parsed);
         // Apply the cached locale immediately so a hard refresh doesn't
         // flash the default language before refreshSession lands.
-        applyCustomerLocale(parsed.preferredLanguage);
+        applyCustomerLocale(parsed.portalLanguage || parsed.preferredLanguage);
       }
       const cachedFeatures = sessionStorage.getItem(FEATURES_KEY);
       if (cachedFeatures) setFeatures(JSON.parse(cachedFeatures));
@@ -288,15 +281,15 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
     sessionStorage.setItem(BRANDING_KEY, JSON.stringify(s.branding));
   };
 
-  const saveLanguage = async (preferredLanguage: string) => {
+  const saveLanguage = async (portalLanguage: string) => {
     const current = session.current;
     if (!current.profile || savingLanguage.current) return;
     savingLanguage.current = true;
     try {
-      const profile = await customerService.updateProfile({ preferredLanguage });
+      const profile = await customerService.updateProfile({ portalLanguage });
       if (session.current !== current) return;
       current.languageRevision++;
-      setCustomer({ ...current.profile, preferredLanguage: profile.preferredLanguage });
+      setCustomer({ ...current.profile, portalLanguage: profile.portalLanguage });
     } finally {
       savingLanguage.current = false;
     }
@@ -304,6 +297,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
 
   const logout = async () => {
     await customerService.logout();
+    void i18n.changeLanguage();
     session.current = { profile: null, languageRevision: 0 };
     setCustomerState(null);
     setFeatures(DEFAULT_FEATURES);

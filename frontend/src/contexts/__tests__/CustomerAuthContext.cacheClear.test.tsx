@@ -288,18 +288,18 @@ describe('customer portal query cache clears on session loss (#1594)', () => {
 it('changes only the signed-in contact language and updates the cached session', async () => {
   const contact = { ...customerA, contactId: 42 };
   sessionSpy.mockResolvedValue({ customer: contact, features, branding });
-  updateProfile.mockResolvedValue({ preferredLanguage: 'ar' });
+  updateProfile.mockResolvedValue({ portalLanguage: 'ar' });
   function Picker() {
     const { customer, saveLanguage } = useCustomerAuth();
-    return <button onClick={() => saveLanguage('ar')}>{customer?.preferredLanguage}</button>;
+    return <button onClick={() => saveLanguage('ar')}>{customer?.portalLanguage || customer?.preferredLanguage}</button>;
   }
   renderApp(new QueryClient(), <Picker />);
   const button = await screen.findByRole('button', { name: 'en' });
   await act(async () => button.click());
-  expect(updateProfile).toHaveBeenCalledWith({ preferredLanguage: 'ar' });
+  expect(updateProfile).toHaveBeenCalledWith({ portalLanguage: 'ar' });
   expect(button.textContent).toBe('ar');
   expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toMatchObject({
-    contactId: 42, preferredLanguage: 'ar',
+    contactId: 42, preferredLanguage: 'en', portalLanguage: 'ar',
   });
 });
 
@@ -310,7 +310,7 @@ describe('overlapping language saves and session refreshes', () => {
   function Picker() {
     const { customer, saveLanguage } = useCustomerAuth();
     return <button onClick={() => saveLanguage('ar')}>
-      {customer?.email}:{customer?.preferredLanguage}:{customer?.rights?.company}
+      {customer?.email}:{customer?.portalLanguage || customer?.preferredLanguage}:{customer?.rights?.company}
     </button>;
   }
 
@@ -324,7 +324,7 @@ describe('overlapping language saves and session refreshes', () => {
     let finishSave!: () => void;
     let finishRefresh!: () => void;
     updateProfile.mockReturnValueOnce(new Promise(resolve => {
-      finishSave = () => resolve({ preferredLanguage: 'ar' });
+      finishSave = () => resolve({ portalLanguage: 'ar' });
     }));
     sessionSpy.mockReturnValueOnce(new Promise(resolve => {
       finishRefresh = () => resolve(next ? { customer: next, features, branding } : null);
@@ -359,7 +359,7 @@ describe('overlapping language saves and session refreshes', () => {
     await pending[first === 'save' ? 'refresh' : 'save']();
     expect(pending.button.textContent).toBe('a@example.com:ar:none');
     expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toEqual({
-      ...restricted, preferredLanguage: 'ar',
+      ...restricted, portalLanguage: 'ar',
     });
   });
 });

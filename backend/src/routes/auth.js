@@ -111,6 +111,7 @@ async function establishAdminSession(res, admin, ipAddress, userAgent, lockoutKe
     id: admin.id,
     username: admin.username,
     email: admin.email,
+    preferredLanguage: admin.preferred_language ?? null,
     mustChangePassword: admin.must_change_password || false,
     role: admin.role_name ? {
       name: admin.role_name,
@@ -966,6 +967,7 @@ router.get('/session', async (req, res) => {
         }
         adminUser = {
           id: admin.id, username: admin.username, email: admin.email,
+          preferredLanguage: admin.preferred_language ?? null,
           mustChangePassword: !!admin.must_change_password,
           role: admin.role_name ? { name: admin.role_name, displayName: admin.role_display_name } : null,
         };

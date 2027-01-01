@@ -1,17 +1,18 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { baseLanguage, type GalleryTextConfig } from '../utils/galleryText';
 
 // A guest may switch albums in the same tab. A selection belongs only to
 // this album and only while it still offers that language.
 export function useGalleryLanguage(
-  slug: string, config: GalleryTextConfig, languages: string[], guestDefault?: string,
+  slug: string, config: GalleryTextConfig, languages: string[] | undefined, guestDefault?: string,
 ) {
   const { i18n } = useTranslation();
   const key = 'picpeak.gallery.language.' + slug;
-  const offered = languages.join(',');
+  const offered = languages?.join(',');
   const { mode, primary } = config;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (offered === undefined) return;
     const choices = offered ? offered.split(',') : [];
     let saved: string | null = null;
     try { saved = sessionStorage.getItem(key); } catch { /* private browsing */ }

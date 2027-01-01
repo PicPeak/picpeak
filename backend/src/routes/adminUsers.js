@@ -74,7 +74,7 @@ function transformInvitation(invitation) {
 // Personal UI preference. Never accept a target user ID or require users.edit.
 router.get('/me/language', adminAuth, handleAsync(async (req, res) => {
   const user = await db('admin_users').where({ id: req.admin.id }).first('preferred_language');
-  res.json({ language: user.preferred_language });
+  res.json({ language: user?.preferred_language ?? null });
 }));
 
 router.put('/me/language', adminAuth, [

@@ -37,9 +37,10 @@ afterAll(async () => {
   await require('../../src/services/serviceShutdown').stopServices();
   if (cleanup) await cleanup();
 });
-it('hydrates an active admin and its role', async () => {
+it('hydrates an active admin, language and role', async () => {
+  await db('admin_users').where({ id: adminId }).update({ preferred_language: 'ar' });
   const res = await session(sign());
-  expect(res.body).toMatchObject({ valid: true, type: 'admin', adminUser: { id: adminId, role: { name: 'super_admin' } } });
+  expect(res.body).toMatchObject({ valid: true, type: 'admin', adminUser: { id: adminId, preferredLanguage: 'ar', role: { name: 'super_admin' } } });
 });
 it.each(['disabled', 'password', 'deleted', 'idle'])('rejects an admin after %s', async reason => {
   let bearer = sign();

@@ -357,7 +357,7 @@ const GalleryViewContent: React.FC<GalleryViewProps> = ({ slug, event, requiresP
   );
   const textLanguages = galleryTextLanguages(galleryText.config, galleryData?.event, galleryData?.categories);
   const { data: settingsData } = usePublicSettings();
-  const chooseLanguage = useGalleryLanguage(slug, galleryText.config, textLanguages, settingsData?.default_language);
+  const chooseLanguage = useGalleryLanguage(slug, galleryText.config, galleryData?.event ? textLanguages : undefined, settingsData?.default_language);
   // A small switcher, only when the gallery has texts in more than one
   // language; it changes the UI language, and with it the gallery texts.
   const languageSwitcher = textLanguages.length > 1

@@ -270,7 +270,7 @@ export const CustomerLayout: React.FC = () => {
 
           <LanguageSelector
             variant="gallery"
-            className="px-3 [&>div]:bottom-full [&>div]:mb-2"
+            className="px-3 [&>div]:start-3 [&>div]:end-auto [&>div]:bottom-full [&>div]:mb-2"
             onLanguageChange={language => {
               void saveLanguage(language).catch(() => toast.error(t('toast.saveError')));
             }}

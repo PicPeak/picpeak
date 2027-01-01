@@ -27,7 +27,7 @@ const mockAdminRow = {
   id: 11,
   username: 'must-change',
   email: 'mc@example.com',
-  password_changed_at: null,
+  password_changed_at: null, preferred_language: null,
   must_change_password: 1,
 };
 

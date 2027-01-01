@@ -17,7 +17,7 @@ process.env.JWT_SECRET = 'hardening-batch2-secret';
 
 // The joined admin_users + roles row the preview's account lookup reads.
 const adminRow = (extra = {}) => ({
-  id: 1, username: 'admin', email: 'admin@example.com', password_changed_at: null,
+  id: 1, username: 'admin', email: 'admin@example.com', password_changed_at: null, preferred_language: null,
   must_change_password: false, role_id: null, role_name: null, ...extra,
 });
 const mockFake = { maintenance: 'true', revoked: false, beforeCutoff: false, admin: adminRow() };

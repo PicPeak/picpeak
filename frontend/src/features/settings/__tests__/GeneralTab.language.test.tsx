@@ -75,7 +75,6 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('GeneralTab — the two language scopes', () => {
   it('applies the admin language immediately and keeps it out of the save payload', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ data: { language: 'en' } });
     const put = vi.spyOn(api, 'put').mockResolvedValue({});
     const changeLanguage = vi.spyOn(i18n, 'changeLanguage').mockResolvedValue(undefined as never);
     const { setGeneralSettings } = renderTab(1);

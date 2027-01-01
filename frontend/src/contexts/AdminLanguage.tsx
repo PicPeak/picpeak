@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useLayoutEffect, useRef } from 'react';
 import i18n from '../i18n/config';
 import { toast } from 'react-toastify';
 import { api } from '../config/api';
@@ -7,43 +7,42 @@ const endpoint = '/admin/users/me/language';
 const LanguageContext = createContext<(code: string) => void>(() => {});
 export const useAdminLanguage = () => useContext(LanguageContext);
 
-// Share a single read and write lock across the header and Settings. An
-// account is authoritative only after session validation, never from storage.
-export function AdminLanguage({ userId, children }: {
+// Serialize writes from Settings and the header within each validated session.
+export function AdminLanguage({ userId, preferredLanguage, children }: {
   userId?: number;
+  preferredLanguage?: string | null;
   children: React.ReactNode;
 }) {
-  const session = useRef<{ saving: boolean; changed: boolean } | null>(null);
+  const session = useRef<{ saving: boolean; pending?: string } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!userId) return;
-    const current = { saving: false, changed: false };
+    const current = { saving: false };
     session.current = current;
-    void api.get<{ language: string | null }>(endpoint).then(({ data }) => {
-      if (session.current === current && !current.changed) {
-        void i18n.changeLanguage(data.language || undefined);
-      }
-    }).catch(() => {
-      // A preference read must never prevent sign-in.
-      if (session.current === current && !current.changed) void i18n.changeLanguage();
-    });
+    void i18n.changeLanguage(preferredLanguage || undefined);
     return () => {
       session.current = null;
       void i18n.changeLanguage();
     };
-  }, [userId]);
+  }, [userId, preferredLanguage]);
 
   const choose = async (language: string) => {
     const current = session.current;
-    if (!current || current.saving) return;
+    if (!current) return;
+    current.pending = language;
+    if (current.saving) return;
     current.saving = true;
     try {
-      await api.put(endpoint, { language });
-      if (session.current !== current) return;
-      current.changed = true;
-      await i18n.changeLanguage(language);
-    } catch {
-      if (session.current === current) toast.error(i18n.t('toast.saveError'));
+      while (session.current === current && current.pending) {
+        const code: string = current.pending;
+        current.pending = undefined;
+        try {
+          await api.put(endpoint, { language: code });
+          if (session.current === current) await i18n.changeLanguage(code);
+        } catch {
+          if (session.current === current) toast.error(i18n.t('toast.saveError'));
+        }
+      }
     } finally {
       current.saving = false;
     }

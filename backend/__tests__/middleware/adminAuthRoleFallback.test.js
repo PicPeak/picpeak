@@ -28,7 +28,7 @@ jest.mock('../../src/middleware/ownership', () => ({
 // helpers/projectingDb.js, so each only gets back the columns it selects.
 // `mock`-prefixed so jest's module-factory hoisting allows the reference.
 let mockJoinError = null;
-const mockAdminRow = { id: 7, username: 'scoped', email: 's@example.com', password_changed_at: null, must_change_password: false };
+const mockAdminRow = { id: 7, username: 'scoped', email: 's@example.com', password_changed_at: null, preferred_language: null, must_change_password: false };
 
 jest.mock('../../src/database/db', () => ({
   db: require('../helpers/projectingDb').projectingDb(({ joined }) => {

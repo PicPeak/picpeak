@@ -11,6 +11,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { body, param, validationResult } = require('express-validator');
+const { TEXT_LANGUAGES } = require('../services/contentTranslations');
 const { db, logActivity } = require('../database/db');
 const { getBcryptRounds, MAX_PASSWORD_LENGTH, rejectWeakCustomerPassword } = require('../utils/passwordValidation');
 const { resolveStoredPathStrict, contractPdfRoots } = require('../utils/safePath');
@@ -94,11 +95,11 @@ function customerMaySeeGalleries(req, res) {
 }
 
 /**
- * Camel→snake mapping used by the self-service profile PUT. Same field set
- * as the admin update endpoint minus is_active (admin-only) and
- * preferred_language / notes (admin-only metadata, not customer-facing).
+ * The portal UI language is independent of the preferred language for
+ * correspondence. Only admins can change account status and internal notes.
  */
 const PROFILE_FIELD_MAP = {
+  portalLanguage: 'portal_language',
   salutation: 'salutation',
   firstName: 'first_name',
   lastName: 'last_name',
@@ -116,7 +117,7 @@ const PROFILE_FIELD_MAP = {
 };
 const CUSTOMER_NAME_FIELDS = new Set(['first_name', 'last_name', 'display_name', 'company_name']);
 // What a contact's own profile holds; the rest of the map is the company's.
-const CONTACT_PROFILE_FIELDS = new Set(['salutation', 'first_name', 'last_name', 'display_name', 'phone', 'preferred_language']);
+const CONTACT_PROFILE_FIELDS = new Set(['salutation', 'first_name', 'last_name', 'display_name', 'phone', 'preferred_language', 'portal_language']);
 
 function shapeProfile(row) {
   if (!row) return null;
@@ -136,6 +137,7 @@ function shapeProfile(row) {
     city: row.city,
     state: row.state,
     countryCode: row.country_code,
+    portalLanguage: row.portal_language ?? null,
     preferredLanguage: row.preferred_language || 'en',
     // Newsletter consent (migration 199, #1264). Read-only here — it is
     // changed through /profile/marketing, which logs the consent change
@@ -162,6 +164,7 @@ function shapeContactProfile(account, contact, rights) {
     city: company.city ?? null,
     state: company.state ?? null,
     countryCode: company.countryCode ?? null,
+    portalLanguage: contact.portal_language ?? null,
     preferredLanguage: contact.preferred_language || account.preferred_language || 'en',
     marketingOptOut: false,
   };
@@ -373,7 +376,8 @@ router.put('/profile', [
   body('city').optional({ nullable: true }).isString().isLength({ max: 120 }),
   body('state').optional({ nullable: true }).isString().isLength({ max: 120 }),
   body('countryCode').optional({ nullable: true }).isString().isLength({ max: 2 }),
-  body('preferredLanguage').optional().isString().isLength({ max: 8 }),
+  body('preferredLanguage').optional().isString().isIn(TEXT_LANGUAGES),
+  body('portalLanguage').optional().isString().isIn(TEXT_LANGUAGES),
 ], async (req, res) => {
   try {
     const errors = validationResult(req);

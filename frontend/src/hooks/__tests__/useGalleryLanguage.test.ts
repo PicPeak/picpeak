@@ -35,3 +35,14 @@ it('falls back to primary for visitors and bilingual albums, to guest default fo
   renderHook(() => useGalleryLanguage('three', { ...config, mode: 'off' }, [], 'fr'));
   expect(i18n.changeLanguage).toHaveBeenLastCalledWith('fr');
 });
+
+it('waits for gallery data before choosing a direction', () => {
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+  i18n.changeLanguage.mockClear();
+  const { rerender } = renderHook((ready: boolean) =>
+    useGalleryLanguage('one', config, ready ? ['en', 'ar'] : undefined, 'ar'),
+  { initialProps: false });
+  expect(i18n.changeLanguage).not.toHaveBeenCalled();
+  rerender(true);
+  expect(i18n.changeLanguage).toHaveBeenCalledExactlyOnceWith('en');
+});

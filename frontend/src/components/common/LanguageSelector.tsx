@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { browserDetector } from '../../i18n/browserDetector';
+import { rememberBrowserLanguage } from '../../i18n/browserDetector';
 import { Globe } from 'lucide-react';
 import { useOnClickOutside } from '../../hooks/useOnClickOutside';
 
@@ -132,7 +132,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ languages, o
     if (onLanguageChange) {
       onLanguageChange(languageCode);
     } else {
-      browserDetector.cacheUserLanguage(languageCode, ['localStorage', 'cookie']);
+      rememberBrowserLanguage(languageCode);
       void i18n.changeLanguage(languageCode);
     }
     setIsOpen(false);
