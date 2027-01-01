@@ -136,10 +136,14 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
   const [error] = useState<string | null>(null);
   // Keep a stable object for each authenticated identity. Async completions
   // can read its latest profile and detect logout, a switch or an unmount.
-  const session = React.useRef<{ profile: CustomerProfile | null; languageRevision: number }>({
+  const session = React.useRef<{
+    profile: CustomerProfile | null;
+    languageRevision: number;
+    savingLanguage?: boolean;
+    pendingLanguage?: string;
+  }>({
     profile: null, languageRevision: 0,
   });
-  const savingLanguage = React.useRef(false);
 
   const setCustomer = React.useCallback((profile: CustomerProfile) => {
     const previous = session.current.profile;
@@ -224,10 +228,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       const cached = sessionStorage.getItem(STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as CustomerProfile;
-        setCustomerState(parsed);
-        // Apply the cached locale immediately so a hard refresh doesn't
-        // flash the default language before refreshSession lands.
-        applyCustomerLocale(parsed.portalLanguage || parsed.preferredLanguage);
+        setCustomer(parsed);
       }
       const cachedFeatures = sessionStorage.getItem(FEATURES_KEY);
       if (cachedFeatures) setFeatures(JSON.parse(cachedFeatures));
@@ -271,7 +272,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
     };
-  }, [refreshSession]);
+  }, [refreshSession, setCustomer]);
 
   const setSession = (s: { customer: CustomerProfile; features: CustomerFeatureFlags; branding: CustomerBrandingFlags }) => {
     setCustomer(s.customer);
@@ -283,15 +284,27 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
 
   const saveLanguage = async (portalLanguage: string) => {
     const current = session.current;
-    if (!current.profile || savingLanguage.current) return;
-    savingLanguage.current = true;
+    if (!current.profile) return;
+    // Keep the queue on this identity so a switch or logout discards it.
+    current.pendingLanguage = portalLanguage;
+    if (current.savingLanguage) return;
+    current.savingLanguage = true;
     try {
-      const profile = await customerService.updateProfile({ portalLanguage });
-      if (session.current !== current) return;
-      current.languageRevision++;
-      setCustomer({ ...current.profile, portalLanguage: profile.portalLanguage });
+      while (session.current === current && current.pendingLanguage) {
+        const language: string = current.pendingLanguage;
+        current.pendingLanguage = undefined;
+        try {
+          const profile = await customerService.updateProfile({ portalLanguage: language });
+          if (session.current !== current) return;
+          current.languageRevision++;
+          setCustomer({ ...current.profile, portalLanguage: profile.portalLanguage });
+        } catch (error) {
+          // A superseded failure must not prevent saving the latest choice.
+          if (session.current === current && !current.pendingLanguage) throw error;
+        }
+      }
     } finally {
-      savingLanguage.current = false;
+      current.savingLanguage = false;
     }
   };
 
