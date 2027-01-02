@@ -117,9 +117,10 @@ async function main() {
     app.use('/archives', require('../../../src/routes/adminArchives'));
     app.use('/customers', require('../../../src/routes/adminCustomers'));
     app.use('/projects', require('../../../src/routes/adminProjects'));
+    app.use('/v1', require('../../../src/routes/v1/events'));
     const token = mintAdminToken(adminId);
-    const get = async (url) => {
-      const res = await request(app).get(url).set('Authorization', `Bearer ${token}`);
+    const get = async (url, bearer = token) => {
+      const res = await request(app).get(url).set('Authorization', `Bearer ${bearer}`);
       if (res.status !== 200) throw new Error(`GET ${url}: ${res.status} ${res.text}`);
       return res.body.data || res.body;
     };
@@ -140,6 +141,14 @@ async function main() {
       events: overview.events.map((e) => e.event_date),
       hours: overview.hours.entries.map((h) => h.entry_date),
     };
+
+    const apiToken = `pp_live_${crypto.randomBytes(24).toString('base64url')}`;
+    await db('api_tokens').insert({
+      name: 'probe', hashed_token: crypto.createHash('sha256').update(apiToken).digest('hex'),
+      scopes: 'read', created_by: adminId,
+    });
+    out.v1List = (await get('/v1/events', apiToken)).events.map((e) => e.event_date);
+    out.v1 = (await get(`/v1/events/${eventId}`, apiToken)).event_date;
 
     require('../../../src/database/crmAccess').enterTrustedCrmFixtureContext();
     const expenses = require('../../../src/services/expenseService');
@@ -198,6 +207,26 @@ async function main() {
     }));
     out.plan = [];
     for (const id of slices) out.plan.push(Object.values(await stored('invoices', id, ['issue_date', 'due_date', 'event_date'])));
+    // A customer billed monthly on the 1st: an event on 1 August is billed on
+    // 1 September, not on the 31st and not on 1 August.
+    await db('customer_accounts').where({ id: customerId }).update({ billing_cadence: 'monthly', billing_cycle_day: 1 });
+    const monthlyDeal = '11111111-2222-4333-8444-666666666666';
+    const monthly = [];
+    for (const index of [0, 1]) {
+      monthly.push(await invoice(`I-MONTHLY-${index}`, {
+        status: 'scheduled', deal_uuid: monthlyDeal, installment_index: index, installment_total: 2,
+        event_date: '2036-08-01', issue_date: '2036-01-01', due_date: '2036-01-31',
+      }));
+    }
+    await db.transaction((trx) => invoices.updateInstallmentPlan({
+      trx, dealUuid: monthlyDeal, adminId,
+      installments: [
+        { percent: 50, trigger: 'after_event', offset_days: 0, label: 'A' },
+        { percent: 50, trigger: 'after_event', offset_days: 31, label: 'B' },
+      ],
+    }));
+    out.monthlyPlan = [];
+    for (const id of monthly) out.monthlyPlan.push((await stored('invoices', id, ['issue_date'])).issue_date);
     out.planOffsets = (await require('../../../src/services/dealsService').getDealDocuments(deal))
       .invoices.sort((a, b) => a.id - b.id).map((i) => i.installmentOffsetDays);
 

@@ -8,13 +8,15 @@
  * viewer west of Greenwich reads "2026-10-03T00:00:00.000Z", and
  * `parseISO` in the browser puts it at 2026-10-02 (issue 1733). The date has
  * no time, so it must leave the server as a bare date: read the local
- * components, which are exactly what the driver filled in.
+ * components, which are exactly what the driver filled in. A number is such a
+ * Date as SQLite stored it, in epoch milliseconds.
  *
- * @param {Date|string|null|undefined} value
+ * @param {Date|string|number|null|undefined} value
  * @returns {string|null} 'YYYY-MM-DD', or null when there is no date
  */
 function toDateOnly(value) {
   if (value == null || value === '') return null;
+  if (typeof value === 'number') return toDateOnly(new Date(value));
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return null;
     const month = String(value.getMonth() + 1).padStart(2, '0');

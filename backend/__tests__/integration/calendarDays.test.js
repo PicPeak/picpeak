@@ -34,6 +34,8 @@ const EXPECTED = {
   chart: [0], // days between the bar and the UTC day of the view
   eventList: ['2026-06-13', '2026-06-13'],
   event: '2026-06-13',
+  v1List: ['2026-06-13', '2026-06-13'],
+  v1: '2026-06-13',
   archiveList: ['2026-06-13'],
   archive: '2026-06-13',
   customerEvents: ['2026-06-13'],
@@ -48,11 +50,12 @@ const EXPECTED = {
   sent: { auto: 30, autoNoSchedule: 30, manual: 'kept', manualNextDay: 'kept' },
   // [issue date, due date, event date]: 10 days before and 5 after the event.
   plan: [['2036-06-03', '2036-07-03', '2036-06-13'], ['2036-06-18', '2036-07-18', '2036-06-13']],
+  monthlyPlan: ['2036-09-01', '2036-10-01'],
   planOffsets: [-10, 5],
 };
 
 const cases = [['sqlite3', 'Europe/Berlin']];
-if (PG_URL) cases.push(['pg', 'Europe/Berlin'], ['pg', 'America/New_York']);
+if (PG_URL) cases.push(['pg', 'Europe/Berlin'], ['pg', 'America/New_York'], ['pg', 'Pacific/Auckland']);
 
 describe.each(cases)('calendar days on %s with TZ=%s', (engine, zone) => {
   let out;

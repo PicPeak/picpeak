@@ -16,6 +16,10 @@ describe('toDateOnly', () => {
     expect(toDateOnly('2026-10-03 00:00:00')).toBe('2026-10-03');
   });
 
+  test('a Date SQLite stored as epoch milliseconds reads as its day', () => {
+    expect(toDateOnly(new Date(2026, 9, 3).getTime())).toBe('2026-10-03');
+  });
+
   test('no date stays no date', () => {
     expect(toDateOnly(null)).toBeNull();
     expect(toDateOnly(undefined)).toBeNull();
