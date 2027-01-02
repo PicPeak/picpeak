@@ -60,7 +60,7 @@ function profileToForm(p: CustomerProfileFull): CustomerProfileUpdate {
     city: p.city ?? '',
     state: p.state ?? '',
     countryCode: p.countryCode ?? '',
-    preferredLanguage: p.preferredLanguage ?? 'en',
+    // The portal selector saves language independently of these form fields.
   };
 }
 

@@ -75,14 +75,7 @@ function clearCustomerPortalQueryCache(queryClient: QueryClient) {
   });
 }
 
-/**
- * Apply a customer's preferred language to the portal UI. The admin-set
- * `preferred_language` already drives PDF rendering and queued email
- * locale resolution; this closes the third surface so the portal UI
- * actually honours the same setting. Swallows errors because i18n init
- * can race with the auth flow — failing to switch language must never
- * break login. Pattern lifted from QuoteResponsePage.tsx.
- */
+// The correspondence language is the initial default until a portal choice is saved.
 function applyCustomerLocale(lang?: string | null) {
   if (!lang) return;
   if (lang === i18n.language) return;
@@ -109,6 +102,7 @@ interface CustomerAuthContextType {
    * re-mount, e.g. after navigating to a gallery and back).
    */
   setSession: (s: { customer: CustomerProfile; features: CustomerFeatureFlags; branding: CustomerBrandingFlags }) => void;
+  saveLanguage: (language: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -140,10 +134,29 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
   // Reserved for future surface-level errors (login form errors are
   // handled inline on the login page itself, not here).
   const [error] = useState<string | null>(null);
-  // Tracks the last-rendered customer id outside React state so refreshSession
-  // (a stable useCallback, not recreated per render) can always compare
-  // against the *current* identity rather than a stale closure over `customer`.
-  const customerIdRef = React.useRef<string | null>(null);
+  // Keep a stable object for each authenticated identity. Async completions
+  // can read its latest profile and detect logout, a switch or an unmount.
+  const session = React.useRef<{
+    profile: CustomerProfile | null;
+    languageRevision: number;
+    savingLanguage?: boolean;
+    pendingLanguage?: string;
+  }>({
+    profile: null, languageRevision: 0,
+  });
+
+  const setCustomer = React.useCallback((profile: CustomerProfile) => {
+    const previous = session.current.profile;
+    if (!previous || customerSessionKey(previous) !== customerSessionKey(profile)) {
+      clearCustomerPortalQueryCache(queryClient);
+      session.current = { profile, languageRevision: 0 };
+    } else {
+      session.current.profile = profile;
+    }
+    setCustomerState(profile);
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+    applyCustomerLocale(profile.portalLanguage || profile.preferredLanguage);
+  }, [queryClient]);
 
   /**
    * Refetch the session from /api/customer/auth/session and update both
@@ -165,6 +178,8 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
     //              caused mysterious "customer keeps getting kicked
     //              out" reports during unrelated admin saves and on
     //              brief connection drops.
+    const current = session.current;
+    const revision = current.languageRevision;
     let response: Awaited<ReturnType<typeof customerService.session>>;
     try {
       response = await customerService.session();
@@ -172,47 +187,38 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       // Transient. Don't touch state. The next focus/visibility tick
       // will retry; if the customer really is unauthenticated the
       // retry will see the 401 and clear properly.
-      // eslint-disable-next-line no-console
       console.warn('[CustomerAuth] session refresh failed transiently, keeping current state', err);
       return;
     }
+    if (current !== session.current) return;
     if (response?.customer) {
-      // customer_token is a single domain-wide cookie (see
-      // customer.service.ts), so a second tab can log out customer A and
-      // log in as customer B while this tab stays open. That tab's next
-      // refreshSession() gets a plain 200 for customer B — never a 401 —
-      // so without this check the else-branch cache clear below never
-      // runs and customer A's cached dashboard/contracts/documents can
-      // render labeled as customer B's session (#1594). Also fires on a
-      // fresh login (previous id null); harmless since there's nothing
-      // stale to leak yet.
-      // A contact has the same customer id as the holder but other rights.
-      const sessionKey = customerSessionKey(response.customer);
-      if (customerIdRef.current !== sessionKey) {
-        clearCustomerPortalQueryCache(queryClient);
-      }
-      customerIdRef.current = sessionKey;
-      setCustomerState(response.customer);
+      // A refresh spanning a save may carry an old language. Always process
+      // permissions, identity changes (including contacts) and session loss.
+      const latest = current.profile;
+      const preserveLanguage = latest && revision !== current.languageRevision
+        && customerSessionKey(latest) === customerSessionKey(response.customer);
+      setCustomer(preserveLanguage
+        ? { ...response.customer, portalLanguage: latest.portalLanguage }
+        : response.customer);
       setFeatures(response.features);
       setBranding(response.branding);
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(response.customer));
       sessionStorage.setItem(FEATURES_KEY, JSON.stringify(response.features));
       sessionStorage.setItem(BRANDING_KEY, JSON.stringify(response.branding));
-      applyCustomerLocale(response.customer.preferredLanguage);
     } else {
       // Explicit 401 — server says no (session revoked, or an
       // erasure-forced logout). The SPA stays mounted here (no hard
       // navigation), so a cached dashboard/contracts/documents query from
       // this customer would otherwise sit in the QueryClient and flash on
       // screen the moment the next customer logs in on the same device.
-      customerIdRef.current = null;
+      session.current = { profile: null, languageRevision: 0 };
+      void i18n.changeLanguage();
       setCustomerState(null);
       sessionStorage.removeItem(STORAGE_KEY);
       sessionStorage.removeItem(FEATURES_KEY);
       sessionStorage.removeItem(BRANDING_KEY);
       clearCustomerPortalQueryCache(queryClient);
     }
-  }, [queryClient]);
+  }, [queryClient, setCustomer]);
 
   useEffect(() => {
     // Hydrate immediately from sessionStorage so the dashboard avoids
@@ -222,10 +228,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
       const cached = sessionStorage.getItem(STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as CustomerProfile;
-        setCustomerState(parsed);
-        // Apply the cached locale immediately so a hard refresh doesn't
-        // flash the default language before refreshSession lands.
-        applyCustomerLocale(parsed.preferredLanguage);
+        setCustomer(parsed);
       }
       const cachedFeatures = sessionStorage.getItem(FEATURES_KEY);
       if (cachedFeatures) setFeatures(JSON.parse(cachedFeatures));
@@ -263,43 +266,52 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
 
     return () => {
       cancelled = true;
+      session.current = { profile: null, languageRevision: 0 };
+      void i18n.changeLanguage();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
     };
-  }, [refreshSession]);
-
-  // Same identity check as refreshSession's success branch: a direct A→B
-  // switch through setSession/setCustomer (a login without an intervening
-  // logout or 401) must not keep A's cached portal queries around.
-  const adoptCustomerId = (id: string) => {
-    if (customerIdRef.current !== id) {
-      clearCustomerPortalQueryCache(queryClient);
-    }
-    customerIdRef.current = id;
-  };
-
-  const setCustomer = (c: CustomerProfile) => {
-    adoptCustomerId(customerSessionKey(c));
-    setCustomerState(c);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(c));
-    applyCustomerLocale(c.preferredLanguage);
-  };
+  }, [refreshSession, setCustomer]);
 
   const setSession = (s: { customer: CustomerProfile; features: CustomerFeatureFlags; branding: CustomerBrandingFlags }) => {
-    adoptCustomerId(customerSessionKey(s.customer));
-    setCustomerState(s.customer);
+    setCustomer(s.customer);
     setFeatures(s.features);
     setBranding(s.branding);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s.customer));
     sessionStorage.setItem(FEATURES_KEY, JSON.stringify(s.features));
     sessionStorage.setItem(BRANDING_KEY, JSON.stringify(s.branding));
-    applyCustomerLocale(s.customer.preferredLanguage);
+  };
+
+  const saveLanguage = async (portalLanguage: string) => {
+    const current = session.current;
+    if (!current.profile) return;
+    // Keep the queue on this identity so a switch or logout discards it.
+    current.pendingLanguage = portalLanguage;
+    if (current.savingLanguage) return;
+    current.savingLanguage = true;
+    try {
+      while (session.current === current && current.pendingLanguage) {
+        const language: string = current.pendingLanguage;
+        current.pendingLanguage = undefined;
+        try {
+          const profile = await customerService.updateProfile({ portalLanguage: language });
+          if (session.current !== current) return;
+          current.languageRevision++;
+          setCustomer({ ...current.profile, portalLanguage: profile.portalLanguage });
+        } catch (error) {
+          // A superseded failure must not prevent saving the latest choice.
+          if (session.current === current && !current.pendingLanguage) throw error;
+        }
+      }
+    } finally {
+      current.savingLanguage = false;
+    }
   };
 
   const logout = async () => {
     await customerService.logout();
-    customerIdRef.current = null;
+    void i18n.changeLanguage();
+    session.current = { profile: null, languageRevision: 0 };
     setCustomerState(null);
     setFeatures(DEFAULT_FEATURES);
     setBranding(DEFAULT_BRANDING);
@@ -325,6 +337,7 @@ export const CustomerAuthProvider: React.FC<ProviderProps> = ({ children }) => {
         error,
         setCustomer,
         setSession,
+        saveLanguage,
         logout,
       }}
     >

@@ -156,11 +156,14 @@ export const GalleryPage: React.FC = () => {
   // every guest the default language's texts. Waits for /info (or its
   // failure) to know the mode.
   const galleryInfoSettled = Boolean(galleryInfo) || Boolean(infoError);
+  const loginLanguage = galleryInfo?.text_language_mode === 'bilingual'
+    ? galleryInfo.text_primary_language || settingsData?.default_language
+    : settingsData?.default_language;
   const followsVisitorLanguage = galleryInfo?.text_language_mode === 'visitor';
   React.useEffect(() => {
-    if (isAuthenticated || !settingsData?.default_language || !galleryInfoSettled || followsVisitorLanguage) return;
-    i18n.changeLanguage(settingsData.default_language);
-  }, [settingsData, isAuthenticated, i18n, galleryInfoSettled, followsVisitorLanguage]);
+    if (isAuthenticated || !loginLanguage || !galleryInfoSettled || followsVisitorLanguage) return;
+    i18n.changeLanguage(loginLanguage);
+  }, [loginLanguage, isAuthenticated, i18n, galleryInfoSettled, followsVisitorLanguage]);
   const loginTitle = useGalleryText(galleryInfo).pair(galleryInfo?.event_name, galleryInfo?.translations?.event_name);
 
   // Apply theme for gallery (both login page and authenticated view)

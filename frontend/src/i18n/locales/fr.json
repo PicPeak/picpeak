@@ -1602,7 +1602,7 @@
       "accountEmailInvalid": "Entrez une adresse e-mail valide",
       "accountSaveSuccess": "Détails du compte mis à jour",
       "adminLanguage": "Votre langue d’administration",
-      "adminLanguageHelp": "S'applique à l'espace d'administration, pour vous sur cet appareil uniquement. L'effet est immédiat — inutile d'enregistrer.",
+      "adminLanguageHelp": "Enregistrée automatiquement pour votre compte administrateur sur tous vos appareils.",
       "customerLanguage": "Langue de la galerie et des invités",
       "accountCreditName": "Crédit photo",
       "accountCreditNameHelp": "Indiqué sur les photos que vous importez lorsque le fichier ne contient pas de nom de photographe dans ses métadonnées. Laissez vide pour aucun crédit.",

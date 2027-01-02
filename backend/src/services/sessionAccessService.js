@@ -51,7 +51,7 @@ class SessionAccessService {
           // (database/db.js:384) and the backend refuses to serve a
           // half-migrated schema, so it is always there to select.
           'admin_users.must_change_password',
-          ...(includeProfile ? ['roles.display_name as role_display_name'] : []))
+          ...(includeProfile ? ['roles.display_name as role_display_name', 'admin_users.preferred_language'] : []))
         .first();
     } catch (error) {
       if (!isMissingRolesSchema(error)) throw error;
@@ -61,7 +61,8 @@ class SessionAccessService {
       // pass on exactly the upgrade-window installs this fallback exists for.
       account = await db('admin_users')
         .where({ id: session.id, is_active: formatBoolean(true) })
-        .select('id', 'username', 'email', 'password_changed_at', 'must_change_password').first();
+        .select('id', 'username', 'email', 'password_changed_at', 'must_change_password',
+          ...(includeProfile ? ['preferred_language'] : [])).first();
       if (account) Object.assign(account, { role_id: null, role_name: 'super_admin' });
     }
     if (!account) throw new AppError('Invalid token', 401, 'ADMIN_NOT_FOUND');
@@ -85,7 +86,7 @@ class SessionAccessService {
     }
     const account = await db('customer_accounts')
       .where({ id: session.customerId, is_active: formatBoolean(true) })
-      .select('id', 'email', 'display_name', 'first_name', 'last_name', 'password_changed_at', 'preferred_language')
+      .select('id', 'email', 'display_name', 'first_name', 'last_name', 'password_changed_at', 'preferred_language', 'portal_language')
       .first();
     if (!account) throw new AppError('Invalid token', 401, 'CUSTOMER_NOT_FOUND');
     if (session.contactId === undefined) {

@@ -58,12 +58,14 @@ vi.mock('../../i18n/config', () => ({
   default: { language: 'en', changeLanguage: vi.fn(() => Promise.resolve()) },
 }));
 
+const updateProfile = vi.hoisted(() => vi.fn());
 const sessionSpy = vi.fn();
 const dashboardSpy = vi.fn();
 const agreementsSpy = vi.fn();
 
 vi.mock('../../services/customer.service', () => ({
   customerService: {
+    updateProfile,
     session: (...a: unknown[]) => sessionSpy(...a),
     logout: vi.fn(async () => undefined),
     getDashboard: (...a: unknown[]) => dashboardSpy(...a),
@@ -280,5 +282,143 @@ describe('customer portal query cache clears on session loss (#1594)', () => {
     expect(removeQueriesSpy).toHaveBeenCalled();
     expect(await screen.findByText('Beta Shoot')).toBeInTheDocument();
     expect(screen.queryByText('Alpha Wedding')).not.toBeInTheDocument();
+  });
+});
+
+it('changes only the signed-in contact language and updates the cached session', async () => {
+  const contact = { ...customerA, contactId: 42 };
+  sessionSpy.mockResolvedValue({ customer: contact, features, branding });
+  updateProfile.mockResolvedValue({ portalLanguage: 'ar' });
+  function Picker() {
+    const { customer, saveLanguage } = useCustomerAuth();
+    return <button onClick={() => saveLanguage('ar')}>{customer?.portalLanguage || customer?.preferredLanguage}</button>;
+  }
+  renderApp(new QueryClient(), <Picker />);
+  const button = await screen.findByRole('button', { name: 'en' });
+  await act(async () => button.click());
+  expect(updateProfile).toHaveBeenCalledWith({ portalLanguage: 'ar' });
+  expect(button.textContent).toBe('ar');
+  expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toMatchObject({
+    contactId: 42, preferredLanguage: 'en', portalLanguage: 'ar',
+  });
+});
+
+describe('overlapping language saves and session refreshes', () => {
+  const contact = { ...customerA, contactId: 42, rights: { company: 'act' } };
+  const restricted = { ...contact, rights: { company: 'none' } };
+
+  function Picker() {
+    const { customer, saveLanguage } = useCustomerAuth();
+    return <button onClick={() => saveLanguage('ar')}>
+      {customer?.email}:{customer?.portalLanguage || customer?.preferredLanguage}:{customer?.rights?.company}
+    </button>;
+  }
+
+  async function start(next: CustomerProfile | typeof restricted | null) {
+    sessionStorage.clear();
+    sessionSpy.mockResolvedValue({ customer: contact, features, branding });
+    const qc = new QueryClient();
+    renderApp(qc, <Picker />);
+    const button = await screen.findByRole('button', { name: 'a@example.com:en:act' });
+    qc.setQueryData(['customer-dashboard'], 'private');
+    let finishSave!: () => void;
+    let finishRefresh!: () => void;
+    updateProfile.mockReturnValueOnce(new Promise(resolve => {
+      finishSave = () => resolve({ portalLanguage: 'ar' });
+    }));
+    sessionSpy.mockReturnValueOnce(new Promise(resolve => {
+      finishRefresh = () => resolve(next ? { customer: next, features, branding } : null);
+    }));
+    await act(async () => {
+      button.click();
+      window.dispatchEvent(new Event('focus'));
+    });
+    return { qc, button, save: () => act(async () => finishSave()), refresh: () => act(async () => finishRefresh()) };
+  }
+
+  it.each([null, customerB, customerA])('still processes logout or identity switch to %j after saving', async next => {
+    const { qc, save, refresh } = await start(next);
+    await save();
+    await refresh();
+    expect(qc.getQueryData(['customer-dashboard'])).toBeUndefined();
+    expect(JSON.parse(sessionStorage.getItem('customer_profile') || 'null')).toEqual(next);
+    if (!next) expect(screen.getByText('login-page')).toBeInTheDocument();
+  });
+
+  it.each([null, customerB, customerA])('ignores a late save after logout or a switch to %j', async next => {
+    const { save, refresh } = await start(next);
+    await refresh();
+    await save();
+    expect(JSON.parse(sessionStorage.getItem('customer_profile') || 'null')).toEqual(next);
+    if (!next) expect(screen.getByText('login-page')).toBeInTheDocument();
+  });
+
+  it.each(['save', 'refresh'] as const)('keeps fresh rights and language when %s finishes first', async first => {
+    const pending = await start(restricted);
+    await pending[first]();
+    await pending[first === 'save' ? 'refresh' : 'save']();
+    expect(pending.button.textContent).toBe('a@example.com:ar:none');
+    expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toEqual({
+      ...restricted, portalLanguage: 'ar',
+    });
+  });
+});
+
+describe('portal language persistence', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    updateProfile.mockReset();
+    sessionSpy.mockReset().mockResolvedValue({ customer: customerA, features, branding });
+  });
+
+  function Picker() {
+    const { customer, saveLanguage } = useCustomerAuth();
+    return <>
+      <span>{customer?.email}:{customer?.portalLanguage || customer?.preferredLanguage}</span>
+      {['ar', 'fr', 'de'].map(code =>
+        <button key={code} onClick={() => saveLanguage(code)}>{code}</button>)}
+    </>;
+  }
+
+  it('can save from a cached profile after a transient session error', async () => {
+    sessionStorage.setItem('customer_profile', JSON.stringify(customerA));
+    sessionSpy.mockRejectedValueOnce(new Error('temporary network failure'));
+    updateProfile.mockResolvedValueOnce({ portalLanguage: 'ar' });
+    renderApp(new QueryClient(), <Picker />);
+    const button = await screen.findByText('ar');
+    await act(async () => button.click());
+    expect(updateProfile).toHaveBeenCalledWith({ portalLanguage: 'ar' });
+    expect(screen.getByText('a@example.com:ar')).toBeInTheDocument();
+  });
+
+  async function startSave(firstFails = false) {
+    let finish!: () => void;
+    updateProfile.mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => firstFails ? reject(new Error('save failed')) : resolve({ portalLanguage: 'ar' });
+    })).mockResolvedValue({ portalLanguage: 'de' });
+    renderApp(new QueryClient(), <Picker />);
+    const button = await screen.findByText('ar');
+    button.click();
+    screen.getByText('fr').click();
+    screen.getByText('de').click();
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    return () => act(async () => finish());
+  }
+
+  it.each([false, true])('saves the latest pending choice when firstFails=%s', async firstFails => {
+    const finish = await startSave(firstFails);
+    await finish();
+    expect(updateProfile.mock.calls).toEqual([[{ portalLanguage: 'ar' }], [{ portalLanguage: 'de' }]]);
+    expect(screen.getByText('a@example.com:de')).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem('customer_profile')!)).toEqual({ ...customerA, portalLanguage: 'de' });
+  });
+
+  it('discards pending choices when the account changes', async () => {
+    const finish = await startSave();
+    sessionSpy.mockResolvedValueOnce({ customer: customerB, features, branding });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await finish();
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('b@example.com:en')).toBeInTheDocument();
   });
 });

@@ -4245,7 +4245,7 @@
       "timeFormat12h": "12-Stunden (2:30 PM)",
       "timeFormatHelp": "Steuert die Darstellung von Uhrzeiten in der Administration, auf kundenseitigen Seiten und in PDFs. Gespeichert wird weiterhin im 24-Stunden-Format (HH:mm) — nur die Anzeige ändert sich.",
       "adminLanguage": "Ihre Admin-Sprache",
-      "adminLanguageHelp": "Gilt für den Admin-Bereich, nur für Sie auf diesem Gerät. Die Änderung wirkt sofort — Speichern ist nicht nötig.",
+      "adminLanguageHelp": "Wird automatisch für Ihr Administratorkonto auf allen Geräten gespeichert.",
       "customerLanguage": "Sprache für Galerie & Gäste",
       "accountCreditName": "Fotografen-Credit",
       "accountCreditNameHelp": "Wird bei Ihren Uploads als Fotograf angegeben, wenn die Datei keinen Fotografennamen in den Metadaten enthält. Leer lassen für keinen Credit.",

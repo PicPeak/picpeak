@@ -66,6 +66,7 @@ async function customerAuth(req, res, next) {
       displayName: person.display_name,
       firstName: person.first_name,
       lastName: person.last_name,
+      portalLanguage: person.portal_language ?? null,
       preferredLanguage: person.preferred_language || customer.preferred_language || 'en',
     };
     req.token = token;

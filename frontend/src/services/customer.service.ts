@@ -36,6 +36,7 @@ export interface CustomerProfile {
   firstName: string | null;
   lastName: string | null;
   preferredLanguage: string;
+  portalLanguage?: string | null;
 }
 
 /**
@@ -152,6 +153,7 @@ export interface CustomerProfileUpdate {
   state?: string | null;
   countryCode?: string | null;
   preferredLanguage?: string;
+  portalLanguage?: string;
 }
 
 export interface CustomerAccessTokenResponse {

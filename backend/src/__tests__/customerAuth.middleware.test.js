@@ -369,6 +369,7 @@ describe('customerAuth — happy path', () => {
       firstName: 'Charlie',
       lastName: 'Customer',
       preferredLanguage: 'de',
+      portalLanguage: null,
       contactId: null,
       rights: require('../services/customerContactsService').HOLDER_RIGHTS,
     });

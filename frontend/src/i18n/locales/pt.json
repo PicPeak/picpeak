@@ -2297,7 +2297,7 @@
       "accountEmailInvalid": "Insira um e-mail válido",
       "accountSaveSuccess": "Detalhes da conta atualizados",
       "adminLanguage": "O seu idioma de administração",
-      "adminLanguageHelp": "Aplica-se à área administrativa, apenas para você neste dispositivo. Tem efeito imediato — não é preciso salvar.",
+      "adminLanguageHelp": "Salvo automaticamente na sua conta de administrador em todos os dispositivos.",
       "customerLanguage": "Idioma da galeria e dos convidados",
       "accountCreditName": "Crédito da foto",
       "accountCreditNameHelp": "Indicado nas fotos que você envia quando o arquivo não tem nome de fotógrafo nos metadados. Deixe vazio para nenhum crédito.",

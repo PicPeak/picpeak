@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { rememberBrowserLanguage } from '../../i18n/browserDetector';
 import { Globe } from 'lucide-react';
 import { useOnClickOutside } from '../../hooks/useOnClickOutside';
 
@@ -109,12 +110,13 @@ interface LanguageSelectorProps {
    * The gallery passes the languages it has texts in (issue 2550).
    */
   languages?: string[];
+  onLanguageChange?: (language: string) => void;
   /** 'gallery' draws with the gallery theme's tokens instead of the admin UI's. */
   variant?: 'admin' | 'gallery';
   className?: string;
 }
 
-export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ languages, variant = 'admin', className = '' }) => {
+export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ languages, onLanguageChange, variant = 'admin', className = '' }) => {
   const { t, i18n } = useTranslation();
   const [isOpen, setIsOpen] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -123,11 +125,16 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ languages, v
   const offered = languages
     ? languages.map((code) => SUPPORTED_LANGUAGES.find((lang) => lang.code === code)).filter((lang): lang is typeof SUPPORTED_LANGUAGES[number] => !!lang)
     : SUPPORTED_LANGUAGES;
-  const activeCode = (i18n.resolvedLanguage || i18n.language || '').split('-')[0];
+  const activeCode = (i18n?.resolvedLanguage || i18n?.language || '').split('-')[0];
   const currentLanguage = SUPPORTED_LANGUAGES.find(lang => lang.code === activeCode) || offered[0] || SUPPORTED_LANGUAGES[0];
 
   const handleLanguageChange = (languageCode: string) => {
-    i18n.changeLanguage(languageCode);
+    if (onLanguageChange) {
+      onLanguageChange(languageCode);
+    } else {
+      rememberBrowserLanguage(languageCode);
+      void i18n.changeLanguage(languageCode);
+    }
     setIsOpen(false);
   };
 

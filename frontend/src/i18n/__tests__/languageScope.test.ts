@@ -1,3 +1,4 @@
+import { rememberBrowserLanguage } from '../browserDetector';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryRouter } from 'react-router-dom';
 import i18n, { syncLanguageScope } from '../config';
@@ -16,8 +17,10 @@ describe('admin and guest language preferences', () => {
     syncLanguageScope(router.state.location.pathname);
     router.subscribe(({ location }) => syncLanguageScope(location.pathname));
     try {
+      rememberBrowserLanguage('en');
       await i18n.changeLanguage('en');
       await router.navigate('/gallery/wedding');
+      rememberBrowserLanguage('ar');
       await i18n.changeLanguage('ar');
       expect(document.documentElement.dir).toBe('rtl');
       expect(localStorage.getItem('i18nextLng')).toBe('en');
@@ -36,6 +39,7 @@ describe('admin and guest language preferences', () => {
 
   it('preserves a pre-existing admin preference across public pages', async () => {
     localStorage.setItem('i18nextLng', 'ar');
+    rememberBrowserLanguage('en');
     await i18n.changeLanguage('en');
     syncLanguageScope('/customer/dashboard');
     syncLanguageScope('/admin/login');
@@ -46,8 +50,10 @@ describe('admin and guest language preferences', () => {
 
   it('uses separate cookies when the local storage entries are missing', async () => {
     syncLanguageScope('/admin/settings');
+    rememberBrowserLanguage('de');
     await i18n.changeLanguage('de');
     syncLanguageScope('/gallery/test');
+    rememberBrowserLanguage('ar');
     await i18n.changeLanguage('ar');
     localStorage.removeItem('i18nextLng');
     localStorage.removeItem('picpeakGuestLng');

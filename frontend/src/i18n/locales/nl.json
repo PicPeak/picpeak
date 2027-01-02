@@ -1581,7 +1581,7 @@
       "accountEmailInvalid": "Voer een geldig e-mailadres in",
       "accountSaveSuccess": "Accountgegevens bijgewerkt",
       "adminLanguage": "Jouw beheertaal",
-      "adminLanguageHelp": "Geldt voor het beheergedeelte, alleen voor jou op dit apparaat. Werkt direct — opslaan is niet nodig.",
+      "adminLanguageHelp": "Wordt automatisch opgeslagen voor je beheerdersaccount op al je apparaten.",
       "customerLanguage": "Taal voor galerie en gasten",
       "accountCreditName": "Fotocredit",
       "accountCreditNameHelp": "Wordt vermeld bij foto's die je uploadt als het bestand geen fotografennaam in de metadata heeft. Laat leeg voor geen credit.",

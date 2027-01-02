@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { api } from '../config/api';
 import { noteRestoreSignOut } from '../utils/restoreRelogin';
 import { authService } from '../services';
+import { AdminLanguage } from './AdminLanguage';
 import type { AdminUser } from '../types';
 
 interface AdminAuthContextType {
@@ -43,7 +44,7 @@ export const AdminAuthProvider: React.FC<AdminAuthProviderProps> = ({ children }
         if (storedUser) {
           try {
             setUser(JSON.parse(storedUser));
-          } catch (err) {
+          } catch {
             sessionStorage.removeItem('admin_user');
           }
         }
@@ -73,7 +74,7 @@ export const AdminAuthProvider: React.FC<AdminAuthProviderProps> = ({ children }
           setIsAuthenticated(false);
           setUser(null);
         }
-      } catch (error) {
+      } catch {
         // Auth check failed - user needs to login
         sessionStorage.removeItem('admin_user');
         setIsAuthenticated(false);
@@ -125,7 +126,7 @@ export const AdminAuthProvider: React.FC<AdminAuthProviderProps> = ({ children }
         updateUserProfile,
       }}
     >
-      {children}
+      <AdminLanguage preferredLanguage={user?.preferredLanguage} userId={isAuthenticated ? user?.id : undefined}>{children}</AdminLanguage>
     </AdminAuthContext.Provider>
   );
 };

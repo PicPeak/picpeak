@@ -1665,6 +1665,8 @@
       ],
       "reason": "Admin account/role management capability; no names, permissions, role labels, password reset operations or active-user counts. Auth/self-profile endpoints excluded.",
       "route_signatures": [
+        "GET /me/language",
+        "PUT /me/language",
         "GET /me/permissions",
         "GET /",
         "GET /roles",

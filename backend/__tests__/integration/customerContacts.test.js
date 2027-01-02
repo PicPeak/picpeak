@@ -353,6 +353,27 @@ describe('customer contacts', () => {
   });
 
   describe('profile', () => {
+    it('restores separate languages for the holder and a contact after fresh logins', async () => {
+      await makeContact('mia@example.test', MARKETING);
+      const holder = await login(HOLDER_EMAIL);
+      const contact = await login('mia@example.test');
+      await holder.agent.put('/api/customer/profile').send({ preferredLanguage: 'en' }).expect(200);
+      await contact.agent.put('/api/customer/profile').send({ preferredLanguage: 'ar' }).expect(200);
+      await holder.agent.put('/api/customer/profile').send({ portalLanguage: 'de' }).expect(200);
+      await contact.agent.put('/api/customer/profile').send({ portalLanguage: 'fr' }).expect(200);
+      expect((await login(HOLDER_EMAIL)).res.body.customer).toMatchObject({
+        preferredLanguage: 'en', portalLanguage: 'de',
+      });
+      const { agent } = await login('mia@example.test');
+      const session = await agent.get('/api/customer/auth/session').expect(200);
+      expect(session.body.customer).toMatchObject({ preferredLanguage: 'ar', portalLanguage: 'fr' });
+    });
+
+    it.each(['preferredLanguage', 'portalLanguage'])('rejects unsupported %s values', async field => {
+      const { agent } = await login(HOLDER_EMAIL);
+      await agent.put('/api/customer/profile').send({ [field]: 'xx' }).expect(400);
+    });
+
     it('a contact edits their own person, never the holder\'s', async () => {
       const contact = await makeContact('mia@example.test', MARKETING);
       const { agent } = await login('mia@example.test');
@@ -1473,9 +1494,9 @@ describe('customer contacts', () => {
       expect(await contacts.mailRecipients(inactive, 'galleries')).toEqual([]);
     });
 
-    it('refuses an overlong language on the public accept route', async () => {
+    it.each(['xx', 'x'.repeat(9)])('refuses unsupported language %s on the public accept route', async language => {
       const res = await request(app).post('/api/customer/auth/accept-invite').send({
-        token: 'x', password: PASSWORD, profile: { preferred_language: 'x'.repeat(9) },
+        token: 'x', password: PASSWORD, profile: { preferred_language: language },
       });
       expect(res.status).toBe(400);
       expect(res.body.errors.map((error) => error.path)).toContain('profile.preferred_language');
