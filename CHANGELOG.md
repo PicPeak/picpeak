@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.235.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.235.0-beta.0...v3.235.1-beta.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* **db:** clean up rows of deleted galleries and photos on SQLite ([#2940](https://github.com/PicPeak/picpeak/issues/2940)) ([8ba10e2](https://github.com/PicPeak/picpeak/commit/8ba10e29822eb02a89549d6575566cddfbdb774d))
+
 ## [3.235.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.234.0-beta.0...v3.235.0-beta.0) (2027-01-01)
 
 
