@@ -5,6 +5,19 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.237.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.236.1-beta.0...v3.237.0-beta.0) (2027-01-02)
+
+
+### Features
+
+* **events:** internal delivery deadline visible only to admins ([#2951](https://github.com/PicPeak/picpeak/issues/2951)) ([bb20df8](https://github.com/PicPeak/picpeak/commit/bb20df8e1fb2c8e8926ae589487373b9e3a27997))
+
+
+### Bug Fixes
+
+* **dates:** keep calendar days on PostgreSQL servers east of UTC ([#2946](https://github.com/PicPeak/picpeak/issues/2946)) ([c52ea7b](https://github.com/PicPeak/picpeak/commit/c52ea7bbbf543ceef29012a2562f1c494fe9e2f3))
+* **photo-sales:** keep sold line items when a gallery or photo is deleted ([#2954](https://github.com/PicPeak/picpeak/issues/2954)) ([4cd7ed2](https://github.com/PicPeak/picpeak/commit/4cd7ed21a99e13a8d91d2a21618944cd590fe3fd))
+
 ## [3.236.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.236.0-beta.0...v3.236.1-beta.0) (2027-01-02)
 
 
