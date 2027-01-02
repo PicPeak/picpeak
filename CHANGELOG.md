@@ -5,6 +5,15 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.236.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.236.0-beta.0...v3.236.1-beta.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* **accounting:** count passed-on costs with the invoice they are billed on ([#2938](https://github.com/PicPeak/picpeak/issues/2938)) ([e4b3e91](https://github.com/PicPeak/picpeak/commit/e4b3e914a899f402cc91d9c3087c7704da3b2e4d))
+* **db:** remove guests and gallery folders of deleted galleries on SQLite ([#2948](https://github.com/PicPeak/picpeak/issues/2948)) ([74058cd](https://github.com/PicPeak/picpeak/commit/74058cd758f4ab18aa79f223710780e4a215bcc1))
+* **photos:** bulk-add a category when no chosen photo needs a new primary ([#2947](https://github.com/PicPeak/picpeak/issues/2947)) ([a709958](https://github.com/PicPeak/picpeak/commit/a709958e5e65696f994530067698006cf193188b))
+
 ## [3.236.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.235.1-beta.0...v3.236.0-beta.0) (2027-01-02)
 
 
