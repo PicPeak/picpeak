@@ -227,6 +227,8 @@ describe('photoSales mark-paid-and-grant fulfilment paths', () => {
       expect(purchases).toHaveLength(1);
       expect(purchases[0].photo_id).toBe(photoId);
       expect(purchases[0].amount_cents).toBe(500);
+      // Snapshots that outlive the photo and gallery (migration 425).
+      expect(purchases[0]).toMatchObject({ photo_filename: `${slug}.jpg`, gallery_name: `Gallery ${slug}` });
 
       const emails = await db('email_queue').where({ recipient_email: 'stripe-buyer@example.com' });
       expect(emails).toHaveLength(1);
@@ -404,6 +406,8 @@ describe('photoSales mark-paid-and-grant fulfilment paths', () => {
       expect(completed.email_sent).toBeTruthy();
 
       expect(await db('photo_purchases').where({ order_id: orderToken })).toHaveLength(1);
+      expect(await db('photo_purchases').where({ order_id: orderToken }).first())
+        .toMatchObject({ photo_filename: `${slug}.jpg`, gallery_name: `Gallery ${slug}` });
       expect(await db('email_queue').where({ recipient_email: 'legacy-buyer@example.com' })).toHaveLength(1);
 
       // Replay must be idempotent

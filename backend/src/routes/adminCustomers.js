@@ -1418,7 +1418,7 @@ router.get('/:id/photo-orders', [
 
   const orderIds = rows.map((r) => r.order_id);
   const allPurchases = orderIds.length
-    ? await db('photo_purchases').whereIn('order_id', orderIds).select('id', 'order_id', 'photo_id')
+    ? await db('photo_purchases').whereIn('order_id', orderIds).select('id', 'order_id', 'photo_id', 'gallery_name')
     : [];
   const purchasesByOrder = new Map();
   for (const p of allPurchases) {
@@ -1442,7 +1442,8 @@ router.get('/:id/photo-orders', [
       ...summary,
       gallery_id: row.gallery_id != null ? Number(row.gallery_id) : null,
       gallery_slug: row.gallery_slug || null,
-      gallery_name: row.gallery_name || null,
+      // The line items' snapshot once the gallery is gone (migration 425).
+      gallery_name: row.gallery_name || purchaseRows.find((p) => p.gallery_name)?.gallery_name || null,
     };
   });
 

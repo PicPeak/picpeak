@@ -1713,7 +1713,7 @@ router.get('/photo-orders', customerAuth, async (req, res) => {
     const orderIds = rows.map((row) => row.order_id);
     const purchaseRows = await db('photo_purchases')
       .whereIn('order_id', orderIds)
-      .select('order_id', 'photo_id', 'purchased_at', 'expires_at');
+      .select('order_id', 'photo_id', 'purchased_at', 'expires_at', 'gallery_name');
 
     const galleryIds = [...new Set(rows.map((r) => Number(r.gallery_id)).filter((id) => Number.isInteger(id) && id > 0))];
     const allPhotoIds = [...new Set(purchaseRows.map((p) => Number(p.photo_id)).filter((id) => Number.isInteger(id) && id > 0))];
@@ -1781,7 +1781,8 @@ router.get('/photo-orders', customerAuth, async (req, res) => {
         order_id: String(row.order_id),
         gallery_id: row.gallery_id != null ? Number(row.gallery_id) : null,
         gallery_slug: row.gallery_slug || null,
-        gallery_name: row.gallery_name || null,
+        // The line items' snapshot once the gallery is gone (migration 425).
+        gallery_name: row.gallery_name || orderPurchases.find((p) => p.gallery_name)?.gallery_name || null,
         payment_provider: row.payment_provider,
         status: String(row.status),
         total_cents: canSeeBills ? Number(row.total_cents || 0) : null,

@@ -518,6 +518,71 @@ describe('customer portal photo orders (#2348)', () => {
       expect(res.body.orders[0].order_id).toBe('ord-own');
     });
 
+    it('admin customer orders name a deleted gallery from the line items\' snapshot (migration 425)', async () => {
+      const request = require('supertest');
+      db.mockImplementation((table) => {
+        if (table === 'photo_purchase_orders as ppo') {
+          return {
+            leftJoin: () => ({
+              where: () => ({
+                whereNotIn: () => ({
+                  orderBy: () => ({
+                    select: async () => [
+                      { order_id: 'ord-gone', gallery_id: null, event_id: null, gallery_name: null, status: 'completed', total_cents: 900, currency: 'EUR', purchased_at: nowIso, expires_at: future },
+                    ],
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'photo_purchases') {
+          return {
+            whereIn: () => ({
+              select: async () => [
+                { id: 1, order_id: 'ord-gone', photo_id: null, gallery_name: 'Deleted wedding' },
+                { id: 2, order_id: 'ord-gone', photo_id: null, gallery_name: 'Deleted wedding' },
+              ],
+            }),
+          };
+        }
+        return { where: () => ({ first: async () => null }) };
+      });
+
+      let app;
+      jest.isolateModules(() => {
+        jest.doMock('../../../middleware/auth', () => ({
+          adminAuth: (req, _res, next) => {
+            req.admin = { id: 7, role: 'super_admin', is_super_admin: true, permissions: ['customers.view'] };
+            next();
+          },
+        }));
+        jest.doMock('../../../middleware/permissions', () => ({
+          requirePermission: () => (_req, _res, next) => next(),
+        }));
+        jest.doMock('../../../services/customerAccountsService', () => ({
+          getCustomerById: jest.fn(async (id) => ({ id, email: 'alice@example.com' })),
+        }));
+        jest.doMock('../../../middleware/ownership', () => ({
+          filterOwnedEventIds: (admin, ids) => ids,
+          seesAllEvents: () => true,
+          canAccessEvent: () => true,
+        }));
+
+        const express = require('express');
+        const adminCustomersRouter = require('../../../routes/adminCustomers');
+        app = express();
+        app.use(express.json());
+        app.use('/api/admin/customers', adminCustomersRouter);
+      });
+
+      const res = await request(app).get('/api/admin/customers/42/photo-orders');
+      expect(res.status).toBe(200);
+      expect(res.body.orders).toEqual([expect.objectContaining({
+        order_id: 'ord-gone', gallery_id: null, gallery_name: 'Deleted wedding', photo_count: 2, total_cents: 900,
+      })]);
+    });
+
     it('gallery single download lets verified purchasedAccess bypass originalAssetDenial when allow_downloads is false', async () => {
       const request = require('supertest');
       const originalAssetDenial = jest.fn(async () => ({ error: 'Downloads are disabled for this gallery' }));

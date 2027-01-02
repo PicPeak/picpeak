@@ -224,6 +224,40 @@ describe('rows of deleted galleries and photos on SQLite', () => {
     expect(await fkViolations()).toEqual([]);
   });
 
+  it('keeps sold line items with the gallery and photo cleared (migration 425)', async () => {
+    const photoTrash = require('../../src/services/photoTrash');
+    const migration422 = require('../../migrations/core/422_cleanup_orphaned_gallery_guests_folders');
+    const eventId = await makeEvent();
+    const photoId = await makePhoto(eventId);
+    const purgeEvent = await makeEvent();
+    const purged = await makePhoto(purgeEvent);
+    const kept = await makePhoto(purgeEvent);
+    const [orderA, orderB] = [`sold-a-${eventId}`, `sold-b-${purgeEvent}`];
+    const line = (galleryId, pid, orderId) => ({
+      order_id: orderId, gallery_id: galleryId, photo_id: pid, buyer_email: 'buyer@example.com',
+      purchased_at: now(), expires_at: now(), access_token: `tok-${orderId}`, currency: 'EUR',
+      amount_cents: 500, photo_filename: `sold-${pid}.jpg`, gallery_name: `Gallery ${galleryId}`,
+    });
+    await db('photo_purchases').insert([line(eventId, photoId, orderA), line(purgeEvent, purged, orderB), line(purgeEvent, kept, orderB)]);
+
+    await admin(request(app).delete(`/api/admin/events/${eventId}`)).expect(200);
+    const photo = await db('photos').where({ id: purged }).first();
+    expect(await photoTrash.trashPhoto(photo, adminId, 30)).toBe(true);
+    expect(await photoTrash.purgePhoto(await db('events').where({ id: purgeEvent }).first(), photo)).toBe(true);
+
+    expect(await db('photo_purchases').where({ order_id: orderA }).first()).toMatchObject({
+      gallery_id: null, photo_id: null, amount_cents: 500, photo_filename: `sold-${photoId}.jpg`, gallery_name: `Gallery ${eventId}`,
+    });
+    const b = await db('photo_purchases').where({ order_id: orderB }).orderBy('id');
+    expect(b.map((r) => [r.gallery_id, r.photo_id, r.photo_filename])).toEqual([
+      [purgeEvent, null, `sold-${purged}.jpg`], [purgeEvent, kept, `sold-${kept}.jpg`],
+    ]);
+    // A NULL foreign key passes the check, and 422 only sweeps non-NULL ones.
+    expect(Array.from(await db.raw('PRAGMA foreign_key_check(photo_purchases)'))).toEqual([]);
+    await migration422.up(db);
+    expect(await db('photo_purchases').whereIn('order_id', [orderA, orderB])).toHaveLength(3);
+  });
+
   it('a file removed from the watched folder takes its feedback and access logs', async () => {
     const fileWatcher = require('../../src/services/fileWatcher');
     const { getStoragePath } = require('../../src/config/storage');

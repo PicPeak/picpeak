@@ -89,4 +89,25 @@ describe('restoring an archive that predates the unique index (#1162)', () => {
     await expect(createExternalRelpathIndex(knex)).resolves.toBeUndefined();
     expect(await knex('photos').count('* as c').first()).toEqual({ c: 2 });
   });
+
+  it('keeps sold line items: moved to the survivor, or kept with the photo cleared (migration 425)', async () => {
+    await knex.schema.dropTableIfExists('photo_purchases');
+    await knex.schema.createTable('photo_purchases', (t) => {
+      t.increments('id'); t.string('order_id'); t.integer('photo_id').nullable(); t.integer('amount_cents');
+      t.unique(['order_id', 'photo_id']);
+    });
+    await dropExternalRelpathIndex(knex);
+    await knex.batchInsert('photos', ARCHIVE_ROWS, 100);
+    // o1 bought the duplicate only; o2 bought both tiles of the same file.
+    await knex('photo_purchases').insert([
+      { order_id: 'o1', photo_id: 2, amount_cents: 500 },
+      { order_id: 'o2', photo_id: 1, amount_cents: 500 },
+      { order_id: 'o2', photo_id: 2, amount_cents: 500 },
+    ]);
+
+    expect(await dedupeExternalPhotos(knex)).toBe(1);
+    expect((await knex('photo_purchases').orderBy('id')).map((r) => [r.order_id, r.photo_id]))
+      .toEqual([['o1', 1], ['o2', 1], ['o2', null]]);
+    await knex.schema.dropTable('photo_purchases');
+  });
 });
