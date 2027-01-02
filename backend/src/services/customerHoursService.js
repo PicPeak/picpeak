@@ -25,6 +25,7 @@
 const { db, logActivity } = require('../database/db');
 const { adminActivityActor } = require('../utils/activityActor');
 const { AppError } = require('../utils/errors');
+const { toDateOnly } = require('../utils/dateOnly');
 const invoiceService = require('./invoiceService');
 const { auditedDelete, auditedInsert, auditedUpdate } = require('./accountingHistory');
 const { isOpenForLineChanges, retotalUnissuedInvoice } = require('./invoice/drafts');
@@ -122,13 +123,9 @@ function isEntryLocked(entry, invoice) {
 function buildLineItemFromEntry(entry, rateMinor) {
   const hours = (entry.duration_minutes / 60).toFixed(2);
   // Keep the entry description portable (admin's locale formatting happens at
-  // PDF render time). `entry_date` is a `date` column: Postgres hands it back as
-  // a JS Date, SQLite as a 'YYYY-MM-DD' string — so `String(dateObj).slice(0,10)`
-  // would bake "Wed Apr 06" into the invoice line on PG. Normalise via the Date
-  // branch (see feedback_pg_date_columns_serialize).
-  const datePart = entry.entry_date instanceof Date
-    ? entry.entry_date.toISOString().slice(0, 10)
-    : String(entry.entry_date).slice(0, 10);
+  // PDF render time). toDateOnly because the text is baked into the invoice:
+  // Postgres hands `entry_date` back as a Date at local midnight.
+  const datePart = toDateOnly(entry.entry_date);
   const note = (entry.description || '').trim();
   const description = `${datePart} ${entry.start_time}–${entry.end_time} (${hours}h)${note ? ': ' + note : ''}`;
   const qty = Number(hours);

@@ -130,7 +130,9 @@ async function ensureEventMatchesCustomer(eventId, customerAccountId, trx = db) 
 function computeScheduledSendAt(trigger, offsetDays, eventDate, baseDate = new Date()) {
   const ms = 24 * 60 * 60 * 1000;
   const offset = ensureInt(offsetDays) * ms;
-  const eventTs = eventDate ? new Date(eventDate).getTime() : null;
+  // The callers cut issue and due dates from the result's UTC day, so count
+  // from UTC midnight of the event day, not from pg's local-midnight Date.
+  const eventTs = eventDate ? new Date(toDateOnly(eventDate)).getTime() : null;
   switch (trigger) {
   case 'quote_accepted':
     return new Date(baseDate.getTime() + offset);

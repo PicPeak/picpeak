@@ -35,7 +35,7 @@ function deriveOffsetDays(invoice) {
     ? invoice.event_date
     : invoice.issue_date;
   if (!anchor) return 0;
-  const anchorDate = new Date(anchor);
+  const anchorDate = new Date(toDateOnly(anchor));
   if (Number.isNaN(anchorDate.getTime())) return 0;
   return Math.round((sched.getTime() - anchorDate.getTime()) / MS_PER_DAY);
 }

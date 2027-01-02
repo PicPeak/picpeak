@@ -154,11 +154,9 @@ async function sendInvoiceOnce(id, adminId, options = {}) {
     // toggle) — leave it untouched.
     const oldBase = invoice.scheduled_send_at
       ? new Date(invoice.scheduled_send_at)
-      : new Date(invoice.issue_date);
+      : new Date(toDateOnly(invoice.issue_date));
     const oldAutoDue = computeDueDate(oldBase, netDays).toISOString().slice(0, 10);
-    const storedDue = invoice.due_date
-      ? new Date(invoice.due_date).toISOString().slice(0, 10)
-      : null;
+    const storedDue = toDateOnly(invoice.due_date);
     const updates = { issue_date: sendDateIso, updated_at: new Date() };
     if (storedDue && storedDue === oldAutoDue) {
       updates.due_date = computeDueDate(new Date(sendDateIso), netDays).toISOString().slice(0, 10);

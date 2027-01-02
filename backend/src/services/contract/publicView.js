@@ -12,6 +12,7 @@ const { db } = require('../../database/db');
 const { AppError } = require('../../utils/errors');
 const { getAppSetting } = require('../../utils/appSettings');
 const { markdownToPlain } = require('../../utils/placeholders');
+const { toDateOnly } = require('../../utils/dateOnly');
 
 // Normalise a Settings → Branding logo value (absolute URL, /-rooted path,
 // or bare `uploads/...` filename) into a URL the public page can load.
@@ -52,8 +53,8 @@ function publicContractView(contract, display, customer, profile, brandingLogoUr
     contractNumber: contract.contract_number,
     status: contract.status,
     language: contract.language,
-    issueDate: contract.issue_date,
-    validUntil: contract.valid_until,
+    issueDate: toDateOnly(contract.issue_date),
+    validUntil: toDateOnly(contract.valid_until),
     title: display.title || contract.title,
     introText: display.introText ? markdownToPlain(display.introText) : display.introText,
     outroText: display.outroText ? markdownToPlain(display.outroText) : display.outroText,

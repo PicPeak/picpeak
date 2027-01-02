@@ -1348,8 +1348,8 @@ async function getProjectOverview(id, perms = {}, admin = null) {
   // `date` columns leave as bare days, as on every other document payload
   // (issue 2333): the pg Date would reach the browser as UTC midnight, a day
   // early west of UTC, and sort apart from the same row on SQLite.
-  for (const row of [...out.quotes, ...out.contracts, ...out.invoices]) {
-    for (const col of ['issue_date', 'valid_until', 'due_date']) if (col in row) row[col] = toDateOnly(row[col]);
+  for (const row of [...out.events, ...out.quotes, ...out.contracts, ...out.invoices, ...out.hours.entries]) {
+    for (const col of ['event_date', 'issue_date', 'valid_until', 'due_date', 'entry_date']) if (col in row) row[col] = toDateOnly(row[col]);
   }
 
   return out;

@@ -61,12 +61,6 @@ const DISPOSITION_DOC_STATUS = {
   abgelehnt: 'declined',
 };
 
-function toIsoDate(v) {
-  if (!v) return null;
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  return String(v).slice(0, 10);
-}
-
 // ── Accounting settings (app_settings, type 'accounting') ───────────────────
 async function getAccountingSettings() {
   const keys = ['accounting_km_rate_minor', 'accounting_per_diem_rate_minor', 'accounting_require_proof',
@@ -124,8 +118,8 @@ function transformInbound(row) {
     pageCount: row.page_count,
     supplierName: row.supplier_name,
     invoiceNumber: row.invoice_number,
-    invoiceDate: toIsoDate(row.invoice_date),
-    dueDate: toIsoDate(row.due_date),
+    invoiceDate: toDateOnly(row.invoice_date),
+    dueDate: toDateOnly(row.due_date),
     currency: row.currency,
     netAmountMinor: row.net_amount_minor,
     vatAmountMinor: row.vat_amount_minor,
@@ -808,7 +802,7 @@ async function listCustomerRebills(customerId) {
     return {
       id: r.id,
       supplierName: r.supplier_name || null,
-      date: toIsoDate(r.invoice_date),
+      date: toDateOnly(r.invoice_date),
       currency: r.currency || null,
       costMinor: base,
       rebilledMinor: base + computeMarkupMinor(base, markup),
