@@ -4,7 +4,7 @@ const { toMinorUnits } = require('./priceRules');
 const { db } = require('../../database/db');
 const { quoteOf, checkoutError, OPEN } = require('./checkoutReservation');
 const { signPhotoSale, sellablePhotos, isGalleryOnSale } = require('./sellable');
-const { reservationExpiry, purchaseRows, sendPurchaseEmail } = require('./fulfilment');
+const { reservationExpiry, purchaseRows, purchasePhotoNames, sendPurchaseEmail } = require('./fulfilment');
 
 function reservationParameter(url) {
   if (typeof url !== 'string') return false;
@@ -85,6 +85,7 @@ async function grantReservation(local, remote, gallery, photoIds) {
         recovery_error: null, recovery_needs_attention: false, updated_at: new Date(now).toISOString() });
     if (!changed) return false;
     await trx('photo_purchases').insert(purchaseRows({ orderId: local.order_id, galleryId: gallery.id, buyerEmail,
+      galleryName: event.event_name || null, photoNames: await purchasePhotoNames(trx, quote.lines),
       purchasedAt: new Date(now).toISOString(), expiresAt, accessToken: local.access_token, currency: quote.currency, lines: quote.lines }));
     return true;
   });

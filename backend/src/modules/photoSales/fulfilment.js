@@ -20,11 +20,22 @@ function reservationExpiry(order, gallery, now = Date.now()) {
   return end ? new Date(Math.min(Date.parse(end), Date.parse(purchaseExpiry(gallery, now)))).toISOString() : null;
 }
 
-function purchaseRows({ orderId, galleryId, buyerEmail, purchasedAt, expiresAt, accessToken, currency, lines }) {
+/** Original filenames of the photos a purchase grants, by id (migration 395). */
+async function purchasePhotoNames(trx, lines) {
+  const photos = await trx('photos').whereIn('id', lines.map((line) => Number(line.photoId)))
+    .select('id', 'filename', 'original_filename');
+  return new Map(photos.map((p) => [Number(p.id), p.original_filename || p.filename || null]));
+}
+
+// photo_filename and gallery_name are snapshots (migration 395): the line
+// item outlives its photo and gallery as a bookkeeping record.
+function purchaseRows({ orderId, galleryId, galleryName = null, photoNames = new Map(), buyerEmail, purchasedAt, expiresAt, accessToken, currency, lines }) {
   return lines.map((line) => ({
     order_id: orderId,
     gallery_id: galleryId,
     photo_id: Number(line.photoId),
+    photo_filename: photoNames.get(Number(line.photoId)) || null,
+    gallery_name: galleryName,
     buyer_email: buyerEmail,
     purchased_at: purchasedAt,
     expires_at: expiresAt,
@@ -85,4 +96,4 @@ async function sendPurchaseEmail(order, galleryName, photoCount) {
   });
 }
 
-module.exports = { purchaseExpiry, reservationExpiry, purchaseRows, purchaseEmailVariables, sendPurchaseEmail };
+module.exports = { purchaseExpiry, reservationExpiry, purchaseRows, purchasePhotoNames, purchaseEmailVariables, sendPurchaseEmail };

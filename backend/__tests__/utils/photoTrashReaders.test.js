@@ -34,6 +34,7 @@ const ALL_ROWS = {
   'services/archiveService.js': [7, 'runs after purgeEventTrash; the rows must match the files that go into the zip, and every derived copy is reset, the edited render (and the applied revision\'s) included'],
   'services/downloadJobService.js': [3, 'the edit revisions of photos a live query resolved for a job, which of them a failed crop withholds, and whether a photo a ready job left out has an edit (issue 2619)'],
   'services/backgroundProcessor.js': [3, 'state of a processing run already in flight; the gallery of the photo it just processed (photo sales preview)'],
+  'modules/photoSales/fulfilment.js': [1, 'the filename snapshot a sold line item keeps of the photos it grants, by id (migration 395)'],
   'modules/photoSales/salesRenditions.js': [3, 'bookkeeping of a photo\'s own persisted sales preview by id (read, replace, record)'],
   'services/backupManifest.js': [1, 'backup manifest counts every row it carries'],
   'services/databaseBackup.js': [1, 'restore-time reset of every row'],

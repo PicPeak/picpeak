@@ -481,6 +481,8 @@ describe('Stripe photo checkout (real routes, migrated database and SDK signatur
     expect((await readOrder(order)).status).toBe('refunded');
     const row = await db('photo_purchases').where({ order_id: order.order_id }).first();
     expect(Date.parse(row.expires_at)).toBeLessThanOrEqual(Date.now());
+    // The refunded line item keeps its snapshots (migration 395).
+    expect(row).toMatchObject({ gallery_name: 'Photo sales', photo_filename: expect.stringMatching(/^Original \d+\.jpg$/) });
   });
 
   test('failed email queue is retried after an already committed purchase', async () => {
@@ -722,6 +724,8 @@ describe('Stripe photo checkout (real routes, migrated database and SDK signatur
     expect(result.status).toBe(200);
     expect(await readOrder(local)).toMatchObject({ status: 'completed', order_id: local.order_id, provider_order_id: remote.token });
     expect(await db('photo_purchases').where({ order_id: local.order_id })).toHaveLength(1);
+    expect(await db('photo_purchases').where({ order_id: local.order_id }).first())
+      .toMatchObject({ gallery_name: 'Photo sales', photo_filename: expect.stringMatching(/^Original \d+\.jpg$/) });
     await deliverSnipcart(reply.body.snipcart, { token: remote.token });
     expect(await db('photo_purchases').where({ order_id: local.order_id })).toHaveLength(1);
     const status = await request(app).get(`/api/photo-checkout/${local.checkout_token}`).set('X-Photo-Checkout-Key', browserKey);

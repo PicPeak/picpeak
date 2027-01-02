@@ -1,7 +1,7 @@
 'use strict';
 const { db } = require('../../database/db');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
-const { reservationExpiry, purchaseRows, sendPurchaseEmail } = require('./fulfilment');
+const { reservationExpiry, purchaseRows, purchasePhotoNames, sendPurchaseEmail } = require('./fulfilment');
 const { isGalleryOnSale, sellablePhotos } = require('./sellable');
 const { stripeClient, stripeConfiguration } = require('./stripeClient');
 const { quoteOf, checkoutError, OPEN } = require('./checkoutReservation');
@@ -239,6 +239,7 @@ async function reconcileSession(order, session, { failed = false, client = strip
     if (!changed) return (await trx('photo_purchase_orders').where({ id: order.id }).first('status'))?.status === 'completed';
     await trx('photo_purchases').insert(purchaseRows({
       orderId: order.order_id, galleryId: current.id, buyerEmail, purchasedAt: now,
+      galleryName: current.event_name || null, photoNames: await purchasePhotoNames(trx, quote.lines),
       expiresAt, accessToken: order.access_token, currency: order.currency, lines: quote.lines,
     }));
     return true;

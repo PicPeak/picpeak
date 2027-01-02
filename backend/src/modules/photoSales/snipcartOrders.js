@@ -2,7 +2,7 @@
 const { db } = require('../../database/db');
 const { createPurchaseAccessToken } = require('./purchaseAccess');
 const logger = require('../../utils/logger');
-const { purchaseExpiry, purchaseRows, sendPurchaseEmail } = require('./fulfilment');
+const { purchaseExpiry, purchaseRows, purchasePhotoNames, sendPurchaseEmail } = require('./fulfilment');
 const { allocateFreeLines, toMinorUnits } = require('./priceRules');
 const { OPEN, REFUSING } = require('./orderStatus');
 const { isDiscountId } = require('./promoDiscount');
@@ -284,6 +284,7 @@ async function grantOrder(order) {
       });
       await trx('photo_purchases').insert(purchaseRows({
         orderId: orderToken, galleryId: gallery.id, buyerEmail, purchasedAt,
+        galleryName: currentGallery.event_name || null, photoNames: await purchasePhotoNames(trx, allocation),
         expiresAt, accessToken, currency: SALES_CURRENCY, lines: allocation,
       }));
     });

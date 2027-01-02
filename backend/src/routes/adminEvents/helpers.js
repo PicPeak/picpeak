@@ -445,8 +445,9 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
       await trx(table).where('event_id', eventId).del();
     }
     await trx('photo_checkout_verifications').where('gallery_id', eventId).del();
-    await trx('photo_purchases').where('gallery_id', eventId).del();
-    // Kept, with the gallery cleared (ON DELETE SET NULL).
+    // Kept, with the gallery cleared (ON DELETE SET NULL). Sold line items
+    // (migration 395) keep gallery_name and photo_filename as snapshots.
+    await trx('photo_purchases').where('gallery_id', eventId).update({ gallery_id: null });
     await trx('customer_documents').where('event_id', eventId).update({ event_id: null });
     await trx('customer_document_requests').where('event_id', eventId).update({ event_id: null });
     await trx('photo_purchase_orders').where('gallery_id', eventId).update({ gallery_id: null });

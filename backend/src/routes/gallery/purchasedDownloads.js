@@ -77,7 +77,9 @@ router.get('/purchased-downloads/:accessToken', noStoreCache, async (req, res) =
       .where({ order_id: order.order_id, access_token: accessToken })
       .select('id', 'photo_id', 'expires_at', 'purchased_at', 'gallery_id', 'access_token');
 
-    const activeRows = accessRows.filter((row) => verifyPurchaseAccess(row, gallery));
+    // A line item whose photo was deleted is kept for bookkeeping (migration
+    // 395) with photo_id NULL; it grants nothing.
+    const activeRows = accessRows.filter((row) => row.photo_id != null && verifyPurchaseAccess(row, gallery));
     if (!activeRows.length) {
       return res.status(403).json({ error: 'Access expired' });
     }
