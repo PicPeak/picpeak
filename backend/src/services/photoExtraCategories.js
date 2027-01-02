@@ -125,7 +125,10 @@ async function addCategory(trx, photos, categoryId) {
     await trx('photos').whereIn('id', part).update({ category_id: categoryId });
   }
   const withPrimary = photos.filter((p) => p.category_id != null && Number(p.category_id) !== Number(categoryId));
-  if (!withPrimary.length) return without;
+  const result = [...without];
+  // Only these got a new primary: the automatic marker is about the primary.
+  result.primaryChanged = new Set(without.map(Number));
+  if (!withPrimary.length) return result;
   const existing = new Set();
   for (const part of chunks(withPrimary.map((p) => p.id))) {
     const rows = await trx(TABLE).whereIn('photo_id', part).where('category_id', categoryId).select('photo_id');
@@ -142,9 +145,7 @@ async function addCategory(trx, photos, categoryId) {
   // Small batches: SQLite compiles a multi-row insert into one compound
   // SELECT, which it caps at 500 terms.
   for (let i = 0; i < rows.length; i += INSERT_BATCH) await trx(TABLE).insert(rows.slice(i, i + INSERT_BATCH));
-  const result = [...without, ...added.map((p) => p.id)];
-  // Only these got a new primary: the automatic marker is about the primary.
-  result.primaryChanged = new Set(without.map(Number));
+  added.forEach((p) => result.push(p.id));
   return result;
 }
 
