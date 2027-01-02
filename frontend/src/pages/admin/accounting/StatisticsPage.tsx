@@ -184,7 +184,7 @@ export const StatisticsPage: React.FC = () => {
       <div className="space-y-6">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Figure label={t('statistics.revenue', 'Revenue')} hint={t('statistics.skontoHint', 'Early-payment discounts are not deducted, as in the tax report.')} value={money(revenue)} sub={compare(sum((m) => m.revenueMinor, compared), sum((m) => m.previousRevenueMinor, compared))} />
-          <Figure label={t('statistics.costs', 'Costs')} value={money(costs)} />
+          <Figure label={t('statistics.costs', 'Costs')} hint={t('statistics.costsHint', 'Costs passed on to a client count in the month of that client invoice, even if that lies outside the period shown. In the tax report they count on the supplier\'s date.')} value={money(costs)} />
           <Figure label={t('statistics.profit', 'Profit')} value={money(revenue - costs)} sub={compare(sum((m) => m.profitMinor, compared), sum((m) => m.previousProfitMinor, compared))} />
         </div>
 
@@ -295,7 +295,7 @@ export const StatisticsPage: React.FC = () => {
             ariaLabel={t('statistics.chart.revenuePerYear', 'Revenue by year')}
           />
         </ChartCard>
-        <ChartCard title={t('statistics.chart.profitPerYear', 'Costs and profit by year')}>
+        <ChartCard title={t('statistics.chart.profitPerYear', 'Costs and profit by year')} hint={years.some((y) => y.revenue.rebilledCosts) ? t('statistics.costsHint', 'Costs passed on to a client count in the month of that client invoice, even if that lies outside the period shown. In the tax report they count on the supplier\'s date.') : undefined}>
           <PeriodChart
             labels={labels}
             bars={costBars(years)}

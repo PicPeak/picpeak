@@ -15858,6 +15858,7 @@
     "nextYear": "Nächstes Jahr",
     "currency": "Währung",
     "revenue": "Umsatz",
+    "costsHint": "Weiterverrechnete Kosten zählen im Monat der Kundenrechnung, auch wenn dieser außerhalb des gezeigten Zeitraums liegt. Im Steuerbericht zählen sie am Datum des Lieferanten.",
     "skontoHint": "Skonto ist nicht abgezogen, wie im Steuerbericht.",
     "costs": "Kosten",
     "profit": "Gewinn",

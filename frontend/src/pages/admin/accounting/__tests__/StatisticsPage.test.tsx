@@ -87,6 +87,20 @@ describe('StatisticsPage', () => {
     expect(within(table).queryByText('Print sales')).toBeNull();
   });
 
+  it('says when passed-on costs count, also in a year without any and over all years', async () => {
+    // A December bill passed on in January is missing from the year before too.
+    const { costMinor, profitMinor, revenueMinor, costs, revenue } = months[0];
+    service.getYears.mockResolvedValue({
+      currency: 'CHF', chfExpensesLeftOut: false,
+      years: [{ year: 2026, costMinor, profitMinor, revenueMinor, costs, revenue: { ...revenue, rebilledCosts: 8840 }, revenueGoalMinor: null, profitGoalMinor: null }],
+    });
+    show(<StatisticsPage />);
+    expect(await screen.findByRole('button', { name: /count in the month of that client invoice/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'All years' }));
+    const chart = (await screen.findByText('Costs and profit by year')).parentElement!;
+    expect(chart).toHaveTextContent(/count in the month of that client invoice/);
+  });
+
   it('says why an admin with own documents only gets no figures', async () => {
     service.getYear.mockRejectedValue({ response: { status: 403, data: { code: 'CRM_COMPLETE_VIEW_REQUIRED' } } });
     show(<StatisticsPage />);

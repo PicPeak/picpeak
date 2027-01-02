@@ -20,6 +20,11 @@
  * which already counts. What was received and is not booked yet is reported
  * on its own.
  *
+ * A cost that was passed on counts on the issue date of the invoice it is
+ * billed on, not on its own date: otherwise a December bill passed on in
+ * January reads as a loss in one year and as profit in the next. This is
+ * where the costs of a period can differ from the tax report.
+ *
  * Goals: the revenue goal counts everything but rebilledCosts (passing on a
  * large supplier bill does not reach a goal). The profit goal is revenue
  * minus all costs.
@@ -30,7 +35,7 @@
 
 const { db, logActivity } = require('../database/db');
 const { assertCompleteCrmView } = require('../database/crmAccess');
-const { getTaxReport } = require('./taxReportService');
+const { getTaxReport, listCountedInvoices, loadCosts } = require('./taxReportService');
 const { listCardPhotoSales, cardSaleCurrencies } = require('./cardPhotoSales');
 const { listPendingRebillSummary } = require('./expenseService');
 const { depositReceivedMinor } = require('./bookingService');
@@ -43,6 +48,7 @@ const goalMath = require('../utils/financialGoals');
 const REVENUE_SOURCES = ['services', 'prints', 'photoSales', 'rebillMarkup', 'rebilledCosts'];
 const COST_SOURCES = ['incoming', 'expenses'];
 const FIRST_DAY = '1900-01-01';
+const LAST_DAY = '9999-12-31';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -86,31 +92,62 @@ async function printInvoiceIds() {
   return ids;
 }
 
-/** Per invoice: the passed-on cost and the markup in its re-billed lines. */
-async function rebillsByInvoice() {
-  const out = new Map();
-  const add = (rows, baseOf) => {
+/**
+ * byInvoice: the passed-on cost and the markup in an invoice's re-billed lines.
+ * invoiceOf: 'incoming:<id>' / 'expense:<id>' → the invoice it is billed on.
+ * Older documents can point at a line that an edit of the invoice replaced.
+ * Their amount cannot be told apart then, but the invoice is still known.
+ */
+async function loadRebills() {
+  const byInvoice = new Map();
+  const invoiceOf = new Map();
+  const add = (source, rows, baseOf) => {
     for (const r of rows) {
+      invoiceOf.set(`${source}:${r.id}`, Number(r.invoice_id ?? r.billed_invoice_id));
+      if (r.invoice_id == null) continue;
       const line = ensureInt(r.line_total_minor);
       // An edited line can be below cost: then all of it is passed-on cost.
       const cost = Math.min(line, baseOf(r));
-      const entry = out.get(Number(r.invoice_id)) || { cost: 0, markup: 0 };
+      const entry = byInvoice.get(Number(r.invoice_id)) || { cost: 0, markup: 0 };
       entry.cost += cost;
       entry.markup += line - cost;
-      out.set(Number(r.invoice_id), entry);
+      byInvoice.set(Number(r.invoice_id), entry);
     }
   };
   // The base is the one the line was built from (expenseService).
-  add(await db('inbound_documents as d')
-    .join('invoice_line_items as l', 'l.id', 'd.billed_invoice_line_item_id')
+  add('incoming', await db('inbound_documents as d')
+    .leftJoin('invoice_line_items as l', 'l.id', 'd.billed_invoice_line_item_id')
+    .whereNotNull('d.billed_invoice_id')
     .whereIn('d.disposition', ['rebill', 'durchlaufend'])
-    .select('l.invoice_id', 'l.line_total_minor', 'd.total_amount_minor', 'd.net_amount_minor'),
+    .select('d.id', 'd.billed_invoice_id', 'l.invoice_id', 'l.line_total_minor', 'd.total_amount_minor', 'd.net_amount_minor'),
   (r) => ensureInt(r.total_amount_minor != null ? r.total_amount_minor : r.net_amount_minor));
-  add(await db('expenses as e')
-    .join('invoice_line_items as l', 'l.id', 'e.billed_invoice_line_item_id')
-    .select('l.invoice_id', 'l.line_total_minor', 'e.chf_amount_minor'),
+  add('expense', await db('expenses as e')
+    .leftJoin('invoice_line_items as l', 'l.id', 'e.billed_invoice_line_item_id')
+    .whereNotNull('e.billed_invoice_id')
+    .select('e.id', 'e.billed_invoice_id', 'l.invoice_id', 'l.line_total_minor', 'e.chf_amount_minor'),
   (r) => ensureInt(r.chf_amount_minor));
-  return out;
+  return { byInvoice, invoiceOf };
+}
+
+/**
+ * The costs of [from, to], each with the day it counts on. Costs on an invoice
+ * that counts as revenue follow its issue date, which can lie in another
+ * period than their own; all others keep the day the tax report uses.
+ */
+async function costsOfPeriod({ from, to, currency, ownDated, invoiceOf }) {
+  const issued = new Map((await listCountedInvoices(currency)).map((r) => [Number(r.id), toDateOnly(r.issue_date)]));
+  const issueDay = (cost) => issued.get(invoiceOf.get(`${cost.source}:${cost.id}`));
+  const costs = ownDated.filter((c) => !issueDay(c)).map((cost) => ({ cost, day: cost.date }));
+  const inPeriod = (day) => Boolean(day) && day >= from && day <= to;
+  if (![...invoiceOf.values()].some((id) => inPeriod(issued.get(id)))) return costs;
+  // A cost's own date can be any time before its invoice, so look through all
+  // of them. Over all years this reads the report's costs a second time.
+  const { rows } = await loadCosts({ from: FIRST_DAY, to: LAST_DAY, cur: currency });
+  for (const cost of rows) {
+    const day = issueDay(cost);
+    if (inPeriod(day)) costs.push({ cost, day });
+  }
+  return costs;
 }
 
 /**
@@ -134,7 +171,7 @@ async function monthlyBuckets({ from, to, currency }) {
     return buckets.get(month);
   };
 
-  const [prints, rebills] = await Promise.all([printInvoiceIds(), rebillsByInvoice()]);
+  const [prints, rebills] = await Promise.all([printInvoiceIds(), loadRebills()]);
   for (const row of report.rows) {
     if (row.isCancelled || row.kind === 'storno') continue;
     const { revenue } = bucketOf(row.issueDate);
@@ -142,7 +179,7 @@ async function monthlyBuckets({ from, to, currency }) {
       revenue.prints += row.netMinor;
       continue;
     }
-    const rebill = rebills.get(Number(row.id)) || { cost: 0, markup: 0 };
+    const rebill = rebills.byInvoice.get(Number(row.id)) || { cost: 0, markup: 0 };
     revenue.rebilledCosts += rebill.cost;
     revenue.rebillMarkup += rebill.markup;
     revenue.services += row.netMinor - rebill.cost - rebill.markup;
@@ -158,9 +195,10 @@ async function monthlyBuckets({ from, to, currency }) {
   const { summary } = report;
   const vatIsCost = summary.vatRegistrationConfigured && !summary.vatRegistered
     && !(await db('invoices').where('vat_amount_minor', '>', 0).first('id'));
-  for (const cost of report.costs.rows) {
+  const costs = await costsOfPeriod({ from, to, currency, ownDated: report.costs.rows, invoiceOf: rebills.invoiceOf });
+  for (const { cost, day } of costs) {
     const gross = vatIsCost || cost.taxTreatment === 'foreign_vat_non_reclaimable';
-    bucketOf(cost.date).costs[cost.source === 'incoming' ? 'incoming' : 'expenses'] += gross ? cost.totalMinor : cost.netMinor;
+    bucketOf(day).costs[cost.source === 'incoming' ? 'incoming' : 'expenses'] += gross ? cost.totalMinor : cost.netMinor;
   }
   return buckets;
 }

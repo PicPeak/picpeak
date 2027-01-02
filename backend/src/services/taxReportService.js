@@ -1169,10 +1169,26 @@ async function renderTaxReportCsv({ from, to, currency, locale, scope } = {}) {
   return { content, filename, contentType: 'text/csv; charset=utf-8' };
 }
 
+/**
+ * Id and issue date of every invoice whose amount the report counts, over all
+ * periods: the same invoices as getTaxReport, without the cancelled ones and
+ * their Storno.
+ */
+async function listCountedInvoices(currency) {
+  return db('invoices')
+    .where('currency', currency)
+    .where((q) => orPaidAwaitingDelivery(q.whereIn('status', REPORTABLE_STATUSES)))
+    .whereNot('status', 'cancelled')
+    .where((q) => q.whereNull('kind').orWhereNot('kind', 'storno'))
+    .select('id', 'issue_date');
+}
+
 module.exports = {
   getTaxReport,
+  listCountedInvoices,
+  loadCosts,
   renderTaxReportPdf,
   renderTaxReportCsv,
   // Exposed for unit tests.
-  _internal: { grossUpLateFee, computeReportedAmounts, buildCustomerLabel, formatVatRate, loadCosts, scopeLedger, normalizeScope, byDate },
+  _internal: { grossUpLateFee, computeReportedAmounts, buildCustomerLabel, formatVatRate, scopeLedger, normalizeScope, byDate },
 };

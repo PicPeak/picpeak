@@ -15816,6 +15816,7 @@
     "nextYear": "Następny rok",
     "currency": "Waluta",
     "revenue": "Przychody",
+    "costsHint": "Koszty przeniesione na klienta liczą się w miesiącu faktury dla klienta, nawet jeśli wypada poza pokazanym okresem. W raporcie podatkowym liczą się według daty dostawcy.",
     "skontoHint": "Rabaty za wcześniejszą płatność nie są odliczane, tak jak w raporcie podatkowym.",
     "costs": "Koszty",
     "profit": "Zysk",

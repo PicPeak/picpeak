@@ -11590,6 +11590,7 @@
     "nextYear": "Naslednje leto",
     "currency": "Valuta",
     "revenue": "Prihodki",
+    "costsHint": "Stroški, preneseni na stranko, se štejejo v mesecu računa stranki, tudi če je zunaj prikazanega obdobja. V davčnem poročilu se štejejo na datum dobavitelja.",
     "skontoHint": "Popusti za predčasno plačilo niso odšteti, enako kot v davčnem poročilu.",
     "costs": "Stroški",
     "profit": "Dobiček",

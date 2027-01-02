@@ -15893,6 +15893,7 @@
     "nextYear": "Next year",
     "currency": "Currency",
     "revenue": "Revenue",
+    "costsHint": "Costs passed on to a client count in the month of that client invoice, even if that lies outside the period shown. In the tax report they count on the supplier's date.",
     "skontoHint": "Early-payment discounts are not deducted, as in the tax report.",
     "costs": "Costs",
     "profit": "Profit",
