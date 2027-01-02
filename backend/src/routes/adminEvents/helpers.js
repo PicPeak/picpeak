@@ -437,6 +437,34 @@ async function deleteEventRows(trx, eventId, { notificationDismissals = false, s
   await trx('album_draft_revisions').whereIn('draft_id', draftIds).del();
   await trx('album_drafts').where({ event_id: eventId }).del();
 
+  // The rest of what the declared foreign-key actions would remove or clear,
+  // on SQLite only: PostgreSQL runs them itself with the deletes here, and
+  // explicit statements there would only change the order it locks rows in.
+  if (trx.client.config.client !== 'pg') {
+    await require('../../services/photoDependents')
+      .clearPhotoDependents(trx, trx('photos').where('event_id', eventId).select('id'));
+    // Its guests and their invites. The other rows keyed by guest went
+    // above, by event or by download job.
+    await trx('guest_invites').where('event_id', eventId).del();
+    await trx('gallery_guests').where('event_id', eventId).del();
+    // Its own categories and folders. Global ones carry no event_id and stay;
+    // the chapters, folder order and extra categories pointing at these went
+    // above by event.
+    await trx('photo_categories').where('event_id', eventId).del();
+    await trx('download_jobs').where('event_id', eventId).del();
+    for (const table of ['guest_verification_codes', 'folder_requests', 'slug_redirects', 'export_jobs', 'event_payment_plans']) {
+      await trx(table).where('event_id', eventId).del();
+    }
+    await trx('photo_checkout_verifications').where('gallery_id', eventId).del();
+    await trx('photo_purchases').where('gallery_id', eventId).del();
+    // Kept, with the gallery cleared (ON DELETE SET NULL).
+    await trx('customer_documents').where('event_id', eventId).update({ event_id: null });
+    await trx('customer_document_requests').where('event_id', eventId).update({ event_id: null });
+    await trx('photo_purchase_orders').where('gallery_id', eventId).update({ gallery_id: null });
+    await trx('photo_purchase_orders').where('promo_gallery_id', eventId).update({ promo_gallery_id: null });
+    await trx('licence_requests').where('gallery_id', eventId).update({ gallery_id: null });
+    await trx('image_licences').where('gallery_id', eventId).update({ gallery_id: null });
+  }
   await trx('photos').where('event_id', eventId).del();
   // Favourite lists (issue 2303) carry the names guests gave them: the same
   // inert-cascade reason. After the photos, whose delete takes the

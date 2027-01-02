@@ -206,6 +206,9 @@ async function deletePhotoForGood(event, photo, { strict = false } = {}) {
     // Its guest feedback and access logs, the same reason.
     await trx('photo_feedback').where({ photo_id: photo.id }).del();
     await trx('image_access_logs').where({ photo_id: photo.id }).del();
+    // Its transfer entries, admin marks, purchases, download grants and the
+    // hero slots it fills, on SQLite only.
+    await require('./photoDependents').clearPhotoDependents(trx, [photo.id]);
   });
   await require('./videoHlsService').deleteLadder(ladder);
 }
