@@ -34,6 +34,7 @@ const EXPECTED = {
   chart: [0], // days between the bar and the UTC day of the view
   eventList: ['2026-06-13', '2026-06-13'],
   event: '2026-06-13',
+  boundDate: '2026-06-12', // written as a Date, which SQLite stores as a number
   v1List: ['2026-06-13', '2026-06-13'],
   v1: '2026-06-13',
   archiveList: ['2026-06-13'],
@@ -54,7 +55,8 @@ const EXPECTED = {
   planOffsets: [-10, 5],
 };
 
-const cases = [['sqlite3', 'Europe/Berlin']];
+// West of UTC too: a day SQLite holds as epoch milliseconds shifts there.
+const cases = [['sqlite3', 'Europe/Berlin'], ['sqlite3', 'America/New_York']];
 if (PG_URL) cases.push(['pg', 'Europe/Berlin'], ['pg', 'America/New_York'], ['pg', 'Pacific/Auckland']);
 
 describe.each(cases)('calendar days on %s with TZ=%s', (engine, zone) => {
@@ -66,6 +68,9 @@ describe.each(cases)('calendar days on %s with TZ=%s', (engine, zone) => {
       await execFile(process.execPath, [PROBE, file], {
         env: { ...process.env, TZ: zone, PROBE_PG_URL: engine === 'pg' ? PG_URL : '' },
         maxBuffer: 16 * 1024 * 1024,
+      }).catch((err) => {
+        // execFile's message has the stderr but not how the child ended.
+        throw new Error(`${err.message}\nexit code ${err.code}, signal ${err.signal}`);
       });
       out = JSON.parse(fs.readFileSync(file, 'utf8'));
     } finally {

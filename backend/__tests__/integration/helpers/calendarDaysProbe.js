@@ -132,6 +132,14 @@ async function main() {
     out.chart = bars.map((d) => Math.round((Date.parse(d.date) - Date.parse(viewDay)) / DAY_MS));
     out.eventList = (await get('/events')).events.map((e) => e.event_date);
     out.event = (await get(`/events/${eventId}`)).event_date;
+    // The same day written as a Date, as some writers do. SQLite keeps it as
+    // epoch milliseconds; pg stores the writer's local day, so text there.
+    await db('events').where({ id: archiveId }).update({ event_date: PG_URL ? '2026-06-12' : new Date('2026-06-12') });
+    if (!PG_URL && typeof (await db('events').where({ id: archiveId }).first()).event_date !== 'number') {
+      throw new Error('SQLite did not store the Date as a number');
+    }
+    out.boundDate = (await get(`/events/${archiveId}`)).event_date;
+    await db('events').where({ id: archiveId }).update({ event_date: EVENT_DAY });
     out.archiveList = (await get('/archives')).archives.map((a) => a.eventDate);
     out.archive = (await get(`/archives/${archiveId}`)).eventDate;
     out.customerEvents = (await get(`/customers/${customerId}`)).customer.events.map((e) => e.eventDate);
