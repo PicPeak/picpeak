@@ -140,7 +140,7 @@ describe('several categories per photo (issue 2742)', () => {
   }
 
   beforeEach(async () => {
-    await db('photos').whereIn('id', [photoId, secondPhotoId]).update({ category_id: null });
+    await db('photos').whereIn('id', [photoId, secondPhotoId]).update({ category_id: null, auto_categorized: false });
     await db('photo_extra_categories').del();
     await setFlag('separateFolders', true);
     await setFlag('multiCategory', true);
@@ -191,6 +191,28 @@ describe('several categories per photo (issue 2742)', () => {
     // Adding it again changes nothing.
     await bulk([photoId], { add_category_id: foodId });
     expect(await extrasOf(photoId)).toEqual([foodId]);
+  });
+
+  it('bulk add works when none of the photos has a category yet', async () => {
+    await db('photos').whereIn('id', [photoId, secondPhotoId]).update({ auto_categorized: true });
+    const res = await bulk([photoId, secondPhotoId], { add_category_id: foodId });
+    expect(res.status).toBe(200);
+    for (const id of [photoId, secondPhotoId]) {
+      expect(await primaryOf(id)).toBe(foodId);
+      expect(await extrasOf(id)).toEqual([]);
+      // Chosen by a person: no longer an automatic category.
+      expect(Boolean(Number((await db('photos').where({ id }).first()).auto_categorized))).toBe(false);
+    }
+  });
+
+  it('bulk add of the category every photo already has as its primary changes nothing', async () => {
+    await patch(photoId, { category_id: foodId });
+    await db('photos').where({ id: photoId }).update({ auto_categorized: true });
+    const res = await bulk([photoId], { add_category_id: foodId });
+    expect(res.status).toBe(200);
+    expect(await primaryOf(photoId)).toBe(foodId);
+    expect(await extrasOf(photoId)).toEqual([]);
+    expect(Boolean(Number((await db('photos').where({ id: photoId }).first()).auto_categorized))).toBe(true);
   });
 
   it('bulk remove takes a category off and promotes the next one', async () => {
