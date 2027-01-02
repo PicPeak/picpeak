@@ -73,6 +73,7 @@ export const GeneralSection: React.FC<FieldsProps & {
   // payload without the field is read as the owner's, as for the password.
   const ownsEvent = event?.can_manage_assignments !== false;
   return (
+    <>
     <SectionCard>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
@@ -237,6 +238,21 @@ export const GeneralSection: React.FC<FieldsProps & {
         {t('events.welcomeEditor.markdownHint', 'Formatting: **bold**, *italic*, [link text](https://…). Lines starting with “- ” or “1. ” become a list; a blank line starts a new paragraph.')}
       </p>
     </SectionCard>
+    {/* Admin area only (migration 423); not the partial-delivery promise,
+        which guests see (Delivery section). */}
+    <SectionCard title={t('events.internalDeadline.label', 'Internal deadline')}>
+      <div className="md:w-64">
+        <LocalizedDateInput
+          value={f.internal_deadline}
+          onChange={(iso) => set({ internal_deadline: iso })}
+          ariaLabel={t('events.internalDeadline.label', 'Internal deadline')}
+        />
+      </div>
+      <p className="text-xs text-muted">
+        {t('events.internalDeadline.help', 'Only visible to you — customers and guests never see it.')}
+      </p>
+    </SectionCard>
+    </>
   );
 };
 

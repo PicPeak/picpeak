@@ -1842,7 +1842,8 @@
         "uploadsOn": "Envios ativados",
         "watching": "monitorando",
         "watermarked": "com marca d'água",
-        "welcomeSet": "mensagem de boas-vindas definida"
+        "welcomeSet": "mensagem de boas-vindas definida",
+        "internalDeadline": "prazo {{date}}"
       },
       "passwordOwnerOnly": "Apenas o proprietário da galeria pode alterar a senha ou desativá-la.",
       "recipientsOwnerOnly": "Apenas o proprietário da galeria pode alterar quem recebe o e-mail da galeria.",
@@ -2249,7 +2250,28 @@
       "disableRightClickHelp": "Desencoraja o salvamento casual das imagens de visualização pelo navegador."
     },
     "allowLicenceRequests": "Permitir solicitações de licença de uso de imagem",
-    "allowLicenceRequestsHelp": "Permite que visitantes selecionem fotos e solicitem ao estúdio um orçamento personalizado de licença de uso."
+    "allowLicenceRequestsHelp": "Permite que visitantes selecionem fotos e solicitem ao estúdio um orçamento personalizado de licença de uso.",
+    "internalDeadline": {
+      "label": "Prazo interno",
+      "help": "Visível apenas para você: clientes e convidados não o veem.",
+      "column": "Prazo",
+      "sortBy": "Ordenar por prazo interno",
+      "sortSoonest": "Mais próximos primeiro",
+      "sortLatest": "Mais distantes primeiro",
+      "dashboardTitle": "Próximos prazos internos",
+      "viewAll": "Mostrar todos",
+      "today": "Vence hoje",
+      "tomorrow": "Vence amanhã",
+      "overdue_one": "{{count}} dia de atraso",
+      "overdue_many": "{{count}} dias de atraso",
+      "overdue_other": "{{count}} dias de atraso",
+      "inDays_one": "Em {{count}} dia",
+      "inDays_many": "Em {{count}} dias",
+      "inDays_other": "Em {{count}} dias",
+      "inWeeks_one": "Em {{count}} semana",
+      "inWeeks_many": "Em {{count}} semanas",
+      "inWeeks_other": "Em {{count}} semanas"
+    }
   },
   "settings": {
     "loadingSettings": "Carregando configurações...",

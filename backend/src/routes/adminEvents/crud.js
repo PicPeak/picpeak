@@ -20,6 +20,7 @@ const { formatBoolean } = require('../../utils/dbCompat');
 const { DOWNLOAD_ACTIONS, whereActiveEvent, whereExpiringEvent } = require('../../utils/eventListFilters');
 const { getInstanceTimeZone, endOfDayInZone, addDaysToDate, expiryCalendarDate, parseExpiryInput, extendExpiry } = require('../../utils/galleryExpiry');
 const { toDateOnly } = require('../../utils/dateOnly');
+const { isInternalDeadlineInput, toInternalDeadline } = require('../../utils/internalDeadline');
 const { toTimestamp } = require('../../utils/dateNormalize');
 
 const { adminAuth } = require('../../middleware/auth');
@@ -222,6 +223,9 @@ const SHARED_FIELD_VALIDATORS = {
   source_mode: () => body('source_mode').optional().isIn(['managed', 'reference']),
   external_path: () => body('external_path').optional({ nullable: true }).isString().trim(),
   external_watch: () => body('external_watch').optional().isBoolean(),
+  // The admin-only delivery deadline (migration 423): a bare date, or
+  // null / '' to clear it.
+  internal_deadline: () => body('internal_deadline').optional({ nullable: true }).custom(isInternalDeadlineInput),
 };
 const sharedValidators = (...fields) => fields.flatMap((field) => SHARED_FIELD_VALIDATORS[field]());
 
@@ -352,7 +356,7 @@ module.exports = (router) => {
       'customer_account_ids', 'assigned_admin_ids', 'review_contributor_uploads',
       // The styling switch and the photo source, so a gallery is complete
       // from the create form alone.
-      'custom_theme_enabled', 'source_mode', 'external_path', 'external_watch'),
+      'custom_theme_enabled', 'source_mode', 'external_path', 'external_watch', 'internal_deadline'),
     body('import_now').optional().isBoolean()
   ], async (req, res) => {
     try {
@@ -475,6 +479,10 @@ module.exports = (router) => {
         // gallery is not yet.
         query = query.where('delivery_status', 'partial').where('is_archived', formatBoolean(false))
           .where('temporarily_disabled', formatBoolean(false));
+      } else if (status === 'internal_deadline') {
+        // The dashboard's "upcoming internal deadlines" tile (migration 423):
+        // galleries with a deadline that are not archived, overdue included.
+        query = query.whereNotNull('internal_deadline').where('is_archived', formatBoolean(false));
       }
 
       // Get total count for pagination
@@ -1313,6 +1321,7 @@ module.exports = (router) => {
     body('delivery_expected_count').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1, max: 100000 }),
     body('delivery_due_at').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
     body('delivery_badge_label').optional({ nullable: true }).isString().isLength({ max: 60 }),
+    ...sharedValidators('internal_deadline'),
     // Migration 143 — per-event reminder overrides. All three are
     // optional; nullable values are accepted so admins can clear an
     // override (e.g. drop a custom offset back to the global default).
@@ -2189,6 +2198,9 @@ module.exports = (router) => {
       if (Object.prototype.hasOwnProperty.call(updates, 'delivery_badge_label')) {
         const label = String(updates.delivery_badge_label || '').trim();
         updates.delivery_badge_label = label || null;
+      }
+      if (Object.prototype.hasOwnProperty.call(updates, 'internal_deadline')) {
+        updates.internal_deadline = toInternalDeadline(updates.internal_deadline);
       }
 
       // Handle client access fields (#172)

@@ -1432,7 +1432,8 @@
         "languagesVisitor": "Язык посетителя",
         "languagesDefault": "по умолчанию {{language}}",
         "languagesBilingual": "Два языка",
-        "languagesOff": "Один язык"
+        "languagesOff": "Один язык",
+        "internalDeadline": "срок {{date}}"
       },
       "passwordOwnerOnly": "Только владелец галереи может изменить пароль или отключить его.",
       "recipientsOwnerOnly": "Только владелец галереи может изменить, кто получает письмо галереи.",
@@ -1605,7 +1606,31 @@
       "disableRightClickHelp": "Затрудняет быстрое сохранение превью-изображений из браузера."
     },
     "allowLicenceRequests": "Разрешить запросы лицензий на использование изображений",
-    "allowLicenceRequestsHelp": "Позволяет посетителям выбирать фотографии и запрашивать у студии индивидуальный расчёт стоимости лицензии."
+    "allowLicenceRequestsHelp": "Позволяет посетителям выбирать фотографии и запрашивать у студии индивидуальный расчёт стоимости лицензии.",
+    "internalDeadline": {
+      "label": "Внутренний срок",
+      "help": "Видно только вам: клиенты и гости этого не видят.",
+      "column": "Срок",
+      "sortBy": "Сортировать по внутреннему сроку",
+      "sortSoonest": "Сначала ближайшие",
+      "sortLatest": "Сначала поздние",
+      "dashboardTitle": "Ближайшие внутренние сроки",
+      "viewAll": "Показать все",
+      "today": "Срок сегодня",
+      "tomorrow": "Срок завтра",
+      "overdue_one": "Просрочено на {{count}} день",
+      "overdue_few": "Просрочено на {{count}} дня",
+      "overdue_many": "Просрочено на {{count}} дней",
+      "overdue_other": "Просрочено на {{count}} дня",
+      "inDays_one": "Через {{count}} день",
+      "inDays_few": "Через {{count}} дня",
+      "inDays_many": "Через {{count}} дней",
+      "inDays_other": "Через {{count}} дня",
+      "inWeeks_one": "Через {{count}} неделю",
+      "inWeeks_few": "Через {{count}} недели",
+      "inWeeks_many": "Через {{count}} недель",
+      "inWeeks_other": "Через {{count}} недели"
+    }
   },
   "settings": {
     "loadingSettings": "Загрузка настроек...",

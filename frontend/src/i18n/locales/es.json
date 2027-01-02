@@ -1274,7 +1274,8 @@
         "languagesVisitor": "Idioma del visitante",
         "languagesDefault": "predeterminado {{language}}",
         "languagesBilingual": "Bilingüe",
-        "languagesOff": "Un idioma"
+        "languagesOff": "Un idioma",
+        "internalDeadline": "plazo {{date}}"
       },
       "passwordOwnerOnly": "Solo el propietario de la galería puede cambiar la contraseña o desactivarla.",
       "recipientsOwnerOnly": "Solo el propietario de la galería puede cambiar quién recibe el correo de la galería.",
@@ -1444,7 +1445,28 @@
       "disableRightClickHelp": "Dificulta guardar fácilmente las imágenes de vista previa desde el navegador."
     },
     "allowLicenceRequests": "Permitir solicitudes de licencia de uso de imágenes",
-    "allowLicenceRequestsHelp": "Permite a los visitantes seleccionar fotos y solicitar al estudio un presupuesto personalizado de licencia de uso."
+    "allowLicenceRequestsHelp": "Permite a los visitantes seleccionar fotos y solicitar al estudio un presupuesto personalizado de licencia de uso.",
+    "internalDeadline": {
+      "label": "Fecha límite interna",
+      "help": "Solo visible para usted: los clientes y los invitados no la ven.",
+      "column": "Plazo",
+      "sortBy": "Ordenar por fecha límite interna",
+      "sortSoonest": "Más próximas primero",
+      "sortLatest": "Más lejanas primero",
+      "dashboardTitle": "Próximas fechas límite internas",
+      "viewAll": "Ver todas",
+      "today": "Vence hoy",
+      "tomorrow": "Vence mañana",
+      "overdue_one": "{{count}} día de retraso",
+      "overdue_many": "{{count}} días de retraso",
+      "overdue_other": "{{count}} días de retraso",
+      "inDays_one": "En {{count}} día",
+      "inDays_many": "En {{count}} días",
+      "inDays_other": "En {{count}} días",
+      "inWeeks_one": "En {{count}} semana",
+      "inWeeks_many": "En {{count}} semanas",
+      "inWeeks_other": "En {{count}} semanas"
+    }
   },
   "settings": {
     "loadingSettings": "Cargando ajustes...",

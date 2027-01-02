@@ -11,7 +11,7 @@
  * is not available is not offered and never rendered.
  */
 import {
-  AlertTriangle, Archive, BarChart3, Calendar, Clock, Download, Eye, FileText, FolderKanban, HardDrive, Heart, Image, Inbox,
+  AlertTriangle, Archive, BarChart3, Calendar, CalendarClock, Clock, Download, Eye, FileText, FolderKanban, HardDrive, Heart, Image, Inbox,
   Receipt, Sparkles, TrendingUp, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { useFeatureFlags, type FeatureFlags } from '../../../contexts/FeatureFlagsContext';
@@ -63,6 +63,8 @@ export const DASHBOARD_ITEMS: DashboardItem[] = [
   },
   { id: 'expiring', labelKey: 'admin.eventsExpiringSoon', label: 'Galleries Expiring Soon', icon: AlertTriangle, lane: 'main', available: galleries },
   { id: 'awaiting-delivery', labelKey: 'events.delivery.awaitingFilter', label: 'Awaiting full gallery', icon: Sparkles, lane: 'main', available: galleries },
+  // The admin-only internal deadline (migration 423).
+  { id: 'internal-deadlines', labelKey: 'events.internalDeadline.dashboardTitle', label: 'Upcoming internal deadlines', icon: CalendarClock, lane: 'main', available: galleries },
   {
     id: 'approvals', labelKey: 'workflows.approvals.pendingTitle', label: 'Pending approvals', icon: Inbox, lane: 'main',
     available: ({ flags, can }) => flags.workflows && can('workflows.view'),

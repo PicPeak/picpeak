@@ -92,6 +92,8 @@ export interface Event {
   delivery_due_source?: string | null;
   delivery_badge_label?: string | null;
   delivery_completed_at?: string | null;
+  // Internal delivery deadline, admin area only (migration 423). 'YYYY-MM-DD'.
+  internal_deadline?: string | null;
   // Download protection fields
   allow_downloads?: boolean;
   is_priced?: boolean;

@@ -1379,7 +1379,8 @@
         "languagesVisitor": "Langue du visiteur",
         "languagesDefault": "par défaut {{language}}",
         "languagesBilingual": "Bilingue",
-        "languagesOff": "Une langue"
+        "languagesOff": "Une langue",
+        "internalDeadline": "échéance {{date}}"
       },
       "passwordOwnerOnly": "Seul le propriétaire de la galerie peut modifier le mot de passe ou le désactiver.",
       "recipientsOwnerOnly": "Seul le propriétaire de la galerie peut modifier qui reçoit l’e-mail de la galerie.",
@@ -1550,7 +1551,28 @@
       "disableRightClickHelp": "Décourage l'enregistrement rapide des images d'aperçu depuis le navigateur."
     },
     "allowLicenceRequests": "Autoriser les demandes de licence d’utilisation d’images",
-    "allowLicenceRequestsHelp": "Permet aux visiteurs de sélectionner des photos et de demander un devis de licence d’utilisation sur mesure au studio."
+    "allowLicenceRequestsHelp": "Permet aux visiteurs de sélectionner des photos et de demander un devis de licence d’utilisation sur mesure au studio.",
+    "internalDeadline": {
+      "label": "Échéance interne",
+      "help": "Visible uniquement par vous : les clients et les invités ne la voient pas.",
+      "column": "Échéance",
+      "sortBy": "Trier par échéance interne",
+      "sortSoonest": "Les plus proches d’abord",
+      "sortLatest": "Les plus lointaines d’abord",
+      "dashboardTitle": "Prochaines échéances internes",
+      "viewAll": "Tout afficher",
+      "today": "Échéance aujourd’hui",
+      "tomorrow": "Échéance demain",
+      "overdue_one": "{{count}} jour de retard",
+      "overdue_many": "{{count}} jours de retard",
+      "overdue_other": "{{count}} jours de retard",
+      "inDays_one": "Dans {{count}} jour",
+      "inDays_many": "Dans {{count}} jours",
+      "inDays_other": "Dans {{count}} jours",
+      "inWeeks_one": "Dans {{count}} semaine",
+      "inWeeks_many": "Dans {{count}} semaines",
+      "inWeeks_other": "Dans {{count}} semaines"
+    }
   },
   "settings": {
     "loadingSettings": "Chargement des paramètres...",

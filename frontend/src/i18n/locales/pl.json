@@ -3230,7 +3230,8 @@
         "reminderDays_few": "{{count}} dni przed",
         "reminderDays_many": "{{count}} dni przed",
         "teamMembers_few": "{{count}} członków zespołu",
-        "teamMembers_many": "{{count}} członków zespołu"
+        "teamMembers_many": "{{count}} członków zespołu",
+        "internalDeadline": "termin {{date}}"
       },
       "undoSection": "Cofnij zmiany w tej sekcji",
       "delivery": "Foldery i dostarczanie",
@@ -3446,7 +3447,31 @@
       "disableRightClickHelp": "Utrudnia szybkie zapisywanie podglądów zdjęć z poziomu przeglądarki."
     },
     "allowLicenceRequests": "Zezwalaj na zapytania o licencje na wykorzystanie zdjęć",
-    "allowLicenceRequestsHelp": "Pozwól odwiedzającym wybierać zdjęcia i wysyłać do studia zapytanie o indywidualną wycenę licencji."
+    "allowLicenceRequestsHelp": "Pozwól odwiedzającym wybierać zdjęcia i wysyłać do studia zapytanie o indywidualną wycenę licencji.",
+    "internalDeadline": {
+      "label": "Wewnętrzny termin",
+      "help": "Widoczne tylko dla Ciebie: klienci i goście tego nie widzą.",
+      "column": "Termin",
+      "sortBy": "Sortuj według wewnętrznego terminu",
+      "sortSoonest": "Najbliższe najpierw",
+      "sortLatest": "Najdalsze najpierw",
+      "dashboardTitle": "Najbliższe wewnętrzne terminy",
+      "viewAll": "Pokaż wszystkie",
+      "today": "Termin dzisiaj",
+      "tomorrow": "Termin jutro",
+      "overdue_one": "{{count}} dzień po terminie",
+      "overdue_few": "{{count}} dni po terminie",
+      "overdue_many": "{{count}} dni po terminie",
+      "overdue_other": "{{count}} dnia po terminie",
+      "inDays_one": "Za {{count}} dzień",
+      "inDays_few": "Za {{count}} dni",
+      "inDays_many": "Za {{count}} dni",
+      "inDays_other": "Za {{count}} dnia",
+      "inWeeks_one": "Za {{count}} tydzień",
+      "inWeeks_few": "Za {{count}} tygodnie",
+      "inWeeks_many": "Za {{count}} tygodni",
+      "inWeeks_other": "Za {{count}} tygodnia"
+    }
   },
   "settings": {
     "payments": {

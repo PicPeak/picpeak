@@ -34,6 +34,7 @@ const { guestNameModeOf } = require('./photoCredit');
 const externalAccess = require('./externalMediaAccess');
 const { importExternalFolder } = require('./externalImportService');
 const { userHasAllPermissions } = require('../middleware/permissions');
+const { toInternalDeadline } = require('../utils/internalDeadline');
 function creationError(body) {
   const error = new AppError(body.error || 'Invalid event', 400, 'EVENT_INVALID');
   error.responseBody = body;
@@ -574,6 +575,8 @@ async function createEvent(data, { actor, source = 'admin', frontendUrl } = {}) 
     folder_structure: formatBoolean(folderStructure),
     // Hold team members' uploads for review (issue 743). Off unless asked.
     review_contributor_uploads: formatBoolean(parseBooleanInput(input.review_contributor_uploads, false)),
+    // The admin-only delivery deadline (migration 423); none unless given.
+    internal_deadline: toInternalDeadline(input.internal_deadline),
   };
     
   // The gallery row and its feedback configuration commit together.

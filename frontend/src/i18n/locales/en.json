@@ -3110,7 +3110,8 @@
         "languagesBilingual": "Bilingual",
         "languagesOff": "One language",
         "onWebsite": "On the website",
-        "notOnWebsite": "Not on the website"
+        "notOnWebsite": "Not on the website",
+        "internalDeadline": "deadline {{date}}"
       },
       "undoSection": "Undo changes in this section",
       "delivery": "Folders & delivery",
@@ -3306,7 +3307,25 @@
       "disableRightClickHelp": "Discourages casual saving of preview images from the browser."
     },
     "allowLicenceRequests": "Allow image usage licence requests",
-    "allowLicenceRequestsHelp": "Let visitors select photos and request a custom usage licence quote from the studio."
+    "allowLicenceRequestsHelp": "Let visitors select photos and request a custom usage licence quote from the studio.",
+    "internalDeadline": {
+      "label": "Internal deadline",
+      "help": "Only visible to you — customers and guests never see it.",
+      "column": "Deadline",
+      "sortBy": "Sort by internal deadline",
+      "sortSoonest": "Soonest first",
+      "sortLatest": "Latest first",
+      "dashboardTitle": "Upcoming internal deadlines",
+      "viewAll": "Show all",
+      "today": "Due today",
+      "tomorrow": "Due tomorrow",
+      "overdue_one": "{{count}} day overdue",
+      "overdue_other": "{{count}} days overdue",
+      "inDays_one": "In {{count}} day",
+      "inDays_other": "In {{count}} days",
+      "inWeeks_one": "In {{count}} week",
+      "inWeeks_other": "In {{count}} weeks"
+    }
   },
   "settings": {
     "payments": {

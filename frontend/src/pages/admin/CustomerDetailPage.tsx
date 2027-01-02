@@ -49,6 +49,7 @@ import { useMutationWithToast, useModal } from '../../hooks';
 import { useSaveDraft } from '../../hooks/useSaveDraft';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import { CustomerBriefCard } from '../../features/briefs/CustomerBriefCard';
+import { InternalDeadlineBadge } from '../../components/admin/InternalDeadlineBadge';
 
 type EditableFields =
   | 'email' | 'salutation' | 'firstName' | 'lastName' | 'displayName'
@@ -582,9 +583,12 @@ export const CustomerDetailPage: React.FC = () => {
                 <Link to={`/admin/events/${ev.id}`} className="text-heading hover:underline">
                   {ev.eventName}
                 </Link>
-                <span className="text-xs text-muted">
-                  {ev.eventDate ? fmtDate(ev.eventDate) : ''}
-                  {ev.expiresAt ? ` · ${t('customers.detail.expires', 'expires')} ${fmtExpiry(ev.expiresAt)}` : ''}
+                <span className="flex items-center gap-2 text-xs text-muted">
+                  {!ev.isArchived && <InternalDeadlineBadge deadline={ev.internalDeadline} />}
+                  <span>
+                    {ev.eventDate ? fmtDate(ev.eventDate) : ''}
+                    {ev.expiresAt ? ` · ${t('customers.detail.expires', 'expires')} ${fmtExpiry(ev.expiresAt)}` : ''}
+                  </span>
                 </span>
               </li>
             ))}

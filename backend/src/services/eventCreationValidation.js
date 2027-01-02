@@ -5,6 +5,7 @@ const { normaliseEventTimeTriple } = require('./eventService');
 const { PROTECTION_LEVELS, HERO_LOGO_SIZES, HERO_LOGO_POSITIONS } = require('./eventSettings');
 const { codePointLength } = require('../utils/textLength');
 const { MIN_NOTIFY_MARKS_DELAY_SECONDS, MAX_NOTIFY_MARKS_DELAY_SECONDS } = require('./feedbackDefaults');
+const { isInternalDeadlineInput } = require('../utils/internalDeadline');
 const optionalText = Joi.string().allow('', null);
 // Same cap as the welcome message's translations (contentTranslations.js);
 // the renderer runs synchronously wherever the message is shown (issue 2701).
@@ -53,6 +54,15 @@ const schema = Joi.object({
   // The guest prompt's privacy note (issue 2503), as feedback settings take it.
   guest_privacy_text: Joi.string().trim().max(1000).allow('', null),
   hero_logo_visible: Joi.boolean().truthy(1, '1').falsy(0, '0').allow(null),
+  // The admin-only delivery deadline (migration 423): a bare date or empty.
+  internal_deadline: Joi.any().custom((value, helpers) => {
+    try {
+      isInternalDeadlineInput(value);
+      return value;
+    } catch {
+      return helpers.error('any.invalid');
+    }
+  }),
 }).unknown(true);
 
 async function validateCreationInput(data) {

@@ -685,6 +685,8 @@ async function getCustomerById(id) {
       'events.event_date',
       'events.expires_at',
       'events.is_archived',
+      // Admin detail only (migration 423); the portal list never selects it.
+      'events.internal_deadline',
       'event_customer_assignments.assigned_at'
     )
     .orderBy('event_customer_assignments.assigned_at', 'desc');

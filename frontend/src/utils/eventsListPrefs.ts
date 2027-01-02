@@ -21,7 +21,7 @@ const SORT_KEY = 'picpeak.eventsList.sort';
  * no header reflects.
  */
 export const EVENTS_LIST_SORT_KEYS: readonly EventSortBy[] = [
-  'event_name', 'event_date', 'created_at', 'photo_count', 'status', 'expires_at',
+  'event_name', 'event_date', 'created_at', 'photo_count', 'status', 'expires_at', 'internal_deadline',
 ];
 
 export type EventsListSort = { sortBy: EventSortBy; sortOrder: 'asc' | 'desc' };

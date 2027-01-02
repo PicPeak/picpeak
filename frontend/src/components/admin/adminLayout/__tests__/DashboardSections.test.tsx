@@ -49,7 +49,7 @@ describe('which items there are', () => {
     flags = ALL_ON;
     isSuperAdmin = false;
     denied = new Set(['bills.view', 'analytics.view', 'settings.view']);
-    expect(shown()).toEqual(['projects', 'expiring', 'awaiting-delivery', 'approvals', 'crm-quotes']);
+    expect(shown()).toEqual(['projects', 'expiring', 'awaiting-delivery', 'internal-deadlines', 'approvals', 'crm-quotes']);
   });
   it('offers the statistics only with both switches on and to a super admin', () => {
     flags = ALL_ON;
@@ -76,7 +76,7 @@ describe('rows', () => {
     expect(rows(container)).toEqual([
       ['stat-active', 'stat-expiring', 'stat-photos', 'stat-storage', 'stat-views', 'stat-downloads', 'stat-archived', 'stat-health'],
       ['projects'].slice(1), // a full-width item is the row itself
-      ['expiring', 'awaiting-delivery', 'approvals', 'activity'],
+      ['expiring', 'awaiting-delivery', 'internal-deadlines', 'approvals', 'activity'],
       ['statistics'].slice(1),
       ['crm-revenue-month', 'crm-revenue-quarter', 'crm-revenue-year', 'crm-outstanding', 'crm-quotes', 'crm-invoices'],
     ]);

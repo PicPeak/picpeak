@@ -56,6 +56,9 @@ const SORTABLE = {
   // by. The dashboard's "awaiting delivery" card asks for the soonest first;
   // sorting here, before LIMIT, keeps it right past the first page.
   delivery_due_at: 'nullable',
+  // The admin-only delivery deadline (migration 423). 'YYYY-MM-DD' text on
+  // both engines, so the stored text already sorts in date order.
+  internal_deadline: 'nullable',
   slug: 'plain',
   photo_count: 'photos',
   status: 'status',

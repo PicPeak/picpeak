@@ -3135,7 +3135,8 @@
         "teamMembers_zero": "أعضاء الفريق ({{count}})",
         "teamMembers_two": "أعضاء الفريق ({{count}})",
         "teamMembers_few": "أعضاء الفريق ({{count}})",
-        "teamMembers_many": "أعضاء الفريق ({{count}})"
+        "teamMembers_many": "أعضاء الفريق ({{count}})",
+        "internalDeadline": "الموعد النهائي {{date}}"
       },
       "undoSection": "التراجع عن تغييرات هذا القسم",
       "delivery": "المجلدات والتسليم",
@@ -3478,6 +3479,36 @@
       "ownerOnly": "مالك المعرض وحده يستطيع نشره على الموقع.",
       "needsCmsEdit": "يتطلّب تغيير الموقع صلاحية تعديله.",
       "openNotice": "هذا المعرض بلا كلمة مرور. عند تمييزه على الموقع ستؤدي بطاقته إلى المعرض كاملًا وسيتمكّن أي زائر من فتحه."
+    },
+    "internalDeadline": {
+      "label": "الموعد النهائي الداخلي",
+      "help": "مرئي لك فقط: لا يراه العملاء ولا الضيوف.",
+      "column": "الموعد النهائي",
+      "sortBy": "الترتيب حسب الموعد النهائي الداخلي",
+      "sortSoonest": "الأقرب أولاً",
+      "sortLatest": "الأبعد أولاً",
+      "dashboardTitle": "المواعيد النهائية الداخلية القادمة",
+      "viewAll": "عرض الكل",
+      "today": "مستحق اليوم",
+      "tomorrow": "مستحق غدًا",
+      "overdue_zero": "متأخر {{count}} يوم",
+      "overdue_one": "متأخر {{count}} يوم",
+      "overdue_two": "متأخر {{count}} يوم",
+      "overdue_few": "متأخر {{count}} أيام",
+      "overdue_many": "متأخر {{count}} يومًا",
+      "overdue_other": "متأخر {{count}} يوم",
+      "inDays_zero": "خلال {{count}} يوم",
+      "inDays_one": "خلال {{count}} يوم",
+      "inDays_two": "خلال {{count}} يوم",
+      "inDays_few": "خلال {{count}} أيام",
+      "inDays_many": "خلال {{count}} يومًا",
+      "inDays_other": "خلال {{count}} يوم",
+      "inWeeks_zero": "خلال {{count}} أسبوع",
+      "inWeeks_one": "خلال {{count}} أسبوع",
+      "inWeeks_two": "خلال {{count}} أسبوع",
+      "inWeeks_few": "خلال {{count}} أسابيع",
+      "inWeeks_many": "خلال {{count}} أسبوعًا",
+      "inWeeks_other": "خلال {{count}} أسبوع"
     }
   },
   "errors": {

@@ -141,6 +141,7 @@ function transformCustomer(c) {
         eventDate: e.event_date,
         expiresAt: e.expires_at,
         isArchived: e.is_archived,
+        internalDeadline: e.internal_deadline ?? null,
         assignedAt: e.assigned_at,
       }))
       : undefined,
