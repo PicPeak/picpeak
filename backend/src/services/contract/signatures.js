@@ -10,7 +10,9 @@ const pdfStampService = require('../pdfStampService');
 const emailProcessor = require('../emailProcessor');
 const { ensureContractEmailTemplatesSeeded } = require('../contractEmailTemplates');
 const { getFrontendBaseUrl } = require('../../utils/frontendUrl');
-const { adminActor, assertNotImported, customerPublicActor, emitContractEvent, maybeStoreIp } = require('./helpers');
+const {
+  adminActor, assertNotImported, customerPublicActor, emitContractEvent, emitContractWebhook, maybeStoreIp,
+} = require('./helpers');
 const { buildSignatureStamps, signatureCaptionLabels, persistAuditCertificate, persistContractPdf, persistSignatureImage, sha256OfFile } = require('./signatureAssets');
 const { getContractById } = require('./crud');
 const { auditedUpdate } = require('../accountingHistory');
@@ -324,6 +326,7 @@ async function recordCustomerSignature({ token, name, ip, signatureDataUrl, acce
     await logActivity('contract_signed_by_customer', { contractId: contract.id, tokenId: tokenRow.id }, null, customerPublicActor());
   } catch (_) { /* logging is best-effort */ }
 
+  await emitContractWebhook(contract, 'signed_by_customer');
   return { status: 'signed_by_customer', signedAt: now };
 }
 
@@ -553,6 +556,7 @@ async function recordAdminCountersignature(contractId, { name, ip, userAgent, si
   // The binding moment — fire contract.signed once the contract is fully signed
   // (matches the editor's trigger). Best-effort / fail-closed.
   if (newStatus === 'fully_signed') await emitContractEvent(contract, 'signed');
+  else await emitContractWebhook(contract, newStatus);
 
   return { status: newStatus, signedAt: now };
 }
@@ -902,6 +906,7 @@ async function rerenderAndResend(contractId, adminId) {
   try {
     await logActivity('contract_resent_signed', { contractId }, null, await adminActor(adminId));
   } catch (_) { /* logging is best-effort */ }
+  await emitContractWebhook(refetched, 'reissued');
 
   return { signedPdfPath: attachmentPath, resent: true };
 }

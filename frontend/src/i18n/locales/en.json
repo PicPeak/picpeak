@@ -3979,7 +3979,7 @@
     "webhooks": {
       "title": "Webhooks",
       "subtitle": "POST event notifications to your URL the moment something happens — gallery published, photo uploaded, event archived, etc. Signed with HMAC-SHA256 in the X-PicPeak-Signature header.",
-      "piiNotice": "event.* payloads include customer contact info (name, email, phone) and the gallery share token if you have stored them. Only point webhooks at receivers you trust — they have everything needed to message the customer or open the gallery.",
+      "piiNotice": "event.*, customer.*, album.*, contract.* and reminder.* payloads include customer contact info (name, email, phone) and the gallery share token if you have stored them. Only point webhooks at receivers you trust — they have everything needed to message the customer or open the gallery.",
       "copyNow": "Copy this signing secret now — it will not be shown again.",
       "name": "Name",
       "url": "Receiver URL",

@@ -32,8 +32,12 @@ const { INVITATION_TTL_MS, PASSWORD_RESET_TTL_MS, claimInvitation, claimReset } 
  * Fire customer.created for the workflow engine, from every creation path
  * (direct add + invitation accept). Best-effort / fail-closed; never throws
  * into the caller.
+ *
+ * The outbound webhook goes only to a row that was inserted (`source` says
+ * how): an invitation that promotes a passive customer created nothing new,
+ * and that customer was announced when it was added.
  */
-async function emitCustomerCreated(id, email) {
+async function emitCustomerCreated(id, email, { source = null } = {}) {
   try {
     await require('./workflows').emitWorkflowEvent('customer.created', {
       entityType: 'customer',
@@ -43,6 +47,12 @@ async function emitCustomerCreated(id, email) {
   } catch (err) {
     logger.warn('Failed to emit customer.created workflow event', { customerId: id, error: err.message });
   }
+  if (!source) return;
+  const webhookService = require('./webhookService');
+  await webhookService.fire('customer.created', {
+    source,
+    customer: await webhookService.buildCustomerSubject(id),
+  });
 }
 
 /**
@@ -244,7 +254,7 @@ async function createInvitation({ email, invitedById, prefill }) {
  * @param {{ email, prefill, createdByAdminId, withinTransaction? }} args
  * @returns {Promise<{ id }>} The new customer's id.
  */
-async function createDirect({ email, prefill, createdByAdminId, withinTransaction = null }) {
+async function createDirect({ email, prefill, createdByAdminId, withinTransaction = null, source = 'admin' }) {
   const normalisedEmail = String(email || '').trim().toLowerCase();
   if (!normalisedEmail) throw new ValidationError('Email is required');
 
@@ -310,7 +320,7 @@ async function createDirect({ email, prefill, createdByAdminId, withinTransactio
   );
 
   logger.info('Passive customer created', { id, email: normalisedEmail, createdByAdminId });
-  await emitCustomerCreated(id, normalisedEmail);
+  await emitCustomerCreated(id, normalisedEmail, { source });
   return { id };
 }
 
@@ -531,7 +541,7 @@ async function acceptInvitationOnce({ token, name, password, profile }) {
   );
 
   logger.info('Customer invitation accepted', { customerId, email: invitation.email });
-  await emitCustomerCreated(customerId, invitation.email);
+  await emitCustomerCreated(customerId, invitation.email, { source: promoting ? null : 'invitation' });
   return { customerId, email: invitation.email };
 }
 

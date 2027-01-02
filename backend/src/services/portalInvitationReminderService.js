@@ -149,6 +149,21 @@ async function remindInvitation(invitation, settings, whatsappReady, now) {
   if (channels.length === 0) return false;
   await logActivity('customer_invitation_reminded',
     { invitationId: invitation.id, channels }, null, { type: 'system', name: null });
+  if (channels.includes('email')) {
+    // A passive account the invitation would promote, if there is one. The
+    // invitation link is a credential: it never goes out.
+    const account = customer || await db('customer_accounts')
+      .whereRaw('LOWER(email) = ?', [String(invitation.email).toLowerCase()]).first()
+      .catch(() => null);
+    await require('./webhookService').fireReminderSent({
+      reminderType: 'portal_invitation',
+      templateKey: 'customer_invitation_reminder',
+      customer: account || null,
+      recipient: { email: invitation.email },
+      subject: { type: 'customer_invitation', id: invitation.id },
+      details: { invitation: { id: invitation.id, expires_at: expiresAt } },
+    });
+  }
   return true;
 }
 

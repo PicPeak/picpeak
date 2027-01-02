@@ -152,7 +152,7 @@ async function queueExpirationWarning(event) {
   // gallery_password is sent as the security-message sentinel because by the
   // time the warning fires we no longer have the plaintext (only the bcrypt
   // hash); the processor localises this to "(Not shown for security reasons)".
-  await queueEmail(event.id, recipientEmail, 'expiration_warning', {
+  const queued = await queueEmail(event.id, recipientEmail, 'expiration_warning', {
     customer_name: recipientName,
     customer_email: recipientEmail,
     host_name: recipientName,
@@ -166,6 +166,16 @@ async function queueExpirationWarning(event) {
   }, { respectBusinessHours: true });
 
   logger.info(`Queued expiration warning for event ${event.slug}`);
+  if (queued === true) {
+    await require('./webhookService').fireReminderSent({
+      reminderType: 'gallery_expiry',
+      templateKey: 'expiration_warning',
+      recipient: { name: recipientName, email: recipientEmail, phone: event.customer_phone || null },
+      subject: { type: 'event', id: event.id },
+      event,
+      details: { days_remaining: daysRemaining, expires_at: event.expires_at },
+    });
+  }
 }
 
 /**

@@ -9,7 +9,7 @@ const businessProfileService = require('../businessProfileService');
 const { ensureSystemBlocksSeeded } = require('../contractBlocksService');
 const { ensureInt } = require('../../utils/numericHelpers');
 const { unicodeSearchForms } = require('../../utils/sqlSecurity');
-const { adminActor, ensureCustomerActive, nextContractNumber, releaseQuoteOnDeadContract } = require('./helpers');
+const { adminActor, emitContractWebhook, ensureCustomerActive, nextContractNumber, releaseQuoteOnDeadContract } = require('./helpers');
 const { auditedInsert, auditedUpdate, auditedDelete } = require('../accountingHistory');
 const regionalClauses = require('./regionalClauses');
 
@@ -599,6 +599,7 @@ async function cancelContract(id, adminId) {
   try {
     await logActivity('contract_cancelled', { contractId: id }, null, await adminActor(adminId));
   } catch (_) { /* logging is best-effort */ }
+  await emitContractWebhook(contract, 'cancelled');
   return { status: 'cancelled' };
 }
 

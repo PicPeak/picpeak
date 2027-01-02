@@ -94,6 +94,21 @@ async function runDocumentRequestReminders(now = Date.now()) {
     await logActivity('customer_document_request_reminded',
       { requestId: request.id, customerId: request.customer_account_id, step: due },
       request.event_id || null, { type: 'system', name: null });
+    await require('./webhookService').fireReminderSent({
+      reminderType: 'document_request',
+      templateKey: 'customer_document_request_reminder',
+      customer: request.customer_account_id,
+      subject: { type: 'customer_document_request', id: request.id },
+      details: {
+        document_request: {
+          id: request.id,
+          title: request.title || null,
+          due_at: request.due_at || null,
+          event_id: request.event_id || null,
+        },
+        step: due,
+      },
+    });
     sent.reminded += 1;
   }
   if (sent.reminded) logger.info(`Document requests: queued ${sent.reminded} reminder(s)`);

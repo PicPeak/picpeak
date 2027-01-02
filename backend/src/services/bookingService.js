@@ -861,6 +861,7 @@ async function customerFor(request, adminId) {
       preferred_language: request.language || null,
     },
     createdByAdminId: adminId,
+    source: 'booking_request',
   });
   return { id: created.id, created: true };
 }

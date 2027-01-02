@@ -1978,7 +1978,7 @@
     "webhooks": {
       "title": "Webhooks",
       "subtitle": "Notifications POST d'événements vers votre URL dès qu'un événement se produit — galerie publiée, photo téléversée, événement archivé, etc. Signé avec HMAC-SHA256 dans l'en-tête X-PicPeak-Signature.",
-      "piiNotice": "Les payloads event.* incluent les informations de contact du client (nom, e-mail, téléphone) et le jeton de partage de la galerie si vous les avez stockés. Ne pointez les webhooks que vers des récepteurs de confiance — ils ont tout ce qui est nécessaire pour envoyer un message au client ou ouvrir la galerie.",
+      "piiNotice": "Les payloads event.*, customer.*, album.*, contract.* et reminder.* incluent les informations de contact du client (nom, e-mail, téléphone) et le jeton de partage de la galerie si vous les avez stockés. Ne pointez les webhooks que vers des récepteurs de confiance — ils ont tout ce qui est nécessaire pour envoyer un message au client ou ouvrir la galerie.",
       "copyNow": "Copiez cette clé secrète de signature maintenant — elle ne sera plus affichée.",
       "name": "Nom",
       "url": "URL du récepteur",

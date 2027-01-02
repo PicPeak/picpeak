@@ -23,6 +23,10 @@ const WEBHOOK_EVENT_TYPES = [
   'selection.submitted',
   'selection.changed',
   'external_scan.completed',
+  'customer.created',
+  'album.ready_for_design',
+  'contract.updated',
+  'reminder.sent',
 ] as const;
 type WebhookEventType = typeof WEBHOOK_EVENT_TYPES[number];
 type WebhookPreset = 'custom' | 'ntfy' | 'telegram' | 'whatsapp' | 'slack' | 'discord';
@@ -273,7 +277,7 @@ export const WebhooksTab: React.FC = () => {
         <Notice tone="warning" size="sm" className="mb-4">
           {t(
             'settings.webhooks.piiNotice',
-            'event.* payloads include customer contact info (name, email, phone) and the gallery share token if you have stored them. Only point webhooks at receivers you trust — they have everything needed to message the customer or open the gallery.'
+            'event.*, customer.*, album.*, contract.* and reminder.* payloads include customer contact info (name, email, phone) and the gallery share token if you have stored them. Only point webhooks at receivers you trust — they have everything needed to message the customer or open the gallery.'
           )}
         </Notice>
 

@@ -324,7 +324,7 @@ async function sendInvitation(contract, row, token, template = 'contract_sent') 
   const asksForDetails = contract.status === 'awaiting_data';
   // The business's country picks the date order (MM/DD/YYYY in the US).
   const profile = await db('business_profile').where({ id: 1 }).first('country_code');
-  await emailProcessor.queueEmail(null, to, asksForDetails ? 'contract_data_request' : template, {
+  return emailProcessor.queueEmail(null, to, asksForDetails ? 'contract_data_request' : template, {
     contract_number: contract.contract_number,
     customer_name: signerName(row),
     response_url: `${frontendUrl}/contract/${token}`,
@@ -562,7 +562,7 @@ async function reissueInvitation(contractId, signerId, { actor, event, payload =
     return created;
   });
   try {
-    await sendInvitation(contract, row, token, template);
+    return await sendInvitation(contract, row, token, template);
   } catch (err) {
     await signers.undoInvitation(row.id);
     throw err;
@@ -605,8 +605,9 @@ async function sendReminder(contractId, signerId, { adminId = null, expectedCoun
     throw new AppError('This signer can\'t be reminded now: they haven\'t been invited yet, or have already answered.', 409, 'SIGNER_NOT_DUE');
   }
   const actor = adminId ? { ...(await adminActor(adminId)), type: 'admin' } : { type: 'system', name: null };
+  let queued;
   try {
-    await reissueInvitation(contractId, row.id, {
+    queued = await reissueInvitation(contractId, row.id, {
       actor,
       event: 'reminded',
       payload: { step: count + 1, ...(adminId ? { manual: true } : {}) },
@@ -616,6 +617,38 @@ async function sendReminder(contractId, signerId, { adminId = null, expectedCoun
     await db('contract_signers').where({ id: row.id, reminder_count: count + 1 })
       .update({ reminder_count: count, reminded_at: row.reminded_at || null });
     throw err;
+  }
+  // Only a reminder that was queued to go out ('suppressed' is held back).
+  if (queued === true) {
+    try {
+      const contract = await db('contracts').where({ id: contractId }).first();
+      // The contract's customer only when they are this signer: another
+      // signer's phone is not the customer's.
+      const holder = await isAccountHolder(contract, row);
+      // Asking for details carries no title, as the mail itself (sendInvitation).
+      const asksForDetails = contract.status === 'awaiting_data';
+      await require('../webhookService').fireReminderSent({
+        reminderType: 'contract_signature',
+        templateKey: asksForDetails ? 'contract_data_request' : 'contract_signature_reminder',
+        customer: holder ? contract.customer_account_id : null,
+        recipient: { name: signerName(row) || null, email: signerEmail(row) || null },
+        subject: { type: 'contract', id: contract.id },
+        details: {
+          contract: {
+            id: contract.id,
+            contract_number: contract.contract_number || null,
+            title: asksForDetails ? null : (contract.title || null),
+            status: contract.status,
+            customer_account_id: contract.customer_account_id || null,
+          },
+          signer_id: row.id,
+          step: count + 1,
+          manual: Boolean(adminId),
+        },
+      });
+    } catch (err) {
+      logger.warn('Failed to fire reminder.sent for a contract reminder', { contractId, error: err.message });
+    }
   }
   return { reminded: true, step: count + 1 };
 }
@@ -1362,11 +1395,18 @@ async function countersign(contractId, input, { ip = null, userAgent = null, adm
 
   // Sealed: the contract row points at the signed PDF and the admin's
   // signature, so nothing below may delete them.
+  // The seal is the binding moment: reported once, here, whatever the
+  // completion steps below do. Their retry (signatures.js resend) reports
+  // `reissued`, never `signed` again.
+  try {
+    await emitContractEvent(contract, 'signed');
+  } catch (err) {
+    logger.warn('Failed to report the sealed contract', { contractId, error: err.message });
+  }
   try {
     const certificatePath = await issueCertificate(contractId, finalSha);
     if (!certificatePath) throw new Error('the signing certificate could not be built');
     await sendCompletedEmails(contractId, certificatePath);
-    await emitContractEvent(contract, 'signed');
     await clearFollowUpFailure(contractId);
   } catch (err) {
     await recordFollowUpFailure(contractId, 'completion', err);

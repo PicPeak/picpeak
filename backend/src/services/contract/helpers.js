@@ -50,6 +50,7 @@ function customerPublicActor() {
  * fails closed). Mirrors quoteService.emitQuoteEvent.
  */
 async function emitContractEvent(contract, status) {
+  await emitContractWebhook(contract, WEBHOOK_CHANGE[status] || status);
   try {
     let customerEmail = null;
     if (contract.customer_account_id) {
@@ -70,6 +71,48 @@ async function emitContractEvent(contract, status) {
     });
   } catch (err) {
     logger.warn('Failed to emit contract workflow event', { contractId: contract.id, status, error: err.message });
+  }
+}
+
+// Workflow trigger suffix → the webhook's `change`: the workflow's
+// contract.signed is the binding moment, fully_signed in contract terms.
+const WEBHOOK_CHANGE = { signed: 'fully_signed' };
+
+/**
+ * contract.updated for outbound webhooks, after the change committed.
+ * `change` is what happened (sent, data_requested, signed_by_customer,
+ * signed_by_admin, fully_signed, declined, expired, cancelled, reissued);
+ * `status` is the contract's status as stored now. Only called at those
+ * transitions, so a save that changes nothing never reaches it. No link or
+ * token goes out. Never throws.
+ */
+async function emitContractWebhook(contract, change) {
+  try {
+    const webhookService = require('../webhookService');
+    const current = await db('contracts').where({ id: contract.id }).first();
+    const row = current || contract;
+    let adminUrl = null;
+    try {
+      const { getAbsoluteFrontendUrl } = require('../../utils/frontendUrl');
+      adminUrl = `${await getAbsoluteFrontendUrl(null, { override: process.env.ADMIN_URL })}/admin/clients/contracts/${row.id}`;
+    } catch (_) { /* leave null */ }
+    await webhookService.fire('contract.updated', {
+      change,
+      status: row.status,
+      contract: {
+        id: row.id,
+        contract_number: row.contract_number || null,
+        title: row.title || null,
+        status: row.status,
+        event_name: row.event_name || null,
+        event_date: row.event_date || null,
+        customer_account_id: row.customer_account_id || null,
+        admin_url: adminUrl,
+      },
+      customer: await webhookService.buildCustomerSubject(row.customer_account_id || null),
+    });
+  } catch (err) {
+    logger.warn('Failed to fire contract.updated webhook', { contractId: contract.id, change, error: err.message });
   }
 }
 
@@ -188,6 +231,7 @@ module.exports = {
   adminActor,
   customerPublicActor,
   emitContractEvent,
+  emitContractWebhook,
   maybeStoreIp,
   nextContractNumber,
   ensureCustomerActive,

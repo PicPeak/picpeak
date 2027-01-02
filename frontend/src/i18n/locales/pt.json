@@ -2730,7 +2730,7 @@
     "webhooks": {
       "title": "Webhooks",
       "subtitle": "Envie notificações POST para a sua URL quando algo acontecer — galeria publicada, foto enviada, evento arquivado etc. Assinado com HMAC-SHA256 no cabeçalho X-PicPeak-Signature.",
-      "piiNotice": "Os payloads event.* incluem informações de contato do cliente (nome, e-mail, telefone) e o token de compartilhamento da galeria, se estiverem armazenados. Aponte webhooks apenas para receptores de sua confiança.",
+      "piiNotice": "Os payloads event.*, customer.*, album.*, contract.* e reminder.* incluem informações de contato do cliente (nome, e-mail, telefone) e o token de compartilhamento da galeria, se estiverem armazenados. Aponte webhooks apenas para receptores de sua confiança.",
       "copyNow": "Copie este segredo de assinatura agora — não será mostrado novamente.",
       "name": "Nome",
       "url": "URL do receptor",
