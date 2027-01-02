@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.212.11](https://github.com/PicPeak/picpeak/compare/v3.212.10...v3.212.11) (2027-01-02)
+
+
+### Bug Fixes
+
+* **photo-sales:** keep sold line items when a gallery or photo is deleted ([#2955](https://github.com/PicPeak/picpeak/issues/2955)) ([2ff487e](https://github.com/PicPeak/picpeak/commit/2ff487ed474df68f1125dea6b5c21bc238aa2bf4))
+
 ## [3.212.10](https://github.com/PicPeak/picpeak/compare/v3.212.9...v3.212.10) (2027-01-02)
 
 
