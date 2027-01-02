@@ -101,6 +101,7 @@ test('every amount counts in one source, and invoice revenue is the tax report',
   const s = await statistics.getYear({ year: 2026, now: NOW });
   expect(month(s, 3).revenue).toEqual({ services: 100000, prints: 0, photoSales: 0, rebillMarkup: 0, rebilledCosts: 0 });
   expect(month(s, 4).revenue).toEqual({ services: 30000, prints: 8000, photoSales: 2500, rebillMarkup: 10000, rebilledCosts: 50000 });
+  expect(month(s, 4).goalRevenueMinor).toBe(50500);
   // The March bill counts with the April invoice it was passed on with.
   expect(month(s, 3).costs).toEqual({ incoming: 0, expenses: 0 });
   expect(month(s, 4).costs).toEqual({ incoming: 50000, expenses: 0 });
@@ -135,7 +136,7 @@ test('a cost passed on in the next year is no profit there, and no loss in the y
   const now = new Date('2026-01-03T10:00:00Z');
   const s = await statistics.getYear({ year: 2026, now });
   expect(month(s, 1).costs).toEqual({ incoming: 8840, expenses: 1200 });
-  expect([s.revenueProgress.actualMinor, s.profitProgress.actualMinor]).toEqual([10040, 0]);
+  expect([s.revenueProgress.actualMinor, s.profitProgress.actualMinor]).toEqual([0, 0]);
   expect(month(s, 12).previousProfitMinor).toBe(0);
   // The year before alone: its invoice lies outside the loaded period.
   expect((await statistics.getYear({ year: 2025, now })).months.map((m) => m.costMinor)).toEqual(Array(12).fill(0));
@@ -155,6 +156,26 @@ test('a cost passed on in the next year is no profit there, and no loss in the y
     const open = await statistics.getYear({ year: 2026, now });
     expect([month(open, 1).costMinor, month(open, 12).previousProfitMinor]).toEqual([0, -10040]);
   }
+});
+
+test('a bill passed on in another currency stays on its own date', async () => {
+  const cover = await invoice('2026-05-04', 90000, { currency: 'EUR' });
+  const passOn = async (currency, amount) => db('inbound_documents').insert({
+    source: 'upload', status: 'billed', parse_status: 'pending', parse_method: 'none', currency, disposition: 'rebill',
+    total_amount_minor: amount, invoice_date: '2026-04-01', billed_invoice_id: cover,
+    billed_invoice_line_item_id: await line(cover, amount), created_at: iso(NOW), updated_at: iso(NOW),
+  });
+  const costs = async (currency) => {
+    const s = await statistics.getYear({ year: 2026, currency, now: NOW });
+    return [month(s, 4).costMinor, month(s, 5).costMinor];
+  };
+  await passOn('CHF', 50000);
+  expect(await costs('CHF')).toEqual([50000, 0]);
+  expect(await costs('EUR')).toEqual([0, 0]);
+  // A bill without a currency counts in every view, and moves only where its invoice counts.
+  await passOn(null, 700);
+  expect(await costs('CHF')).toEqual([50700, 0]);
+  expect(await costs('EUR')).toEqual([0, 700]);
 });
 
 test('cancel & reissue keeps passed-on costs apart from earned revenue', async () => {
@@ -181,6 +202,9 @@ test('cancel & reissue keeps passed-on costs apart from earned revenue', async (
   expect([Number(doc.billed_invoice_id), Number(doc.billed_invoice_line_item_id)]).toEqual([Number(id), Number(lines[1].id)]);
   const s = await statistics.getYear({ year: 2026, now: NOW });
   expect(month(s, 5).revenue).toEqual({ services: 40000, prints: 0, photoSales: 0, rebillMarkup: 10200, rebilledCosts: 51000 });
+  // The April bill and expense follow the replacement.
+  expect(month(s, 5).costs).toEqual({ incoming: 50000, expenses: 1000 });
+  expect(month(s, 4).costMinor).toBe(0);
   // It is on the replacement, so it is not offered for billing a second time.
   expect(s.pendingRebillMinor).toBe(0);
 });

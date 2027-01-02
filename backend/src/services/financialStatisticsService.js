@@ -25,8 +25,9 @@
  * January reads as a loss in one year and as profit in the next. This is
  * where the costs of a period can differ from the tax report.
  *
- * Goals: the revenue goal counts all revenue, passed-on costs included. The
- * profit goal is revenue minus all costs.
+ * Goals: the revenue goal counts everything but rebilledCosts (passing on a
+ * large supplier bill does not reach a goal). The profit goal is revenue
+ * minus all costs.
  *
  * The figures cover the whole studio, so like the tax report they need the
  * complete CRM view.
@@ -68,6 +69,8 @@ function summarise(bucket) {
     revenueMinor,
     costMinor,
     profitMinor: revenueMinor - costMinor,
+    // What the revenue goal counts.
+    goalRevenueMinor: revenueMinor - bucket.revenue.rebilledCosts,
   };
 }
 
@@ -137,6 +140,8 @@ async function costsOfPeriod({ from, to, currency, ownDated, invoiceOf }) {
   const costs = ownDated.filter((c) => !issueDay(c)).map((cost) => ({ cost, day: cost.date }));
   const inPeriod = (day) => Boolean(day) && day >= from && day <= to;
   if (![...invoiceOf.values()].some((id) => inPeriod(issued.get(id)))) return costs;
+  // A cost's own date can be any time before its invoice, so look through all
+  // of them. Over all years this reads the report's costs a second time.
   const { rows } = await loadCosts({ from: FIRST_DAY, to: LAST_DAY, cur: currency });
   for (const cost of rows) {
     const day = issueDay(cost);
@@ -302,7 +307,7 @@ async function getYear({ year, currency, now } = {}) {
       weight: weights[i],
     })),
     goal,
-    revenueProgress: applies ? progress(goal.revenueGoalMinor, months.map((m) => m.revenueMinor), weights, currentIndex) : null,
+    revenueProgress: applies ? progress(goal.revenueGoalMinor, months.map((m) => m.goalRevenueMinor), weights, currentIndex) : null,
     profitProgress: applies ? progress(goal.profitGoalMinor, months.map((m) => m.profitMinor), weights, currentIndex) : null,
     openDepositsMinor: depositsMinor,
     pendingRebillMinor: pending.reduce((sum, p) => sum + p.openAmountMinor, 0),

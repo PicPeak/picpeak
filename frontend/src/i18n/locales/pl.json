@@ -15816,7 +15816,7 @@
     "nextYear": "Następny rok",
     "currency": "Waluta",
     "revenue": "Przychody",
-    "costsHint": "Koszty przeniesione na klienta liczą się w miesiącu faktury dla klienta. W raporcie podatkowym liczą się według daty dostawcy.",
+    "costsHint": "Koszty przeniesione na klienta liczą się w miesiącu faktury dla klienta, nawet jeśli wypada poza pokazanym okresem. W raporcie podatkowym liczą się według daty dostawcy.",
     "skontoHint": "Rabaty za wcześniejszą płatność nie są odliczane, tak jak w raporcie podatkowym.",
     "costs": "Koszty",
     "profit": "Zysk",
@@ -15842,6 +15842,7 @@
     },
     "chart": {
       "revenue": "Przychody według miesięcy",
+      "revenueHint": "Przeniesione koszty nie liczą się do celu.",
       "profit": "Koszty i zysk według miesięcy",
       "revenueYear": "Cel przychodów w ciągu roku",
       "profitYear": "Cel zysku w ciągu roku",
@@ -15867,7 +15868,7 @@
     "goals": {
       "title": "Cele na {{year}}",
       "hint": "Cel jest rozłożony na miesiące, w których pracujesz. Zostaw pole puste, aby nie ustawiać celu.",
-      "revenueHint": "Koszty przenoszone na klienta też się liczą.",
+      "revenueHint": "Koszty przenoszone na klienta się nie liczą, tylko Twoja marża.",
       "profitHint": "Przychody minus wszystkie zapisane koszty.",
       "saved": "Cele zapisane.",
       "saveFailed": "Nie udało się zapisać celów.",

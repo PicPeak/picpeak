@@ -26,6 +26,7 @@ const months = Array.from({ length: 12 }, (_, i) => ({
   revenueMinor: i === 0 ? 105000 : i < 3 ? 100000 : 0,
   costMinor: i === 1 ? 20000 : 0,
   profitMinor: i === 0 ? 105000 : i === 1 ? 80000 : i === 2 ? 100000 : 0,
+  goalRevenueMinor: i === 0 ? 105000 : i < 3 ? 100000 : 0,
   // Last year earned far more after March: a full-year comparison would show a fall.
   previousRevenueMinor: i < 3 ? 50000 : 900000,
   previousProfitMinor: 0,

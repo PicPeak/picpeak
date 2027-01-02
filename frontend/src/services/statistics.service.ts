@@ -9,6 +9,8 @@ export interface PeriodFigures {
   revenueMinor: number;
   costMinor: number;
   profitMinor: number;
+  /** Revenue without passed-on costs: what the revenue goal counts. */
+  goalRevenueMinor: number;
 }
 
 export interface MonthFigures extends PeriodFigures {

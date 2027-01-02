@@ -173,7 +173,7 @@ export const StatisticsPage: React.FC = () => {
     const targetOf = (p: YearStatistics['revenueProgress']) => (p
       ? { label: t('statistics.goal.target', 'Monthly target'), values: p.targets } : undefined);
     const cumulative = ([
-      ['revenue', d.revenueProgress, d.months.map((m) => m.revenueMinor)],
+      ['revenue', d.revenueProgress, d.months.map((m) => m.goalRevenueMinor)],
       ['profit', d.profitProgress, d.months.map((m) => m.profitMinor)],
     ] as const).flatMap(([kind, progress, actual]) => (progress ? [{ kind, progress, actual }] : []));
 
@@ -184,7 +184,7 @@ export const StatisticsPage: React.FC = () => {
       <div className="space-y-6">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Figure label={t('statistics.revenue', 'Revenue')} hint={t('statistics.skontoHint', 'Early-payment discounts are not deducted, as in the tax report.')} value={money(revenue)} sub={compare(sum((m) => m.revenueMinor, compared), sum((m) => m.previousRevenueMinor, compared))} />
-          <Figure label={t('statistics.costs', 'Costs')} hint={t('statistics.costsHint', 'Costs passed on to a client count in the month of that client invoice. In the tax report they count on the supplier\'s date.')} value={money(costs)} />
+          <Figure label={t('statistics.costs', 'Costs')} hint={t('statistics.costsHint', 'Costs passed on to a client count in the month of that client invoice, even if that lies outside the period shown. In the tax report they count on the supplier\'s date.')} value={money(costs)} />
           <Figure label={t('statistics.profit', 'Profit')} value={money(revenue - costs)} sub={compare(sum((m) => m.profitMinor, compared), sum((m) => m.previousProfitMinor, compared))} />
         </div>
 
@@ -209,7 +209,7 @@ export const StatisticsPage: React.FC = () => {
           </div>
         )}
 
-        <ChartCard title={t('statistics.chart.revenue', 'Revenue by month')}>
+        <ChartCard title={t('statistics.chart.revenue', 'Revenue by month')} hint={d.revenueProgress && d.months.some((m) => m.revenue.rebilledCosts) ? t('statistics.chart.revenueHint', 'Passed-on costs do not count towards the target.') : undefined}>
           <PeriodChart
             labels={months.short}
             titles={months.long}
@@ -284,7 +284,7 @@ export const StatisticsPage: React.FC = () => {
     return (
       <div className="space-y-6">
         {chfExpensesLeftOut && <ChfExpensesNotice currency={cur} />}
-        <ChartCard title={t('statistics.chart.revenuePerYear', 'Revenue by year')}>
+        <ChartCard title={t('statistics.chart.revenuePerYear', 'Revenue by year')} hint={years.some((y) => y.revenueGoalMinor && y.revenue.rebilledCosts) ? t('statistics.chart.revenueHint', 'Passed-on costs do not count towards the target.') : undefined}>
           <PeriodChart
             labels={labels}
             bars={revenueBars(years)}
@@ -295,7 +295,7 @@ export const StatisticsPage: React.FC = () => {
             ariaLabel={t('statistics.chart.revenuePerYear', 'Revenue by year')}
           />
         </ChartCard>
-        <ChartCard title={t('statistics.chart.profitPerYear', 'Costs and profit by year')} hint={years.some((y) => y.revenue.rebilledCosts) ? t('statistics.costsHint', 'Costs passed on to a client count in the month of that client invoice. In the tax report they count on the supplier\'s date.') : undefined}>
+        <ChartCard title={t('statistics.chart.profitPerYear', 'Costs and profit by year')} hint={years.some((y) => y.revenue.rebilledCosts) ? t('statistics.costsHint', 'Costs passed on to a client count in the month of that client invoice, even if that lies outside the period shown. In the tax report they count on the supplier\'s date.') : undefined}>
           <PeriodChart
             labels={labels}
             bars={costBars(years)}
