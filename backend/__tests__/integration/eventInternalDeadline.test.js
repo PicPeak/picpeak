@@ -8,6 +8,8 @@
  *    have one and are not archived
  *  - it never reaches the guest gallery, the customer portal or a webhook:
  *    those payloads are asserted by key, not by value
+ *  - the creation service refuses the same inputs for the admin and the v1
+ *    source (routes/v1/events.js creates through it)
  *  - a duplicate does not copy it (a copy is a new job)
  */
 process.env.NODE_ENV = 'test';
@@ -125,6 +127,23 @@ describe('events.internal_deadline', () => {
       const bad = await admin(request(app).post('/api/admin/events'))
         .send({ ...base, event_name: 'Create bad', internal_deadline: '2027-02-30' });
       expect(bad.status).toBe(400);
+    });
+
+    // The v1 route (routes/v1/events.js) calls createEvent with source 'v1';
+    // eventCreationValidation checks the field for every source.
+    it.each(['admin', 'v1'])('the creation service with source %s stores a bare date and refuses anything else', async (source) => {
+      const { createEvent } = require('../../src/services/eventCreationService');
+      const base = {
+        event_type: 'wedding', event_date: '2026-09-01', customer_name: 'C', customer_email: 'c@example.com',
+        admin_email: 'a@example.com', require_password: false, expiration_days: 30,
+      };
+      const options = { actor: { id: adminId }, source };
+      await expect(createEvent({ ...base, event_name: `Service bad ${source}`, internal_deadline: '2027-03-14T00:00' }, options))
+        .rejects.toMatchObject({ statusCode: 400 });
+      await expect(createEvent({ ...base, event_name: `Service impossible ${source}`, internal_deadline: '2027-02-30' }, options))
+        .rejects.toMatchObject({ statusCode: 400 });
+      const ok = await createEvent({ ...base, event_name: `Service ok ${source}`, internal_deadline: DEADLINE }, options);
+      expect(await stored(ok.id)).toBe(DEADLINE);
     });
 
     it('a duplicate does not copy it', async () => {
