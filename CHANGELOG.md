@@ -5,6 +5,13 @@ All notable changes to PicPeak will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.236.0-beta.0](https://github.com/PicPeak/picpeak/compare/v3.235.1-beta.0...v3.236.0-beta.0) (2027-01-02)
+
+
+### Features
+
+* **webhooks:** add customer, album, contract and reminder events ([#2942](https://github.com/PicPeak/picpeak/issues/2942)) ([b2d9805](https://github.com/PicPeak/picpeak/commit/b2d980527d6127f93728ae98c0cae548a08df6a8))
+
 ## [3.235.1-beta.0](https://github.com/PicPeak/picpeak/compare/v3.235.0-beta.0...v3.235.1-beta.0) (2027-01-02)
 
 
