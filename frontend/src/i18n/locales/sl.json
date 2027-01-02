@@ -2713,7 +2713,8 @@
         "languagesVisitor": "Jezik obiskovalca",
         "languagesDefault": "privzeto {{language}}",
         "languagesBilingual": "Dvojezično",
-        "languagesOff": "En jezik"
+        "languagesOff": "En jezik",
+        "internalDeadline": "rok {{date}}"
       },
       "passwordOwnerOnly": "Samo lastnik galerije lahko spremeni geslo ali ga izklopi.",
       "recipientsOwnerOnly": "Samo lastnik galerije lahko spremeni, kdo prejme e-pošto galerije.",
@@ -2904,7 +2905,31 @@
       "disableRightClickHelp": "Oteži hitro shranjevanje predoglednih slik iz brskalnika."
     },
     "allowLicenceRequests": "Dovoli povpraševanja za licence za uporabo slik",
-    "allowLicenceRequestsHelp": "Obiskovalcem omogoči izbiro fotografij in pošiljanje povpraševanja studiu za ponudbo licence po meri."
+    "allowLicenceRequestsHelp": "Obiskovalcem omogoči izbiro fotografij in pošiljanje povpraševanja studiu za ponudbo licence po meri.",
+    "internalDeadline": {
+      "label": "Notranji rok",
+      "help": "Vidno samo vam: stranke in gostje tega ne vidijo.",
+      "column": "Rok",
+      "sortBy": "Razvrsti po notranjem roku",
+      "sortSoonest": "Najbližji najprej",
+      "sortLatest": "Najkasnejši najprej",
+      "dashboardTitle": "Prihajajoči notranji roki",
+      "viewAll": "Prikaži vse",
+      "today": "Rok danes",
+      "tomorrow": "Rok jutri",
+      "overdue_one": "{{count}} dan zamude",
+      "overdue_two": "{{count}} dneva zamude",
+      "overdue_few": "{{count}} dni zamude",
+      "overdue_other": "{{count}} dni zamude",
+      "inDays_one": "Čez {{count}} dan",
+      "inDays_two": "Čez {{count}} dneva",
+      "inDays_few": "Čez {{count}} dni",
+      "inDays_other": "Čez {{count}} dni",
+      "inWeeks_one": "Čez {{count}} teden",
+      "inWeeks_two": "Čez {{count}} tedna",
+      "inWeeks_few": "Čez {{count}} tedne",
+      "inWeeks_other": "Čez {{count}} tednov"
+    }
   },
   "settings": {
     "loadingSettings": "Nalaganje nastavitev...",

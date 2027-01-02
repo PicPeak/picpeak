@@ -161,6 +161,8 @@ export interface EventFields {
   delivery_due_at: string;
   /** '' = the translated default ("First look"). */
   delivery_badge_label: string;
+  /** Admin-only delivery deadline (migration 423). 'yyyy-MM-dd', '' = none. */
+  internal_deadline: string;
   /** Team members (issue 743); only the owner changes them. */
   assigned_admins: AssignedAdmin[];
   /** Hold the team members' uploads until the owner approves them. */
@@ -416,6 +418,7 @@ export function eventFieldsFromEvent(event: Event, branding: ThemeConfig | null 
     delivery_expected_count: event.delivery_expected_count ? String(event.delivery_expected_count) : '',
     delivery_due_at: deliveryDueDateField(event.delivery_due_at),
     delivery_badge_label: event.delivery_badge_label || '',
+    internal_deadline: event.internal_deadline || '',
     assigned_admins: event.assigned_admins || [],
     review_contributor_uploads: truthy(event.review_contributor_uploads),
     moderate_guest_uploads: truthy(event.moderate_guest_uploads),
@@ -453,6 +456,7 @@ export const SECTION_OF_FIELD: Record<keyof EventFields, SettingsSectionKey> = {
   generated_password_pending: 'general',
   assigned_admins: 'general',
   review_contributor_uploads: 'general',
+  internal_deadline: 'general',
   expires_at: 'access',
   require_password: 'access',
   temporarily_disabled: 'access',
@@ -695,6 +699,8 @@ function requestFields(f: EventFields): Record<string, unknown> {
     // Noon UTC: a calendar date that reads the same in every timezone.
     delivery_due_at: f.delivery_due_at ? `${f.delivery_due_at}T12:00:00.000Z` : null,
     delivery_badge_label: f.delivery_badge_label.trim() === '' ? null : f.delivery_badge_label.trim(),
+    // A bare calendar day, no time: the server refuses anything else.
+    internal_deadline: f.internal_deadline || null,
   };
   // The gallery's own look is only written while it is in use; switching
   // custom styling off leaves the stored theme for a later switch back on.

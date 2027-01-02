@@ -175,6 +175,8 @@ export interface CustomerAccountDetail extends CustomerAccountSummary {
     eventDate: string | null;
     expiresAt: string | null;
     isArchived: boolean;
+    /** Admin-only delivery deadline, 'YYYY-MM-DD' (migration 423). */
+    internalDeadline?: string | null;
     assignedAt: string;
   }>;
 }

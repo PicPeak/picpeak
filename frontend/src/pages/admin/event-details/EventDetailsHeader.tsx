@@ -28,6 +28,7 @@ import { useViewGalleryUrl } from '../../../hooks/useViewGalleryUrl';
 import { isGalleryPublic } from '../../../utils/accessControl';
 import { safeParseDate } from './utils';
 import { canSendGalleryEmail, useAccountReach } from './OverviewTab';
+import { InternalDeadlineBadge } from '../../../components/admin/InternalDeadlineBadge';
 
 interface EventDetailsHeaderProps {
   event: Event;
@@ -234,6 +235,8 @@ export const EventDetailsHeader: React.FC<EventDetailsHeaderProps> = ({
                       : t('events.delivery.pillDue', 'First look · due in {{count}} d', { count: due.days })}
                 </Badge>
               )}
+              {/* Admin area only (migration 423). */}
+              {!archived && <InternalDeadlineBadge deadline={event.internal_deadline} />}
             </div>
           </div>
 

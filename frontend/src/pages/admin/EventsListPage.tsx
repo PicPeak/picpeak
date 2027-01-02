@@ -45,6 +45,7 @@ import { useViewGalleryUrl } from '../../hooks/useViewGalleryUrl';
 import { usePublicBaseUrl } from '../../hooks/usePublicBaseUrl';
 import type { Event } from '../../types';
 import { useDeliveryDue, isAwaitingFullGallery } from './event-details/deliveryStatus';
+import { InternalDeadlineBadge } from '../../components/admin/InternalDeadlineBadge';
 import { getEventsListSort, parseEventsListSort, setEventsListSort } from '../../utils/eventsListPrefs';
 import { useTranslation } from 'react-i18next';
 
@@ -274,6 +275,11 @@ export const EventsListPage: React.FC = () => {
   const EXPIRES_SORT: ColumnMenuOption[] = [
     { value: 'expires_at:asc', label: t('events.sortExpiresSoonest', 'Expiring soonest') },
     { value: 'expires_at:desc', label: t('events.sortExpiresLatest', 'Expiring latest') },
+  ];
+  // The admin-only internal deadline (migration 423); galleries without one last.
+  const DEADLINE_SORT: ColumnMenuOption[] = [
+    { value: 'internal_deadline:asc', label: t('events.internalDeadline.sortSoonest', 'Soonest first') },
+    { value: 'internal_deadline:desc', label: t('events.internalDeadline.sortLatest', 'Latest first') },
   ];
 
   const typeOptions: ColumnMenuOption[] = [
@@ -722,6 +728,15 @@ export const EventsListPage: React.FC = () => {
               state={sortState(EXPIRES_SORT)}
               onSelect={applySort}
             />
+            <ColumnMenuHeader
+              className="px-4 py-3"
+              label={t('events.internalDeadline.column', 'Deadline')}
+              menuLabel={t('events.internalDeadline.sortBy', 'Sort by internal deadline')}
+              options={DEADLINE_SORT}
+              value={sortSelection(DEADLINE_SORT)}
+              state={sortState(DEADLINE_SORT)}
+              onSelect={applySort}
+            />
             <TableHeaderCell>
               {t('events.actions')}
             </TableHeaderCell>
@@ -730,7 +745,7 @@ export const EventsListPage: React.FC = () => {
         <TableBody>
           {events.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={8}>
+              <TableCell colSpan={9}>
                 {isFilteringOrSearching || typeFilter ? (
                   <EmptyState
                     size="inline"
@@ -798,6 +813,10 @@ export const EventsListPage: React.FC = () => {
                   </TableCell>
                   <TableCell>
                     {event.expires_at ? formatExpiry(event.expires_at) : 'N/A'}
+                  </TableCell>
+                  <TableCell>
+                    {/* An archived gallery is done; its deadline no longer counts down. */}
+                    {!event.is_archived && <InternalDeadlineBadge deadline={event.internal_deadline} className="whitespace-nowrap" />}
                   </TableCell>
                   <TableCell onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-1">

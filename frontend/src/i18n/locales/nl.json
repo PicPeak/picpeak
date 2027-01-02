@@ -1364,7 +1364,8 @@
         "languagesVisitor": "Taal van de bezoeker",
         "languagesDefault": "standaard {{language}}",
         "languagesBilingual": "Tweetalig",
-        "languagesOff": "Eén taal"
+        "languagesOff": "Eén taal",
+        "internalDeadline": "deadline {{date}}"
       },
       "passwordOwnerOnly": "Alleen de eigenaar van de galerij kan het wachtwoord wijzigen of uitschakelen.",
       "recipientsOwnerOnly": "Alleen de eigenaar van de galerij kan wijzigen wie de galerij-e-mail ontvangt.",
@@ -1533,7 +1534,25 @@
       "disableRightClickHelp": "Ontmoedigt het eenvoudig opslaan van voorbeeldafbeeldingen vanuit de browser."
     },
     "allowLicenceRequests": "Aanvragen voor beeldgebruikslicenties toestaan",
-    "allowLicenceRequestsHelp": "Laat bezoekers foto’s selecteren en een offerte op maat voor gebruiksrechten aanvragen bij de studio."
+    "allowLicenceRequestsHelp": "Laat bezoekers foto’s selecteren en een offerte op maat voor gebruiksrechten aanvragen bij de studio.",
+    "internalDeadline": {
+      "label": "Interne deadline",
+      "help": "Alleen voor u zichtbaar: klanten en gasten zien dit niet.",
+      "column": "Deadline",
+      "sortBy": "Sorteren op interne deadline",
+      "sortSoonest": "Eerstvolgende eerst",
+      "sortLatest": "Laatste eerst",
+      "dashboardTitle": "Komende interne deadlines",
+      "viewAll": "Alles tonen",
+      "today": "Vandaag",
+      "tomorrow": "Morgen",
+      "overdue_one": "{{count}} dag te laat",
+      "overdue_other": "{{count}} dagen te laat",
+      "inDays_one": "Over {{count}} dag",
+      "inDays_other": "Over {{count}} dagen",
+      "inWeeks_one": "Over {{count}} week",
+      "inWeeks_other": "Over {{count}} weken"
+    }
   },
   "settings": {
     "loadingSettings": "Instellingen laden...",

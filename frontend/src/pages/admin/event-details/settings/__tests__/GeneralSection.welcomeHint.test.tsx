@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { GeneralSection } from '../sections';
 import { eventFieldsFromEvent } from '../draft';
@@ -23,7 +24,7 @@ vi.mock('../../../../../components/admin/TeamMemberPicker', () => ({ TeamMemberP
 describe('GeneralSection — welcome message hint', () => {
   it('names the supported Markdown next to the welcome message field', () => {
     const event = { id: 1, event_name: 'G', welcome_message: 'Hi' } as unknown as Event;
-    render(<GeneralSection f={eventFieldsFromEvent(event, null)} set={() => undefined} phoneFieldEnabled={false} event={event} />);
+    render(<QueryClientProvider client={new QueryClient()}><GeneralSection f={eventFieldsFromEvent(event, null)} set={() => undefined} phoneFieldEnabled={false} event={event} /></QueryClientProvider>);
     const hint = screen.getByText(/\*\*bold\*\*, \*italic\*, \[link text\]\(https:\/\/…\)/);
     expect(hint).toHaveAttribute('id', 'settings-welcome-hint');
   });
@@ -31,7 +32,7 @@ describe('GeneralSection — welcome message hint', () => {
   it('caps the welcome message and its translations at 10,000 characters as a person counts them', () => {
     const event = { id: 1, event_name: 'G', welcome_message: '' } as unknown as Event;
     const set = vi.fn();
-    render(<GeneralSection f={eventFieldsFromEvent(event, null)} set={set} phoneFieldEnabled={false} event={event} />);
+    render(<QueryClientProvider client={new QueryClient()}><GeneralSection f={eventFieldsFromEvent(event, null)} set={set} phoneFieldEnabled={false} event={event} /></QueryClientProvider>);
     const field = document.getElementById('settings-welcome') as HTMLTextAreaElement;
     expect(field).not.toHaveAttribute('maxLength');
     fireEvent.change(field, { target: { value: '\u{1F600}'.repeat(10001) } });

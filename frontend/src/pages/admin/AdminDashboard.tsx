@@ -15,6 +15,7 @@ import {
   Check,
   X,
   Sparkles,
+  CalendarClock,
   LayoutDashboard,
   SlidersHorizontal
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import { ProjectsDashboardCard } from '../../components/admin/ProjectsDashboardC
 import { useQuery } from '@tanstack/react-query';
 import { eventsService } from '../../services/events.service';
 import { useDeliveryDue } from './event-details/deliveryStatus';
+import { InternalDeadlineBadge } from '../../components/admin/InternalDeadlineBadge';
 import { adminService, ActivityType, type Activity } from '../../services/admin.service';
 import { mediaSplitLabel, splitMediaCount } from '../../utils/mediaCounts';
 import { workflowsService } from '../../services/workflows.service';
@@ -171,6 +173,18 @@ export const AdminDashboard: React.FC = () => {
     enabled: shown('awaiting-delivery'),
   });
   const awaitingEvents = awaitingData?.events ?? [];
+
+  // Internal deadlines (migration 423): the five soonest of the galleries
+  // that have one and are not archived. Ascending, so overdue ones come first;
+  // the card only renders when there are any.
+  const { data: deadlineData, isLoading: deadlinesLoading } = useQuery({
+    queryKey: ['admin-events-summary', 'internal_deadline'],
+    queryFn: () => eventsService.getEvents({
+      limit: 5, status: 'internal_deadline', sortBy: 'internal_deadline', sortOrder: 'asc',
+    }),
+    enabled: shown('internal-deadlines'),
+  });
+  const deadlineEvents = deadlineData?.events ?? [];
 
   // Keep the "expiring soon" card honest when a row crosses its expiry while
   // the dashboard sits open (#909 review). Filtering client-side desynced the
@@ -310,6 +324,7 @@ export const AdminDashboard: React.FC = () => {
   // These two only take up space when something is waiting.
   const visible = items.filter((item) => (
     item.id === 'awaiting-delivery' ? awaitingEvents.length > 0
+      : item.id === 'internal-deadlines' ? deadlineEvents.length > 0
       : item.id === 'approvals' ? approvals.length > 0
         : true
   ));
@@ -439,6 +454,40 @@ export const AdminDashboard: React.FC = () => {
                 className="w-full mt-4 text-sm text-accent hover:opacity-80 font-medium"
               >
                 {t('events.delivery.viewAllAwaiting', 'Show all')} →
+              </button>
+            )}
+          </Card>
+        );
+      case 'internal-deadlines':
+        return (
+          <Card padding="md">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-heading">{t('events.internalDeadline.dashboardTitle', 'Upcoming internal deadlines')}</h2>
+              <CalendarClock className="w-5 h-5 text-accent" />
+            </div>
+            <div className="space-y-3">
+              {deadlineEvents.map((event) => (
+                <div
+                  key={event.id}
+                  className="flex items-center justify-between gap-3 p-4 bg-inset rounded-lg border border-line cursor-pointer hover:bg-hover transition-colors"
+                  onClick={() => navigate(`/admin/events/${event.id}`)}
+                >
+                  <div className="min-w-0">
+                    <h3 className="font-medium text-heading truncate">{event.event_name}</h3>
+                    {event.internal_deadline && (
+                      <p className="text-sm text-soft">{format(parseISO(event.internal_deadline), 'PP')}</p>
+                    )}
+                  </div>
+                  <InternalDeadlineBadge deadline={event.internal_deadline} className="shrink-0" />
+                </div>
+              ))}
+            </div>
+            {(deadlineData?.pagination?.total ?? deadlineEvents.length) > deadlineEvents.length && (
+              <button
+                onClick={() => navigate('/admin/events?sort=internal_deadline&dir=asc')}
+                className="w-full mt-4 text-sm text-accent hover:opacity-80 font-medium"
+              >
+                {t('events.internalDeadline.viewAll', 'Show all')} →
               </button>
             )}
           </Card>
@@ -617,7 +666,7 @@ export const AdminDashboard: React.FC = () => {
           renderItem={renderItem}
           renderCrm={(crmItems, heading) => <CrmOverviewSection items={crmItems} heading={heading} />}
         />
-      ) : anyAvailable && !awaitingLoading && !approvalsLoading && (
+      ) : anyAvailable && !awaitingLoading && !deadlinesLoading && !approvalsLoading && (
         <EmptyState
           icon={<LayoutDashboard />}
           title={t('adminLayout.dashboardEmpty', 'Nothing on your dashboard right now')}

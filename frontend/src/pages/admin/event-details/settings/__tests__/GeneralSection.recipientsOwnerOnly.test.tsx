@@ -7,6 +7,7 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { GeneralSection } from '../sections';
 import { eventFieldsFromEvent } from '../draft';
@@ -31,7 +32,7 @@ const HINT = 'Only the gallery owner can change who receives the gallery email.'
 
 const renderAs = (canManage: boolean | undefined) => {
   const event = { id: 1, event_name: 'G', customer_email: 'client@example.com', can_manage_assignments: canManage } as unknown as Event;
-  render(<GeneralSection f={eventFieldsFromEvent(event, null)} set={() => undefined} phoneFieldEnabled={false} event={event} />);
+  render(<QueryClientProvider client={new QueryClient()}><GeneralSection f={eventFieldsFromEvent(event, null)} set={() => undefined} phoneFieldEnabled={false} event={event} /></QueryClientProvider>);
 };
 
 describe('GeneralSection — recipients are owner-only', () => {

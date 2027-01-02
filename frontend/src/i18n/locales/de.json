@@ -3843,7 +3843,8 @@
         "languagesBilingual": "Zweisprachig",
         "languagesOff": "Eine Sprache",
         "onWebsite": "Auf der Website",
-        "notOnWebsite": "Nicht auf der Website"
+        "notOnWebsite": "Nicht auf der Website",
+        "internalDeadline": "Deadline {{date}}"
       },
       "undoSection": "Diesen Bereich zurücksetzen",
       "delivery": "Ordner & Auslieferung",
@@ -4039,7 +4040,25 @@
       "disableRightClickHelp": "Erschwert das einfache Speichern von Vorschaubildern im Browser."
     },
     "allowLicenceRequests": "Anfragen für Bildnutzungsrechte erlauben",
-    "allowLicenceRequestsHelp": "Besucher können Fotos auswählen und ein individuelles Angebot für Nutzungsrechte beim Studio anfragen."
+    "allowLicenceRequestsHelp": "Besucher können Fotos auswählen und ein individuelles Angebot für Nutzungsrechte beim Studio anfragen.",
+    "internalDeadline": {
+      "label": "Interne Deadline",
+      "help": "Nur für Sie sichtbar — Kunden und Gäste sehen das nicht.",
+      "column": "Deadline",
+      "sortBy": "Nach interner Deadline sortieren",
+      "sortSoonest": "Nächste zuerst",
+      "sortLatest": "Späteste zuerst",
+      "dashboardTitle": "Nächste interne Deadlines",
+      "viewAll": "Alle anzeigen",
+      "today": "Heute fällig",
+      "tomorrow": "Morgen fällig",
+      "overdue_one": "{{count}} Tag überfällig",
+      "overdue_other": "{{count}} Tage überfällig",
+      "inDays_one": "In {{count}} Tag",
+      "inDays_other": "In {{count}} Tagen",
+      "inWeeks_one": "In {{count}} Woche",
+      "inWeeks_other": "In {{count}} Wochen"
+    }
   },
   "settings": {
     "payments": {

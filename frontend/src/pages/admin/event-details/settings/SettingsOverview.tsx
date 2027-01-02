@@ -16,6 +16,7 @@ import { formatPhotoPrice } from '../../../../features/photo-sales/photoSales';
 import { useLocalizedDate } from '../../../../hooks/useLocalizedDate';
 import type { EventSettingsDraft, SettingsSectionKey } from './draft';
 import { safeParseDate } from '../utils';
+import { parseDeadline } from '../../../../utils/internalDeadline';
 
 export const SECTION_ICON: Record<SettingsSectionKey, LucideIcon> = {
   general: SlidersHorizontal,
@@ -68,6 +69,7 @@ export function useSectionSummaries(
   const { format } = useLocalizedDate();
   const f = draft.event;
   const expires = safeParseDate(f.expires_at);
+  const deadline = parseDeadline(f.internal_deadline);
   const accounts = f.customer_accounts.length;
   const teamMembers = f.assigned_admins.length;
   const offset = f.event_reminder_offset_days.trim();
@@ -84,6 +86,7 @@ export function useSectionSummaries(
         // Gallery team (issue 743).
         ...(teamMembers > 0 ? [{ text: s('teamMembers', '{{count}} team members', { count: teamMembers }) }] : []),
         ...(f.review_contributor_uploads ? [{ text: s('teamReview', 'team uploads reviewed') }] : []),
+        ...(deadline ? [{ text: s('internalDeadline', 'deadline {{date}}', { date: format(deadline, 'PP') }) }] : []),
       ],
     },
     // Multilingual texts (issue 2550).

@@ -176,7 +176,9 @@ export interface DownloadLimitUsage {
   downloads_remaining: number | null;
 }
 
-export type EventStatusFilter = 'active' | 'inactive' | 'disabled' | 'archived' | 'draft' | 'expiring' | 'awaiting_delivery';
+export type EventStatusFilter = 'active' | 'inactive' | 'disabled' | 'archived' | 'draft' | 'expiring' | 'awaiting_delivery'
+  // Galleries with an internal deadline that are not archived (migration 423).
+  | 'internal_deadline';
 
 /**
  * Columns the events list can be ordered by. Mirrors SORTABLE in
@@ -195,7 +197,9 @@ export type EventSortBy =
   | 'photo_count'
   | 'status'
   // Two-stage delivery (issue 1562): the dashboard's awaiting-delivery card.
-  | 'delivery_due_at';
+  | 'delivery_due_at'
+  // The admin-only internal deadline (migration 423).
+  | 'internal_deadline';
 
 interface EventsListResponse {
   events: Event[];
