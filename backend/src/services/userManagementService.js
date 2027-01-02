@@ -678,6 +678,9 @@ async function deleteAdminUser(id, deletedById) {
     // first, the order passkey registration, removal and the password reset
     // take. Deleting them up front could deadlock against one of those.
     await trx('admin_webauthn_credentials').where('admin_user_id', id).del();
+    // The customer assignments they made (migration 090): SET NULL, after the
+    // account row for the same reason.
+    await trx('event_customer_assignments').where('assigned_by_admin_id', id).update({ assigned_by_admin_id: null });
   });
 
   await logActivity('admin_user_deleted',

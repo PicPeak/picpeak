@@ -43,6 +43,10 @@ pg('PostgreSQL photo trash', () => {
       table.string('hls_status'); table.string('hls_path');
     });
     await db.schema.createTable('photo_tags', (table) => { table.increments('id'); table.integer('photo_id'); table.string('tag'); });
+    // A purge removes the photo's guest feedback and access logs too
+    // (migrations 033 and 038).
+    await db.schema.createTable('photo_feedback', (table) => { table.increments('id'); table.integer('photo_id'); });
+    await db.schema.createTable('image_access_logs', (table) => { table.increments('id'); table.integer('photo_id'); });
     await db('events').insert({ id: event.id, slug: event.slug });
 
     const migration = require('../../migrations/core/294_photo_trash');
