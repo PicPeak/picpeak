@@ -288,6 +288,9 @@ describe('photo sales webhook and price check', () => {
       expect(row).toMatchObject({ status: 'completed', total_cents: 750, currency: 'EUR' });
       const purchases = await db('photo_purchases').where({ order_id: order.token }).orderBy('photo_id');
       expect(purchases.map((p) => [p.photo_id, p.amount_cents])).toEqual([[ids.photo, 500], [ids.photo2, 250]]);
+      // Snapshots that outlive the photo and gallery (migration 395).
+      for (const p of purchases) expect(p.gallery_name).toMatch(/^Sales /);
+      expect(purchases.every((p) => p.photo_filename)).toBe(true);
       expect(queueEmail).toHaveBeenCalledTimes(1);
 
       const page = await request(app).get(`/api/gallery/purchased-downloads/${row.access_token}`);

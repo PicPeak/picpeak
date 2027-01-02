@@ -193,4 +193,35 @@ describe('purchased photo download by purchase link', () => {
     const res = await request(app).get(`/api/gallery/purchased-downloads/${TOKEN}/photos/${trashedId}`);
     expect(res.status).toBe(404);
   });
+
+  it('keeps the line item of a purged photo (migration 395) without granting anything', async () => {
+    const photo = (await db('photos').insert({
+      event_id: (await db('events').where({ slug: SLUG }).first('id')).id, filename: 'purged.jpg', path: `${SLUG}/purged.jpg`,
+      type: 'individual', source_origin: 'managed', mime_type: 'image/jpeg', uploaded_at: new Date().toISOString(),
+    }).returning('id'))[0];
+    const purgedId = photo?.id ?? photo;
+    const future = new Date(Date.now() + 7 * 864e5).toISOString();
+    await db('photo_purchases').insert({
+      order_id: 'order-1', gallery_id: (await db('events').where({ slug: SLUG }).first('id')).id, photo_id: purgedId,
+      buyer_email: 'buyer@example.com', purchased_at: new Date().toISOString(), expires_at: future, access_token: TOKEN,
+      amount_cents: 500, photo_filename: 'purged.jpg',
+    });
+    await db.transaction(async (trx) => {
+      await trx('photos').where({ id: purgedId }).del();
+      await require('../../src/services/photoDependents').clearPhotoDependents(trx, [purgedId]);
+    });
+    expect(await db('photo_purchases').where({ order_id: 'order-1', photo_filename: 'purged.jpg' }).first())
+      .toMatchObject({ photo_id: null, amount_cents: 500 });
+
+    const page = await request(app).get(`/api/gallery/purchased-downloads/${TOKEN}`).expect(200);
+    expect(page.body.photo_ids).toEqual([boughtId]);
+    await request(app).get(`/api/gallery/purchased-downloads/${TOKEN}/photos/${purgedId}`).expect(403);
+    await db('events').where({ slug: SLUG }).update({ temporarily_disabled: true });
+    try {
+      // Bought and trashed count; the purged line item does not.
+      expect((await request(app).get(`/api/gallery/purchased-downloads/${TOKEN}`).expect(200)).body.photo_count).toBe(2);
+    } finally {
+      await db('events').where({ slug: SLUG }).update({ temporarily_disabled: false });
+    }
+  });
 });

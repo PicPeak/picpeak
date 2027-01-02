@@ -174,6 +174,19 @@ async function deleteDuplicatePhotos(knex, doomedToSurvivor) {
     await moveOrDrop(knex, spec, doomedToSurvivor, spec.table === 'photo_feedback' ? feedbackTouched : null);
   }
 
+  // Sold line items (migration 395) are bookkeeping records, never dropped:
+  // the buyer's purchase moves to the survivor, the same file. Where the
+  // order already holds the survivor, the duplicate's line item stays with
+  // its photo cleared, as a photo delete leaves it.
+  if (await knex.schema.hasTable('photo_purchases')) {
+    for (const [doomed, survivor] of doomedToSurvivor) {
+      await knex('photo_purchases').where('photo_id', doomed)
+        .whereNotIn('order_id', knex('photo_purchases').where('photo_id', survivor).select('order_id'))
+        .update({ photo_id: survivor });
+      await knex('photo_purchases').where('photo_id', doomed).update({ photo_id: null });
+    }
+  }
+
   // photos carries denormalized feedback totals (migration 033:
   // feedback_count, like_count, average_rating, favorite_count, and later
   // reaction/colour counts). Reparenting rows without recomputing leaves a
