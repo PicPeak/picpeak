@@ -500,6 +500,7 @@ async function removePhoto(filePath) {
       await trx('photo_tags').whereIn('photo_id', ids).del();
       await trx('photo_feedback').whereIn('photo_id', ids).del();
       await trx('image_access_logs').whereIn('photo_id', ids).del();
+      await require('./photoDependents').clearPhotoDependents(trx, ids);
     });
   }
 

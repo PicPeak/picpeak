@@ -11,6 +11,12 @@
  * Covered with the pragma off, as in production: the gallery delete, the
  * photo purge, the folder watcher's removePhoto, the category delete, the
  * admin delete, and migration 393 for the rows earlier deletes left.
+ *
+ * Then every table whose foreign key reaches a gallery, a photo, a guest or
+ * a gallery folder (read from the schema, so a new one is covered without
+ * being listed): after a gallery delete and a photo purge, and after
+ * migration 394 for what earlier deletes left, `PRAGMA foreign_key_check`
+ * finds nothing in the whole database.
  */
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'orphan-rows-secret-at-least-32-characters-long';
@@ -45,6 +51,66 @@ const TABLES = [
   'event_customer_assignments', 'image_access_logs', 'event_category_order', 'event_feedback_settings',
   'feedback_identity_adoptions', 'photo_feedback', 'external_import_exclusions',
 ];
+
+/**
+ * One row in every table whose foreign key reaches `roots` ({table: id}),
+ * following ON DELETE CASCADE down to the children's children. Required
+ * columns get placeholder values (the first value of an enum), required
+ * foreign keys outside the set a parent row of their own, or the row in
+ * `reuse`. Returns each seeded row as [table, rowid].
+ */
+async function seedEverythingUnder(db, roots, reuse = {}) {
+  const fkList = async (t) => Array.from(await db.raw(`PRAGMA foreign_key_list("${t}")`));
+  const lastRow = async (t) => (await db.raw(`SELECT rowid AS _rowid, * FROM "${t}" ORDER BY rowid DESC LIMIT 1`))[0];
+  const made = {};
+  for (const [t, id] of Object.entries({ ...reuse, ...roots })) made[t] = await db(t).where({ id }).first();
+  const placeholder = (col, sql) => {
+    seedSeq += 1;
+    const enumOf = sql.match(new RegExp(`[\`"]${col.name}[\`"][^,]*?check \\([\`"]?${col.name}[\`"]? in \\('([^']*)'`, 'i'));
+    if (enumOf) return enumOf[1];
+    const type = (col.type || '').toLowerCase();
+    if (/bool/.test(type)) return 0;
+    if (/int|real|float|double|decimal|numeric/.test(type)) return seedSeq;
+    if (/date|time/.test(type)) return new Date().toISOString();
+    if (/json/.test(type)) return '{}';
+    return `seed-${seedSeq}`;
+  };
+  async function insertRow(table, fixed) {
+    const { sql } = await db('sqlite_master').where({ name: table }).first('sql');
+    const fks = await fkList(table);
+    const row = { ...fixed };
+    for (const col of Array.from(await db.raw(`PRAGMA table_info("${table}")`))) {
+      if (col.name in row || (col.pk && /int/i.test(col.type))) continue;
+      const fk = fks.find((f) => f.from === col.name);
+      if (fk) {
+        if (col.notnull) row[col.name] = (made[fk.table] || (made[fk.table] = await insertRow(fk.table, {})))[fk.to || 'id'];
+      } else if ((col.notnull || col.pk) && col.dflt_value == null) {
+        row[col.name] = placeholder(col, sql);
+      }
+    }
+    await db(table).insert(row);
+    return lastRow(table);
+  }
+  const tables = (await db('sqlite_master').where({ type: 'table' }).whereNot('name', 'like', 'sqlite_%').select('name')).map((r) => r.name);
+  const edges = [];
+  for (const t of tables) for (const f of await fkList(t)) edges.push({ table: t, parent: f.table, onDelete: f.on_delete });
+  const inSet = new Set(Object.keys(roots));
+  const queue = Object.keys(roots);
+  const seeded = [];
+  while (queue.length) {
+    const parent = queue.shift();
+    for (const { table, onDelete } of edges.filter((e) => e.parent === parent)) {
+      if (inSet.has(table) || seeded.some(([t]) => t === table)) continue;
+      const fixed = {};
+      for (const f of await fkList(table)) if (inSet.has(f.table)) fixed[f.from] = made[f.table][f.to || 'id'];
+      const row = await insertRow(table, fixed);
+      seeded.push([table, row._rowid]);
+      if (onDelete === 'CASCADE') { inSet.add(table); made[table] = row; queue.push(table); }
+    }
+  }
+  return seeded;
+}
+let seedSeq = 0;
 
 describe('rows of deleted galleries and photos on SQLite', () => {
   let db; let cleanup; let app; let adminId; let customerId; let adminToken; let n = 0;
@@ -285,6 +351,129 @@ describe('rows of deleted galleries and photos on SQLite', () => {
       expect(await rowsOf('external_import_exclusions', { event_id: eventId })).toHaveLength(1);
 
       await expect(migration.down(db)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('every table under a gallery, a photo, a guest and a folder', () => {
+    const migration393 = require('../../migrations/core/393_cleanup_orphaned_gallery_rows');
+    const migration394 = require('../../migrations/core/394_cleanup_orphaned_gallery_guests_folders');
+    const everything = async () => Array.from(await db.raw('PRAGMA foreign_key_check'));
+    const stillThere = async (rows) => {
+      const gone = [];
+      for (const [table, rowid] of rows) {
+        if (!(await db.raw(`SELECT 1 FROM "${table}" WHERE rowid = ?`, [rowid])).length) gone.push(table);
+      }
+      return gone;
+    };
+
+    /** A gallery with a photo, a guest and a folder, and a row in every table under them. */
+    async function seedGallery() {
+      const eventId = await makeEvent();
+      const categoryId = await makeCategory(eventId);
+      const guestId = await makeGuest(eventId);
+      const photoId = await makePhoto(eventId, { category_id: categoryId, uploader_guest_id: guestId });
+      const rows = await seedEverythingUnder(db, {
+        events: eventId, photos: photoId, gallery_guests: guestId, photo_categories: categoryId,
+      });
+      return { eventId, photoId, guestId, categoryId, rows };
+    }
+
+    async function globalCategory() {
+      n += 1;
+      return idOf(await db('photo_categories').insert({ name: `Global ${n}`, slug: `global-${n}`, is_global: 1 }).returning('id'));
+    }
+
+    it('a gallery delete and a photo purge leave no row pointing at a missing parent', async () => {
+      const photoTrash = require('../../src/services/photoTrash');
+      const global = await globalCategory();
+      const gone = await seedGallery();
+      // A global category with the deleted gallery's photo as its hero.
+      await db('photo_categories').where({ id: global }).update({ hero_photo_id: gone.photoId });
+      const kept = await seedGallery();
+      // A photo purged from a live gallery, with a row in every table under it.
+      const purgeEvent = await makeEvent();
+      const purged = await makePhoto(purgeEvent, { category_id: global });
+      await seedEverythingUnder(db, { photos: purged }, { events: purgeEvent });
+      expect(gone.rows.map(([t]) => t)).toEqual(expect.arrayContaining([
+        'guest_invites', 'download_jobs', 'photo_purchases', 'transfer_files', 'photo_admin_marks',
+        'event_category_chapters', 'slug_redirects',
+      ]));
+      expect(await everything()).toEqual([]);
+
+      await admin(request(app).delete(`/api/admin/events/${gone.eventId}`)).expect(200);
+      const photo = await db('photos').where({ id: purged }).first();
+      expect(await photoTrash.trashPhoto(photo, adminId, 30)).toBe(true);
+      expect(await photoTrash.purgePhoto(await db('events').where({ id: purgeEvent }).first(), photo)).toBe(true);
+
+      expect(await everything()).toEqual([]);
+      expect(await db('gallery_guests').where({ event_id: gone.eventId })).toEqual([]);
+      expect(await db('photo_categories').where({ event_id: gone.eventId })).toEqual([]);
+      // Global categories stay, with the hero slot cleared.
+      const globalRow = await db('photo_categories').where({ id: global }).first();
+      expect(globalRow).toBeDefined();
+      expect(globalRow.hero_photo_id).toBeNull();
+      // The other gallery keeps every row.
+      expect(await stillThere(kept.rows)).toEqual([]);
+      expect(await db('gallery_guests').where({ id: kept.guestId }).first()).toBeDefined();
+      expect(await db('photo_categories').where({ id: kept.categoryId }).first()).toBeDefined();
+
+      await migration393.up(db);
+      await migration394.up(db);
+      expect(await everything()).toEqual([]);
+      expect(await stillThere(kept.rows)).toEqual([]);
+    });
+
+    it('migration 394 removes what earlier deletes left and keeps every valid row', async () => {
+      const global = await globalCategory();
+      const gone = await seedGallery();
+      const kept = await seedGallery();
+      await db('photo_categories').where({ id: global }).update({ hero_photo_id: gone.photoId });
+      // A guest and a folder of a live gallery deleted on their own, as by hand.
+      const live = await seedGallery();
+
+      // What a delete before the fix did: the gallery, its photos and the
+      // rows it already removed by hand; the rest stayed.
+      await db('events').where({ id: gone.eventId }).del();
+      await db('photos').where({ event_id: gone.eventId }).del();
+      await db('gallery_guests').where({ id: live.guestId }).del();
+      await db('photos').where({ id: live.photoId }).update({ category_id: null });
+      await db('photo_categories').where({ id: live.categoryId }).del();
+      const before = await everything();
+      expect(before.length).toBeGreaterThan(0);
+
+      await migration394.up(db);
+      await migration394.up(db); // idempotent
+
+      // What is left are rows the gallery delete always removed by hand
+      // (activity logs, face data, ...): none the migration covers.
+      const covered = new Set([
+        'gallery_guests.event_id', 'photo_categories.event_id', 'download_jobs.event_id',
+        'download_job_recipients.job_id', 'download_job_recipients.guest_id', 'guest_invites.event_id',
+        'guest_invites.guest_id', 'guest_verification_codes.event_id', 'folder_requests.event_id',
+        'slug_redirects.event_id', 'export_jobs.event_id', 'event_payment_plans.event_id',
+        'photo_checkout_verifications.gallery_id', 'photo_purchases.gallery_id', 'photo_purchases.photo_id',
+        'transfer_files.photo_id', 'photo_admin_marks.photo_id', 'event_download_grants.photo_id',
+        'event_category_chapters.category_id', 'event_category_order.category_id',
+        'photo_extra_categories.category_id', 'customer_documents.event_id',
+        'customer_document_requests.event_id', 'photo_purchase_orders.gallery_id',
+        'photo_purchase_orders.promo_gallery_id', 'licence_requests.gallery_id', 'image_licences.gallery_id',
+        'events.hero_photo_id', 'photo_categories.hero_photo_id', 'favorite_lists.guest_id',
+        'guest_mark_snapshots.guest_id', 'photo_feedback.guest_id', 'photos.uploader_guest_id',
+        'selection_submissions.guest_id',
+      ]);
+      const left = [];
+      for (const v of await everything()) {
+        const { from } = Array.from(await db.raw(`PRAGMA foreign_key_list("${v.table}")`)).find((f) => f.id === v.fkid);
+        if (covered.has(`${v.table}.${from}`)) left.push(`${v.table}.${from}`);
+      }
+      expect(left).toEqual([]);
+      expect(await db('gallery_guests').where({ event_id: gone.eventId })).toEqual([]);
+      expect(await db('photo_categories').where({ event_id: gone.eventId })).toEqual([]);
+      expect((await db('photo_categories').where({ id: global }).first()).hero_photo_id).toBeNull();
+      expect(await stillThere(kept.rows)).toEqual([]);
+      expect(await db('photos').where({ id: live.photoId }).first()).toMatchObject({ uploader_guest_id: null });
+
+      await expect(migration394.down(db)).resolves.toBeUndefined();
     });
   });
 });
