@@ -22,7 +22,7 @@ const ALL_ROWS = {
   'routes/adminCategories.js': [4, 'folder/category restructuring keeps trashed photos consistent for a restore'],
   'routes/adminDashboard.js': [1, 'storage: trashed photos still take space'],
   'routes/adminEvents/crud.js': [1, 'storage: the gallery size counts trashed photos'],
-  'routes/adminEvents/helpers.js': [4, 'gallery deletion locks, then removes, every row and file, trashed ones included'],
+  'routes/adminEvents/helpers.js': [5, 'gallery deletion locks, then removes, every row and file, trashed ones included'],
   'routes/adminFolders.js': [2, 'folder structure is applied to trashed photos too, so a restore lands in the right folder'],
   'routes/adminGuests.js': [1, 'per-guest download history is an audit trail and keeps the file names of trashed photos'],
   'routes/adminImageSecurity.js': [1, 'access log listing is an audit trail and keeps the entries of trashed photos'],
