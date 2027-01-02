@@ -54,6 +54,7 @@ const {
   RESIZE_PRESERVES_FORMAT
 } = require('../../services/imageProcessor');
 const logger = require('../../utils/logger');
+const { toDateOnly } = require('../../utils/dateOnly');
 
 const { formatBoolean } = require('../../utils/dbCompat');
 
@@ -316,7 +317,10 @@ router.get(
         scopeEventsQuery(db('events').count('id as count'), req.admin).first()
       ]);
       const total = parseInt(totalRow?.count || 0, 10);
-      res.json({ events, pagination: { page, limit, total } });
+      res.json({
+        events: events.map((event) => ({ ...event, event_date: toDateOnly(event.event_date) })),
+        pagination: { page, limit, total },
+      });
     } catch (error) {
       logger.error('v1 GET /events failed', { error: error.message });
       res.status(500).json({ error: 'Failed to list events' });
@@ -402,6 +406,7 @@ router.get('/events/:id', apiTokenAuth, requireApiScope('read'), requirePermissi
     // #1271 — the encrypted copies are server-only as well
     delete event.password_recoverable;
     delete event.client_password_recoverable;
+    event.event_date = toDateOnly(event.event_date);
     event.translations = await translationRowsForEvent(event.id);
     res.json(event);
   } catch (error) {

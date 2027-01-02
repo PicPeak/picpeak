@@ -130,7 +130,9 @@ async function ensureEventMatchesCustomer(eventId, customerAccountId, trx = db) 
 function computeScheduledSendAt(trigger, offsetDays, eventDate, baseDate = new Date()) {
   const ms = 24 * 60 * 60 * 1000;
   const offset = ensureInt(offsetDays) * ms;
-  const eventTs = eventDate ? new Date(eventDate).getTime() : null;
+  // The callers cut issue and due dates from the result's UTC day, so count
+  // from UTC midnight of the event day, not from pg's local-midnight Date.
+  const eventTs = eventDate ? new Date(toDateOnly(eventDate)).getTime() : null;
   switch (trigger) {
   case 'quote_accepted':
     return new Date(baseDate.getTime() + offset);
@@ -284,26 +286,32 @@ async function resolveDealUuid(trx, payload) {
  * clamping every negative value to 1 — so a customer configured
  * with cycle_day=-3 (last 3 days of month) got billed on day 1
  * instead. Audit finding: monthly cycle sign convention bug.
+ *
+ * Counts in UTC days, like computeScheduledSendAt: the callers cut issue and
+ * due dates from the result's UTC day, so a server-local month or midnight
+ * would put them a month or a day off.
  */
 function snapToNextBillingCycle(baseDate, cadence, cycleDay) {
   if (!cadence || cadence === 'per_event') return baseDate;
   const day = Number.isFinite(ensureInt(cycleDay)) ? ensureInt(cycleDay) : 1;
-  const d = new Date(baseDate.getTime());
+  const cadenceDay = (year, month) => {
+    const local = computeMonthlyCadenceDate(year, month, day);
+    return new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()));
+  };
 
   if (cadence === 'monthly') {
     // Move to the cycleDay in the next calendar month. If we're already
     // before cycleDay this month and the base date is in the same month,
     // we still move forward to NEXT month so accepting a quote on
     // Jan 5 (cycleDay=1) fires on Feb 1, not Jan 5.
-    const nextMonth = d.getMonth() + 1;
-    return computeMonthlyCadenceDate(d.getFullYear(), nextMonth, day);
+    return cadenceDay(baseDate.getUTCFullYear(), baseDate.getUTCMonth() + 1);
   }
 
   if (cadence === 'quarterly') {
     // First month of the next quarter. Quarter starts: Jan, Apr, Jul, Oct.
-    const month = d.getMonth();
+    const month = baseDate.getUTCMonth();
     const nextQuarterMonth = (Math.floor(month / 3) + 1) * 3; // 0,3,6,9
-    return computeMonthlyCadenceDate(d.getFullYear(), nextQuarterMonth, day);
+    return cadenceDay(baseDate.getUTCFullYear(), nextQuarterMonth);
   }
 
   return baseDate;

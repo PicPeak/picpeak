@@ -11,6 +11,7 @@ const photoAdminMarksService = require('./photoAdminMarksService');
 const feedbackService = require('./feedbackService');
 const { neutralizeSpreadsheetFormula } = require('../utils/spreadsheetSafe');
 const { db } = require('../database/db');
+const { toDateOnly } = require('../utils/dateOnly');
 const { livePhotos } = require('../utils/photoVisibility');
 const path = require('path');
 
@@ -343,7 +344,7 @@ class PhotoExportService {
     const exportData = {
       export_info: {
         event_name: event?.event_name || 'Unknown Event',
-        event_date: event?.event_date,
+        event_date: event ? toDateOnly(event.event_date) : undefined,
         event_slug: event?.slug,
         exported_at: new Date().toISOString(),
         total_photos: photos.length

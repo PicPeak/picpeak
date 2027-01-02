@@ -1,6 +1,7 @@
 const { db } = require('../database/db');
 const logger = require('../utils/logger');
 const { parseStringInput } = require('../utils/parsers');
+const { toDateOnly } = require('../utils/dateOnly');
 // Shared validator for hero_image_anchor – accepts legacy keywords or "X% Y%" focal point
 const validateHeroImageAnchor = (value) => {
   if (['top', 'center', 'bottom'].includes(value)) return true;
@@ -332,6 +333,7 @@ const mapEventForApi = (event) => {
 
   return {
     ...rest,
+    ...('event_date' in rest ? { event_date: toDateOnly(rest.event_date) } : {}),
     customer_name: customer_name ?? host_name ?? null,
     customer_email: customer_email ?? host_email ?? null,
     customer_phone: customer_phone ?? null

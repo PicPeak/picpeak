@@ -56,6 +56,7 @@ const REPORTABLE_STATUSES = ['sent', 'paid', 'overdue', 'cancelled'];
 // D.2 — `ensureInt` consolidated into utils/numericHelpers.
 const { ensureInt } = require('../utils/numericHelpers');
 const { toTimestamp } = require('../utils/dateNormalize');
+const { toDateOnly } = require('../utils/dateOnly');
 const { neutralizeSpreadsheetFormula } = require('../utils/spreadsheetSafe');
 const logger = require('../utils/logger');
 const { languageIntlLocale } = require('../utils/issuerIntlLocale');
@@ -282,7 +283,7 @@ async function loadCosts({ from, to, cur }) {
     push({
       id: r.id,
       source: 'incoming',
-      date: r.invoice_date || r.created_at,
+      date: toDateOnly(r.invoice_date) || r.created_at,
       supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
       description: r.invoice_number || '',
       eventName: r.event_id ? (r.event_name || '') : '',
@@ -338,7 +339,7 @@ async function loadCosts({ from, to, cur }) {
     push({
       id: r.id,
       source: 'expense',
-      date: r.expense_date || r.created_at,
+      date: toDateOnly(r.expense_date) || r.created_at,
       supplierLabel: (r.supplier_name && String(r.supplier_name).trim()) || '',
       description: r.description || '',
       eventName: r.event_id ? (r.event_name || '') : '',
@@ -467,7 +468,7 @@ async function getTaxReport({ from, to, currency, includeCosts = true } = {}) {
       return {
         id: r.id,
         invoiceNumber: r.invoice_number,
-        issueDate: r.issue_date,
+        issueDate: toDateOnly(r.issue_date),
         currency: r.currency,
         status: r.status,
         // kind + isReissue drive the lineage badges in the tax-tab

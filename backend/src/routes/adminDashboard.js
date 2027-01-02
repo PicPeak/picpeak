@@ -18,23 +18,9 @@ const {
 } = require('../utils/eventListFilters');
 const { PROTECTED_PENDING_STATUS } = require('../utils/emailQueueEncryption');
 const { redactAddresses } = require('../utils/recipientRedaction');
+const { toDateOnly } = require('../utils/dateOnly');
 const dependencyHealth = require('../services/dependencyHealth');
 const router = express.Router();
-
-/**
- * Normalise a value coming back from `DATE(timestamp)` into a YYYY-MM-DD
- * string. SQLite returns this column as a string already; Postgres' pg
- * driver auto-converts it to a JavaScript Date object, which broke the
- * old `dateObj.date === row.date` merge below — every Postgres install saw
- * an all-zero `chartData[]` even with real traffic (#661 Bug A). Always
- * normalise before comparing.
- */
-function normaliseDateKey(value) {
-  if (!value) return null;
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  // Strings might arrive with time component, slice defensively.
-  return String(value).slice(0, 10);
-}
 
 /**
  * Whether the caller's dashboard is limited to some events (GHSA-c2jj / gqx7 /
@@ -404,23 +390,24 @@ router.get('/analytics', adminAuth, requirePermission('analytics.view'), async (
       .where('timestamp', '>=', startDateStr)
       .groupByRaw('DATE(timestamp)');
 
-    // Merge data into dates array. row.date is normalised because Postgres
-    // returns DATE() as a JS Date while SQLite returns a string (#661 Bug A).
+    // Merge data into dates array. row.date goes through toDateOnly because
+    // Postgres returns DATE() as a JS Date at local midnight while SQLite
+    // returns a string (#661 Bug A).
     // Counts come back as strings on Postgres too, so coerce via Number.
     viewsData.forEach(row => {
-      const key = normaliseDateKey(row.date);
+      const key = toDateOnly(row.date);
       const dateObj = dates.find(d => d.date === key);
       if (dateObj) dateObj.views = Number(row.count) || 0;
     });
 
     downloadsData.forEach(row => {
-      const key = normaliseDateKey(row.date);
+      const key = toDateOnly(row.date);
       const dateObj = dates.find(d => d.date === key);
       if (dateObj) dateObj.downloads = Number(row.count) || 0;
     });
 
     visitorsData.forEach(row => {
-      const key = normaliseDateKey(row.date);
+      const key = toDateOnly(row.date);
       const dateObj = dates.find(d => d.date === key);
       if (dateObj) dateObj.uniqueVisitors = Number(row.count) || 0;
     });

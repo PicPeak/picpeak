@@ -17,6 +17,7 @@ const { sanitizeForZipEntry } = require('../utils/filenameSanitizer');
 const { getPagination } = require('../utils/routeHelpers');
 const { ALLOWED_MEDIA_TYPES, ALLOWED_VIDEO_TYPES } = require('../utils/fileSecurityUtils');
 const { toIso } = require('../utils/dateNormalize');
+const { toDateOnly } = require('../utils/dateOnly');
 const { clearGuestCredits } = require('../services/photoCredit');
 const folderTree = require('../services/folderTreeService');
 const { parseBooleanInput } = require('../utils/parsers');
@@ -198,7 +199,7 @@ router.get('/', adminAuth, requirePermission('archives.view'), async (req, res) 
         id: archive.id,
         slug: archive.slug,
         eventName: archive.event_name,
-        eventDate: archive.event_date,
+        eventDate: toDateOnly(archive.event_date),
         eventType: archive.event_type,
         hostEmail: archive.host_email,
         archivedAt: archive.archived_at ? new Date(archive.archived_at).toISOString() : null,
@@ -275,7 +276,7 @@ router.get('/:id', adminAuth, requirePermission('archives.view'), requireEventOw
       id: archive.id,
       slug: archive.slug,
       eventName: archive.event_name,
-      eventDate: archive.event_date,
+      eventDate: toDateOnly(archive.event_date),
       eventType: archive.event_type,
       hostEmail: archive.host_email,
       adminEmail: archive.admin_email,

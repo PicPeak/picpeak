@@ -34,6 +34,7 @@ const invoiceService = require('../services/invoiceService');
 const { IDENTITY_PRESERVING_NORMALIZE_EMAIL } = require('../utils/emailNormalization');
 const { NotFoundError, AppError } = require('../utils/errors');
 const { getAppSetting } = require('../utils/appSettings');
+const { toDateOnly } = require('../utils/dateOnly');
 const customerDocumentsService = require('../services/customerDocumentsService');
 const customerDocumentNotifications = require('../services/customerDocumentNotifications');
 const customerActivityService = require('../services/customerActivityService');
@@ -138,7 +139,7 @@ function transformCustomer(c) {
         id: e.id,
         slug: e.slug,
         eventName: e.event_name,
-        eventDate: e.event_date,
+        eventDate: toDateOnly(e.event_date),
         expiresAt: e.expires_at,
         isArchived: e.is_archived,
         internalDeadline: e.internal_deadline ?? null,
@@ -1064,7 +1065,7 @@ function transformHourEntry(h) {
   return {
     id: h.id,
     customerAccountId: h.customer_account_id,
-    entryDate: typeof h.entry_date === 'string' ? h.entry_date.slice(0, 10) : h.entry_date,
+    entryDate: toDateOnly(h.entry_date),
     startTime: h.start_time,
     endTime: h.end_time,
     durationMinutes: Number(h.duration_minutes),
